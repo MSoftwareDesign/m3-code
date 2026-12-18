@@ -1,23 +1,50 @@
 name: Publish M3 Code for macOS
 
 on:
+  push:
+    branches: [m3]
+    paths:
+      - ".github/workflows/m3-release.yml"
+      - "scripts/*m3-release*"
+      - "apps/web/src/data/chatGptArchiveFolders.json"
   workflow_dispatch:
     inputs:
       version:
         description: "New release version (for example 0.1.17)"
         type: string
         required: true
+      publish:
+        description: "Publish the DMG and update the cask"
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: m3-release
   cancel-in-progress: false
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          sparse-checkout: |
+            scripts/package-m3-release.sh
+            scripts/publish-m3-release.sh
+            apps/web/src/data/chatGptArchiveFolders.json
+          sparse-checkout-cone-mode: false
+      - run: |
+          bash -n scripts/package-m3-release.sh scripts/publish-m3-release.sh
+          test "$(jq -c . apps/web/src/data/chatGptArchiveFolders.json)" = "[]"
+
   release:
-    if: github.ref == 'refs/heads/m3'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/m3'
+    needs: validate
+    permissions:
+      contents: write
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -63,6 +90,7 @@ jobs:
           bash scripts/package-m3-release.sh "$RUNNER_TEMP/m3-build" "$RUNNER_TEMP/m3-release" "$VERSION"
 
       - name: Publish release and update cask
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
