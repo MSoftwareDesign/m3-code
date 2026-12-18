@@ -4,6 +4,7 @@ set -euo pipefail
 build_dir=${1:?build output directory required}
 output_dir=${2:?release output directory required}
 version=${3:?release version required}
+repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
 app="$build_dir/mac-arm64-unpacked/M3 Code.app"
@@ -18,6 +19,7 @@ test ! -e "$app/Contents/Resources/app-update.yml"
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
 /usr/bin/ditto "$app" "$staging/M3 Code.app"
+cp "$repo_root/LICENSE" "$staging/M3 Code.app/Contents/Resources/LICENSE-M3.txt"
 /usr/bin/codesign --force --deep --sign - "$staging/M3 Code.app"
 /usr/bin/codesign --verify --deep --strict "$staging/M3 Code.app"
 ln -s /Applications "$staging/Applications"
