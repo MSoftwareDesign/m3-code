@@ -3,6 +3,7 @@ import {
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
+  type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import {
@@ -118,10 +119,88 @@ function hubPool(
   return pools.length > 0 ? { kind: "pool", windows: pools.flatMap(displayLimitWindows) } : null;
 }
 
+export function compactGlassWindowLabel(window: {
+  readonly kind: ServerProviderUsageWindow["kind"];
+  readonly label: string;
+  readonly windowDurationMins?: number | undefined;
+}): string {
+  const mins = window.windowDurationMins;
+  if (typeof mins === "number" && Number.isFinite(mins) && mins > 0) {
+    if (mins >= 24 * 60 && mins % (24 * 60) === 0) {
+      const days = mins / (24 * 60);
+      return `${days} ${days === 1 ? "day" : "days"}`;
+    }
+    if (mins >= 60 && mins % 60 === 0) {
+      const hours = mins / 60;
+      return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+    }
+    if (mins >= 60) {
+      const hours = Math.round((mins / 60) * 10) / 10;
+      return `${hours} hours`;
+    }
+    return `${mins} ${mins === 1 ? "min" : "mins"}`;
+  }
+  const separator = window.label.indexOf(" · ");
+  const suffix = separator >= 0 ? window.label.slice(separator + 3).trim() : window.label.trim();
+  if (/^5-?hour$/i.test(suffix) || (window.kind === "session" && /^session$/i.test(suffix))) {
+    return "5 hours";
+  }
+  if (/^weekly$/i.test(suffix) || window.kind === "weekly") {
+    return "7 days";
+  }
+  if (/^monthly$/i.test(suffix)) {
+    return "30 days";
+  }
+  return suffix;
+}
+
 export function poolSources(window: LimitPoolWindow) {
   const hubs = window.members.flatMap(({ account }) =>
     account.environments.length === 0 && account.sourceLabel ? [account.sourceLabel] : [],
   );
   const signedIn = window.members.some(({ account }) => account.environments.length > 0);
   return { hubs: [...new Set(hubs)], signedIn };
+}
+
+export const USAGE_LIMITS_REFRESH_INTERVAL_MS = 60_000;
+export const USAGE_LIMITS_RESET_RETRY_COOLDOWN_MS = 15_000;
+export const USAGE_LIMITS_RESET_GRACE_MS = 2_000;
+export const USAGE_LIMITS_MAX_EXPIRED_RETRIES = 4;
+
+/** Computes when the visible usage bars should next request a fresh limits probe. */
+export function resolveUsageLimitsRefreshDelayMs(input: {
+  readonly resetTimesMs: readonly number[];
+  readonly checkedAtMs: number | null;
+  readonly lastAttemptMs: number | null;
+  readonly expiredRetryCount: number;
+  readonly nowMs: number;
+  readonly intervalMs?: number;
+  readonly resetCooldownMs?: number;
+  readonly resetGraceMs?: number;
+  readonly maxExpiredRetries?: number;
+}): number {
+  const intervalMs = input.intervalMs ?? USAGE_LIMITS_REFRESH_INTERVAL_MS;
+  const resetCooldownMs = input.resetCooldownMs ?? USAGE_LIMITS_RESET_RETRY_COOLDOWN_MS;
+  const resetGraceMs = input.resetGraceMs ?? USAGE_LIMITS_RESET_GRACE_MS;
+  const maxExpiredRetries = input.maxExpiredRetries ?? USAGE_LIMITS_MAX_EXPIRED_RETRIES;
+
+  const hasExpiredUncheckedReset = input.resetTimesMs.some(
+    (resetMs) =>
+      Number.isFinite(resetMs) &&
+      resetMs <= input.nowMs &&
+      (input.checkedAtMs === null || input.checkedAtMs <= resetMs + resetGraceMs),
+  );
+  if (hasExpiredUncheckedReset && input.expiredRetryCount < maxExpiredRetries) {
+    if (input.lastAttemptMs === null) return 0;
+    return Math.max(0, input.lastAttemptMs + resetCooldownMs - input.nowMs);
+  }
+
+  const baselineMs = Math.max(input.checkedAtMs ?? 0, input.lastAttemptMs ?? 0);
+  let nextDueMs = baselineMs === 0 ? input.nowMs : baselineMs + intervalMs;
+  for (const resetMs of input.resetTimesMs) {
+    if (Number.isFinite(resetMs) && resetMs > input.nowMs) {
+      nextDueMs = Math.min(nextDueMs, resetMs + resetGraceMs);
+    }
+  }
+  return Math.max(0, nextDueMs - input.nowMs);
 }

@@ -980,8 +980,12 @@ export function ProviderInstanceCard({
       return onUpdate({ ...rest, config: nextConfig } as ProviderInstanceConfig);
     },
   );
+  const dedicatedLocalCatalog =
+    instance.driver === "opencode" && instance.displayName?.trim().toLowerCase() === "lm studio";
   const modelsForDisplay = deriveProviderModelsForDisplay({
-    liveModels: liveProvider?.models,
+    liveModels: dedicatedLocalCatalog
+      ? liveProvider?.models.filter((model) => model.slug.startsWith("lmstudio/"))
+      : liveProvider?.models,
     customModels,
   });
   const updateDisplayName = (value: string) => {

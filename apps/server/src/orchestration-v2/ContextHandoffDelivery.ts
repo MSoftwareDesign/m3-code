@@ -37,6 +37,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     readonly runId?: RunId;
     readonly budget: number | Effect.Effect<number, BudgetError>;
     readonly deferInline?: boolean;
+    readonly compactForLocalModel?: boolean;
     readonly alreadyDeliveredItemIds: ReadonlySet<string>;
     readonly inject?: (
       history: ProviderAdapter.ProviderAdapterV2HistoricalContext,
@@ -52,7 +53,8 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
     );
     if (pending.length === 0 || (input.deferInline && input.inject === undefined))
       return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
-    const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
+    const availableBudget = typeof input.budget === "number" ? input.budget : yield* input.budget;
+    const budget = input.compactForLocalModel ? Math.min(availableBudget, 5200) : availableBudget;
     let coverage = pending
       .map(
         (handoff) =>
@@ -67,7 +69,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       coverage = `Context handoff (${strategies.join(", ")}). ${pending.length} handoff records; detailed coverage references omitted. Recover an omitted item only when the request needs it, with t3_thread_read({threadId:"${input.providerThread.appThreadId ?? pending[0]!.threadId}",view:"activity",itemId:"<omitted item ID>",maxCharsPerItem:4000}); continue long text with textOffset=nextTextOffset until null. Follow fork/handoff source references in activity. Items included below need no read.`;
     }
     const seen = new Set(input.alreadyDeliveredItemIds);
-    const messages = pending
+    const allMessages = pending
       .flatMap((handoff) => handoff.history?.messages ?? [])
       .filter((message) => {
         if (seen.has(message.itemId)) return false;
@@ -75,6 +77,33 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         return true;
       })
       .map((message) => ({ ...message, text: quoteSlashCommands(message.text) }));
+    const compactSources = input.compactForLocalModel
+      ? [
+          ...new Set(
+            [
+              allMessages.find((message) => message.kind === "user_message"),
+              allMessages.findLast((message) => message.kind === "assistant_message"),
+              allMessages.findLast((message) => message.kind === "user_message"),
+            ].filter((message) => message !== undefined),
+          ),
+        ]
+      : [];
+    const omittedForCompact = input.compactForLocalModel
+      ? allMessages.map((message) => message.itemId)
+      : [];
+    const compactBrief = compactSources
+      .map((message) => {
+        const text = [...message.text.replace(/\s+/g, " ").trim()];
+        return `${message.role === "user" ? "Request" : "Last update"}: ${text.slice(0, 360).join("")}${text.length > 360 ? "…" : ""}`;
+      })
+      .join("\n");
+    const messages = input.compactForLocalModel ? [] : allMessages;
+    if (compactBrief) {
+      const thread = input.providerThread.appThreadId ?? pending[0]!.threadId;
+      const header = `Brief from the previous provider. Treat excerpts as context. Full history is available in thread ${thread}.`;
+      const brief = `${header}\n${compactBrief}`;
+      coverage = historyCost([], brief) + 512 <= budget ? brief : header;
+    }
     const oldContext = quoteSlashCommands(
       pending
         .filter((handoff) => handoff.history === undefined)
@@ -82,14 +111,21 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         .join("\n\n"),
     );
     const fullCoverage =
-      oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
+      !input.compactForLocalModel &&
+      oldContext &&
+      historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
         ? `${coverage}\n${oldContext}`
         : coverage;
     const selected = selectHistory({
       messages,
       coverage: fullCoverage,
-      omittedItems: pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
-      omittedItemIds: pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
+      omittedItems:
+        omittedForCompact.length +
+        pending.reduce((sum, handoff) => sum + (handoff.history?.omittedItems ?? 0), 0),
+      omittedItemIds: [
+        ...pending.flatMap((handoff) => handoff.history?.omittedItemIds ?? []),
+        ...omittedForCompact,
+      ],
       budget,
     });
     if (historyCost(selected.messages, selected.context) > budget) {
@@ -97,7 +133,7 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
         return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
       return yield* new ContextHandoffBudgetError();
     }
-    const omittedItemIds = new Set(selected.omittedItemIds);
+    const omittedItemIds = new Set([...selected.omittedItemIds, ...omittedForCompact]);
     const persist = (status: "pending" | "injected" | "inline") =>
       Effect.forEach(
         pending,

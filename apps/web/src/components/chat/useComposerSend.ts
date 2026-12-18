@@ -276,6 +276,7 @@ interface ComposerSendInput {
   readonly freshSessionAvailable: boolean;
   readonly resumeCompactionTokens: number | null;
   readonly usageLimitsKey: string | null;
+  readonly stayOnThreadAfterSend?: boolean;
   readonly usageLimitsOffered: boolean;
   readonly openUsageLimits: UsageLimitsPanel["open"];
   readonly clearUsageLimitsFor: UsageLimitsPanel["clearFor"];
@@ -1578,7 +1579,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     // Snapshot the next thread now; starting a turn can move this thread in the list.
     const advanceToNextThread =
-      submissionIntent === "next" && !isLocalDraftThread
+      submissionIntent === "next" && !isLocalDraftThread && !input.stayOnThreadAfterSend
         ? (planAdvanceToNextThread(scopeThreadRef(environmentId, threadIdForSend)) ??
           handleNewThreadInActiveProject)
         : null;
@@ -1758,7 +1759,8 @@ export function useComposerSend(input: ComposerSendInput) {
             });
           }
         } else if (currentRouteThreadKeyRef.current === routeThreadKey) {
-          if (submissionIntent === "background") handleNewThreadInActiveProject();
+          if (submissionIntent === "background" && !input.stayOnThreadAfterSend)
+            handleNewThreadInActiveProject();
           else advanceToNextThread?.();
         }
         void recordPromptSent(environmentId);

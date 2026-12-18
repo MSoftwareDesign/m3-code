@@ -1,0 +1,138 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  orderFolderThreads,
+  orderFoldersWithPinnedScratch,
+  reorderKeysByPlacement,
+} from "./sidebarFolderOrder";
+
+const envId = EnvironmentId.make("local");
+
+function makeFolder(projectKey: string, displayName: string, isScratch = false) {
+  return { projectKey, displayName, isScratch };
+}
+
+function makeThread(
+  id: string,
+  title: string,
+  createdAt: string,
+  updatedAt = createdAt,
+  latestUserAuthoredMessageAt: string | null = null,
+) {
+  return {
+    id: ThreadId.make(id),
+    environmentId: envId,
+    title,
+    createdAt,
+    updatedAt,
+    latestUserAuthoredMessageAt,
+  };
+}
+
+describe("reorderKeysByPlacement", () => {
+  it("moves a key before or after another key", () => {
+    expect(reorderKeysByPlacement(["a", "b", "c"], "c", "a", "before")).toEqual(["c", "a", "b"]);
+    expect(reorderKeysByPlacement(["a", "b", "c"], "a", "b", "after")).toEqual(["b", "a", "c"]);
+    expect(reorderKeysByPlacement(["a", "b", "c"], "a", "b", "before")).toBeNull();
+  });
+});
+
+describe("orderFoldersWithPinnedScratch", () => {
+  const folders = [
+    makeFolder("proj:zeta", "Zeta"),
+    makeFolder("proj:scratch", "No project", true),
+    makeFolder("proj:alpha", "Alpha"),
+    makeFolder("proj:beta", "Beta"),
+  ];
+
+  it("always keeps No project first across az, za, and manual sorting", () => {
+    const az = orderFoldersWithPinnedScratch({
+      groups: folders,
+      mode: "az",
+      preferredOrder: [],
+      getLabel: (f) => f.displayName,
+      getActivityMs: () => 0,
+    });
+    expect(az.map((f) => f.displayName)).toEqual(["No project", "Alpha", "Beta", "Zeta"]);
+
+    const za = orderFoldersWithPinnedScratch({
+      groups: folders,
+      mode: "za",
+      preferredOrder: [],
+      getLabel: (f) => f.displayName,
+      getActivityMs: () => 0,
+    });
+    expect(za.map((f) => f.displayName)).toEqual(["No project", "Zeta", "Beta", "Alpha"]);
+
+    const manual = orderFoldersWithPinnedScratch({
+      groups: folders,
+      mode: "manual",
+      preferredOrder: ["proj:beta", "proj:zeta", "proj:alpha"],
+      getLabel: (f) => f.displayName,
+      getActivityMs: () => 0,
+    });
+    expect(manual.map((f) => f.displayName)).toEqual(["No project", "Beta", "Zeta", "Alpha"]);
+  });
+});
+
+describe("orderFolderThreads", () => {
+  const t1 = makeThread("t1", "Beta Chat", "2026-12-01T00:00:00Z", "2026-12-10T00:00:00Z");
+  const t2 = makeThread(
+    "t2",
+    "Alpha Chat",
+    "2026-12-02T00:00:00Z",
+    "2026-12-02T00:00:00Z",
+    "2026-12-18T12:00:00Z",
+  );
+  const t3 = makeThread("t3", "10 Homework", "2026-12-03T00:00:00Z");
+  const t4 = makeThread("t4", "2 Homework", "2026-12-04T00:00:00Z");
+
+  it("never reorders saved manual threads when later messages arrive", () => {
+    const ordered = orderFolderThreads({
+      threads: [t2, t1],
+      mode: "manual",
+      preferredKeys: ["local:t1", "local:t2"],
+      getKey: (t) => `${t.environmentId}:${t.id}`,
+    });
+    expect(ordered.map((t) => t.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("places brand-new unseen threads above saved ones without scrambling saved order", () => {
+    const ordered = orderFolderThreads({
+      threads: [t1, t2, t3],
+      mode: "manual",
+      preferredKeys: ["local:t1", "local:t2"],
+      getKey: (t) => `${t.environmentId}:${t.id}`,
+    });
+    expect(ordered.map((t) => t.id)).toEqual(["t3", "t1", "t2"]);
+  });
+
+  it("sorts naturally A-Z and Z-A", () => {
+    const az = orderFolderThreads({
+      threads: [t1, t2, t3, t4],
+      mode: "az",
+      preferredKeys: [],
+      getKey: (t) => `${t.environmentId}:${t.id}`,
+    });
+    expect(az.map((t) => t.title)).toEqual([
+      "2 Homework",
+      "10 Homework",
+      "Alpha Chat",
+      "Beta Chat",
+    ]);
+
+    const za = orderFolderThreads({
+      threads: [t1, t2, t3, t4],
+      mode: "za",
+      preferredKeys: [],
+      getKey: (t) => `${t.environmentId}:${t.id}`,
+    });
+    expect(za.map((t) => t.title)).toEqual([
+      "Beta Chat",
+      "Alpha Chat",
+      "10 Homework",
+      "2 Homework",
+    ]);
+  });
+});

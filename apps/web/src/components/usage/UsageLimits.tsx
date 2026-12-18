@@ -21,7 +21,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { Fragment, useLayoutEffect, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { observeResize } from "../../lib/observeResize";
@@ -286,20 +286,27 @@ export function useResetCredit(environmentId: EnvironmentId) {
   const [choice, setChoice] = useState<ResetCreditChoice | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const redeeming = useRef(false);
   const [status, setStatus] = useState<string | null>(null);
 
   const redeem = async () => {
+    if (!confirming || !choice || redeeming.current) return;
     setConfirming(false);
-    if (!choice || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    redeeming.current = true;
     setBusy(true);
     setStatus(null);
-    const result = await consume({ environmentId, input: choice.input });
-    setBusy(false);
-    if (result._tag === "Success") {
-      setStatus(result.value.warning ?? m(OUTCOME_TEXT[result.value.outcome]));
-      return;
+    try {
+      const result = await consume({ environmentId, input: choice.input });
+      if (result._tag === "Success") {
+        setStatus(result.value.warning ?? m(OUTCOME_TEXT[result.value.outcome]));
+        return;
+      }
+      setStatus(resetCreditFailureText(result, m));
+    } finally {
+      redeeming.current = false;
+      setBusy(false);
     }
-    setStatus(resetCreditFailureText(result, m));
   };
 
   const confirm = (next: ResetCreditChoice) => {
@@ -319,28 +326,35 @@ export function ResetCreditDialog({
   choice,
   onConfirm,
   disabled = false,
+  explicitConfirmation = false,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly choice: ResetCreditChoice | null;
   readonly onConfirm: () => void;
   readonly disabled?: boolean;
+  readonly explicitConfirmation?: boolean;
 }) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogPopup>
+      <AlertDialogPopup initialFocus={cancelRef}>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            <T>Use a reset credit?</T>
+            {explicitConfirmation ? (
+              <T>Are you sure you want to use a reset credit?</T>
+            ) : (
+              <T>Use a reset credit?</T>
+            )}
           </AlertDialogTitle>
           <AlertDialogDescription>{choice?.confirmDescription}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>
+          <AlertDialogClose ref={cancelRef} render={<Button variant="outline" />}>
             <T>Cancel</T>
           </AlertDialogClose>
           <Button disabled={disabled} onClick={onConfirm}>
-            <T>Use credit</T>
+            {explicitConfirmation ? <T>Yes, use reset</T> : <T>Use credit</T>}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -353,17 +367,27 @@ export function ResetCredits({
   input,
   credits,
   now,
+  showUnavailable = false,
+  explicitConfirmation = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: ProviderConsumeResetCreditInput;
   readonly credits: ServerProviderResetCredits;
   readonly now: number;
+  readonly showUnavailable?: boolean;
+  readonly explicitConfirmation?: boolean;
 }) {
   const { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem } =
     useResetCredit(environmentId);
   const gt = useGT();
   const m = useMessages();
-  if (credits.availableCount === 0 && status === null) return null;
+  if (credits.availableCount === 0 && status === null) {
+    return showUnavailable ? (
+      <span className="text-xs text-muted-foreground">
+        <T>No reset credits available</T>
+      </span>
+    ) : null;
+  }
   return (
     <div className="flex flex-col gap-1 text-xs text-muted-foreground">
       {resetCreditChoices(credits, input, now, false, m).map((choice) => (
@@ -376,7 +400,7 @@ export function ResetCredits({
               disabled={busy || !canManageProviders}
               onClick={() => confirm(choice)}
             >
-              {busy ? gt`Using…` : choice.actionLabel}
+              {busy ? gt`Using…` : explicitConfirmation ? gt`Use reset` : choice.actionLabel}
             </Button>
           ) : null}
         </div>
@@ -387,7 +411,8 @@ export function ResetCredits({
         onOpenChange={setConfirming}
         choice={choice}
         onConfirm={() => void redeem()}
-        disabled={!canManageProviders}
+        disabled={!canManageProviders || busy}
+        explicitConfirmation={explicitConfirmation}
       />
     </div>
   );

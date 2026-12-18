@@ -286,6 +286,7 @@ function setPullRequestMergeMethod(state: UiState, method: PullRequestMergeMetho
 export function resolveProjectExpanded(
   projectExpandedById: Readonly<Record<string, boolean>>,
   preferenceKeys: readonly string[],
+  defaultExpanded?: boolean,
 ): boolean {
   for (const key of preferenceKeys) {
     const expanded = projectExpandedById[key];
@@ -293,7 +294,7 @@ export function resolveProjectExpanded(
       return expanded;
     }
   }
-  return projectExpandedById[LEGACY_PROJECT_EXPANSION_DEFAULT_KEY] ?? true;
+  return defaultExpanded ?? projectExpandedById[LEGACY_PROJECT_EXPANSION_DEFAULT_KEY] ?? true;
 }
 
 function setProjectExpanded(

@@ -1786,13 +1786,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
               data-workspace-focus-default
               // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
               showsHorizontalScrollIndicator={false}
-              className={cn(
-                "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                topFadeEnabled && "topbar-scroll-fade",
-              )}
+              className="messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]"
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
+            {topFadeEnabled ? (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-s-0 inset-e-(--app-scrollbar-width) top-0 z-10 h-(--workspace-titlebar-scroll-fade-height) bg-linear-to-b from-background to-transparent"
+              />
+            ) : null}
             <TimelineMinimap
               items={minimapItems}
               hasPersistentGutter={minimapHasPersistentGutter}

@@ -10,7 +10,7 @@ import { collectProviderUsageLimits, hasProviderUsageLimits } from "@t3tools/sha
 import { useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { toastManager } from "../ui/toast";
-import { usageLimitsBannerItem } from "./ComposerUsageLimits";
+import { usageLimitsBannerItem, type UsageLimitsBannerMode } from "./ComposerUsageLimits";
 
 /** Keep opened data live. Retain hidden panels during reconnect; clear when quota-spending work resumes. */
 export function useUsageLimitsPanel(input: {
@@ -38,6 +38,7 @@ export function useUsageLimitsPanel(input: {
     readonly key: string;
     readonly threadKey: string;
     readonly now: number;
+    readonly mode: UsageLimitsBannerMode;
   } | null>(null);
   if (panel !== null && panelKey !== null && panel.key !== panelKey) {
     setPanel(null);
@@ -55,20 +56,21 @@ export function useUsageLimitsPanel(input: {
           environmentId,
           () => setPanel(null),
           messages,
+          panel.mode,
         )
       : null;
   // Intercept /usage-limits only when Limits has selected-provider data.
   const offered =
     providerDriver !== null && hasProviderUsageLimits(providerDriver, providers, sources);
 
-  const open = useStableCallback(() => {
+  const openPanel = useStableCallback((mode: UsageLimitsBannerMode) => {
     const now = Date.now();
     const nextReport =
       providerInstanceId !== null && panelKey !== null
         ? collectProviderUsageLimits(providerInstanceId, providers, sources, now, model)
         : null;
     if (nextReport && panelKey !== null) {
-      setPanel({ key: panelKey, threadKey, now });
+      setPanel({ key: panelKey, threadKey, now, mode });
       return true;
     }
     setPanel(null);
@@ -78,6 +80,8 @@ export function useUsageLimitsPanel(input: {
     });
     return false;
   });
+  const open = useStableCallback(() => openPanel("usage"));
+  const openResetCredits = useStableCallback(() => openPanel("credits"));
   // Async responses may clear only their originating thread's panel.
   const clearFor = useStableCallback((originThreadKey: string) =>
     setPanel((current) =>
@@ -85,5 +89,5 @@ export function useUsageLimitsPanel(input: {
     ),
   );
 
-  return { banner, offered, open, clearFor };
+  return { banner, offered, open, openResetCredits, clearFor };
 }

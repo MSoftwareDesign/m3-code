@@ -47,12 +47,15 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
   );
 }
 
+export type UsageLimitsBannerMode = "usage" | "credits";
+
 export function usageLimitsBannerItem(
   id: string,
   report: UsageLimitsReport,
   environmentId: EnvironmentId,
   onDismiss: () => void,
   resolve: MessageResolver = m,
+  mode: UsageLimitsBannerMode = "usage",
 ): ComposerBannerStackItem {
   const [first] = report.accounts;
   const single = report.accounts.length === 1 && first ? first : null;
@@ -73,11 +76,14 @@ export function usageLimitsBannerItem(
     id,
     variant: "info",
     icon: <GaugeIcon />,
-    title: resolve(msg("Usage limits")),
+    title: mode === "credits" ? resolve(msg("Reset credits")) : resolve(msg("Usage limits")),
     description: summary,
-    dismissLabel: resolve(msg("Dismiss usage limits")),
+    dismissLabel:
+      mode === "credits"
+        ? resolve(msg("Dismiss reset credits"))
+        : resolve(msg("Dismiss usage limits")),
     onDismiss,
-    children: <UsageLimitsBannerBody report={report} environmentId={environmentId} />,
+    children: <UsageLimitsBannerBody report={report} environmentId={environmentId} mode={mode} />,
   };
 }
 
@@ -132,16 +138,28 @@ export function modelFallbackBannerItem(
 function UsageLimitsBannerBody({
   report,
   environmentId,
+  mode,
 }: {
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
+  readonly mode: UsageLimitsBannerMode;
 }) {
   const messages = useMessages();
   const now = Date.parse(report.createdAt);
+  const creditsOnly = mode === "credits";
+  const creditAccounts = report.accounts.filter(
+    (account) => (account.resetCreditInput || account.instanceId) && account.limits.resetCredits,
+  );
+  const accounts = creditsOnly ? creditAccounts : report.accounts;
   return (
     <ComposerBanner.Scroll>
       <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pb-1.5 pe-2">
-        {report.accounts.map((account) => {
+        {creditsOnly && accounts.length === 0 ? (
+          <span className="text-xs text-muted-foreground">
+            <T>No reset credits reported for this provider.</T>
+          </span>
+        ) : null}
+        {accounts.map((account) => {
           const resetCreditInput =
             account.resetCreditInput ??
             (account.instanceId ? { instanceId: account.instanceId } : undefined);
@@ -154,7 +172,7 @@ function UsageLimitsBannerBody({
                   <AccountSummary account={account} />
                 </span>
               ) : null}
-              {notice ? (
+              {creditsOnly ? null : notice ? (
                 <span className="text-xs text-muted-foreground">{notice}</span>
               ) : (
                 <LimitWindows
@@ -165,7 +183,7 @@ function UsageLimitsBannerBody({
                   now={now}
                 />
               )}
-              {externalUsage ? (
+              {!creditsOnly && externalUsage ? (
                 <Button
                   size="sm"
                   variant="link"
@@ -181,16 +199,24 @@ function UsageLimitsBannerBody({
                   input={resetCreditInput}
                   credits={account.limits.resetCredits}
                   now={now}
+                  showUnavailable
+                  explicitConfirmation={creditsOnly}
                 />
+              ) : account.driver === "codex" ? (
+                <span className="text-xs text-muted-foreground">
+                  <T>Reset credit availability is unknown.</T>
+                </span>
               ) : null}
             </div>
           );
         })}
-        {report.notices.map((notice) => (
-          <span key={notice} className="text-xs text-muted-foreground">
-            {notice}
-          </span>
-        ))}
+        {creditsOnly
+          ? null
+          : report.notices.map((notice) => (
+              <span key={notice} className="text-xs text-muted-foreground">
+                {notice}
+              </span>
+            ))}
       </ComposerBanner.Body>
     </ComposerBanner.Scroll>
   );

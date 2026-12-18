@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+output_dir=${1:?release output directory required}
+version=${2:?release version required}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+repo=MSoftwareDesign/m3-code
+tag="v$version"
+dmg="M3-Code-$version-arm64.dmg"
+revision=$(git rev-parse HEAD)
+test "$(git symbolic-ref --short HEAD)" = m3
+test -z "$(git status --porcelain)"
+(
+  cd "$output_dir"
+  shasum -a 256 -c SHA256SUMS
+)
+digest=$(shasum -a 256 "$output_dir/$dmg" | cut -d ' ' -f 1)
+
+notes=$(mktemp)
+trap 'rm -f "$notes"' EXIT
+cat > "$notes" <<'NOTES'
+M3 Code is an unofficial desktop fork of T3 Code for Apple Silicon Macs. Download the DMG and drag M3 Code to Applications.
+
+This preview is ad-hoc signed and has no Apple notarization ticket. macOS may require you to review the app in Privacy & Security before opening it. Use the checksum to verify the DMG.
+
+For later updates, download the newest release or use the Homebrew instructions in the README.
+NOTES
+
+if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+  printf 'Release %s already exists. Use a new version.\n' "$tag" >&2
+  exit 1
+fi
+gh release create "$tag" "$output_dir/$dmg" "$output_dir/SHA256SUMS" \
+  --repo "$repo" --target "$revision" --title "M3 Code $version" --notes-file "$notes"
+
+mkdir -p Casks
+sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$digest/g" scripts/m3-code.rb.in > Casks/m3-code.rb
+git add Casks/m3-code.rb
+git -c user.name='M3 Release' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+  commit -m "Update Homebrew cask to $version"
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+  push "https://github.com/$repo.git" HEAD:refs/heads/m3

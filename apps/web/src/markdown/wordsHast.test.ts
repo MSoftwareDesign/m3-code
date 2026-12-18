@@ -99,6 +99,19 @@ const CASES: ReadonlyArray<readonly [markdown: string, html: string]> = [
 ];
 
 describe("wordsHast", () => {
+  it("renders imported citation markers and source links without changing code", () => {
+    const citation = '\uE200genui\uE202{"citation":{"ref":"turn966241451search1"}}\uE201';
+    const url = "\uE200url\uE202T3 docs\uE202https://t3.codes/docs\uE201";
+    const markdown = `Install **T3 Code**. ${citation}\n\n${url}\n\n\`\`\`sh\nbrew install --cask t3-code\n\`\`\``;
+    const html = wordsHtml(markdown);
+    expect(html).toContain("<strong>T3 Code</strong>.");
+    expect(html).toContain('href="https://t3.codes/docs">T3 docs</a>');
+    expect(html).toContain("brew install --cask t3-code");
+    expect(html).not.toContain("genui");
+    expect(html).not.toContain("turn966241451search1");
+    expect(wordsHtml(`\`${citation}\`\n\n\`\`\`txt\n${citation}\n\`\`\``)).toContain(citation);
+  });
+
   it.each(CASES)("renders %j as the remark pipeline did", (markdown, html) => {
     expect(wordsHtml(markdown)).toBe(html);
   });

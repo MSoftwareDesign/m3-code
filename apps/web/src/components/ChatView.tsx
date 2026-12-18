@@ -81,6 +81,7 @@ import {
   countPreparingComposerImages,
   useComposerSendHeld,
 } from "./chat/preparingComposerImages";
+import { compactConversationBrief } from "./chat/localChatSource";
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
@@ -404,6 +405,8 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
+import { ThreadDetailsUsage } from "./chat/ThreadDetailsUsage";
+import { ComputerUsePreview } from "./chat/ComputerUsePreview";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -1726,6 +1729,7 @@ export default function ChatView(props: ChatViewProps) {
     banner: usageLimitsBanner,
     offered: providerOffersUsageLimits,
     open: openUsageLimits,
+    openResetCredits,
     clearFor: clearUsageLimitsFor,
   } = useUsageLimitsPanel({
     environmentId,
@@ -1803,6 +1807,18 @@ export default function ChatView(props: ChatViewProps) {
     isCompacting,
     runlessWorkStartedAt,
   });
+  const computerObservations =
+    isWorking && activeActivityRun !== null
+      ? serverVisibleTurnItems.filter(
+          ({ item }) =>
+            item.type === "dynamic_tool" &&
+            item.toolSurface === "computer" &&
+            item.runId === activeActivityRun.runId,
+        )
+      : [];
+  const latestComputerObservation =
+    computerObservations.findLast(({ item }) => item.status === "completed") ??
+    computerObservations.at(-1);
   const activeContextWindow = deriveLatestContextWindowSnapshot(
     serverVisibleTurnItems ?? [],
     activeThreadLiveTokenUsage,
@@ -1903,6 +1919,18 @@ export default function ChatView(props: ChatViewProps) {
           plans: serverProjection.plans,
         }),
   };
+  const readLocalChatSource = () => ({
+    key: routeThreadKey,
+    brief: compactConversationBrief(
+      serverVisibleTurnItems.flatMap((row) => {
+        if (!isCompleteTurnItemRow(row)) return [];
+        const item = row.item;
+        if (item.type !== "user_message" && (item.type !== "assistant_message" || item.streaming))
+          return [];
+        return [{ type: item.type, text: item.text }];
+      }),
+    ),
+  });
   const needsChatViewWorkEntries =
     timelineAnchorMessageId !== null || anchoredTimelineMessages.length > 0;
   // ThreadTimeline derives the full work log. ChatView only needs work rows for scroll
@@ -3527,6 +3555,16 @@ export default function ChatView(props: ChatViewProps) {
     freshSessionAvailable: freshSessionCommandAvailable,
     resumeCompactionTokens,
     usageLimitsKey,
+    stayOnThreadAfterSend:
+      limitRecoveryRun !== null ||
+      Boolean(
+        activeProviderStatus?.usageLimits?.windows.some(
+          (window) =>
+            (window.kind === "session" || window.kind === "weekly") &&
+            window.usedPercent >= 100 &&
+            (!window.resetsAt || Date.parse(window.resetsAt) > Date.parse(`${nowMinute}:00Z`)),
+        ),
+      ),
     usageLimitsOffered,
     openUsageLimits,
     clearUsageLimitsFor,
@@ -4285,6 +4323,14 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {latestComputerObservation ? (
+                      <ComputerUsePreview
+                        key={activeActivityRun?.runId}
+                        environmentId={environmentId}
+                        observation={latestComputerObservation}
+                        onImageExpand={onExpandTimelineImageStable}
+                      />
+                    ) : null}
                     <ChildThreadApprovals threadRef={activeThreadRef} />
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
@@ -4317,6 +4363,25 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {composerMounted && activeProviderInstanceId !== null ? (
+                              <div className="max-h-28 overflow-y-auto">
+                                <ThreadDetailsUsage
+                                  glass
+                                  onOpenUsage={
+                                    usageLimitsOffered && usageLimitsKey !== null
+                                      ? openResetCredits
+                                      : undefined
+                                  }
+                                  environmentId={environmentId}
+                                  providerInstanceId={activeProviderInstanceId}
+                                  model={activeUsageModel}
+                                  providers={providerStatuses}
+                                  sources={
+                                    serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                  }
+                                />
+                              </div>
+                            ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
@@ -4341,6 +4406,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThread={activeThread}
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
                                 readPromptHistory={readPromptHistory}
+                                readLocalChatSource={readLocalChatSource}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState
                                 }

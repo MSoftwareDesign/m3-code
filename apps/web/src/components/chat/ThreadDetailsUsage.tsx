@@ -18,8 +18,12 @@ import {
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useEffect, useState, type ReactNode } from "react";
 
+import { useAtomCommand } from "../../state/use-atom-command";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { environmentPresentations } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useEnvironmentScope } from "../../state/session";
@@ -34,11 +38,30 @@ import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
+  compactGlassWindowLabel,
   nextPoolReset,
   poolSources,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
+  resolveUsageLimitsRefreshDelayMs,
 } from "./ThreadDetailsUsage.logic";
+
+interface UsageRefreshTracker {
+  lastAttemptMs: number | null;
+  expiredResetKey: string;
+  expiredRetryCount: number;
+}
+
+const usageRefreshTrackers = new Map<string, UsageRefreshTracker>();
+
+function getUsageRefreshTracker(key: string): UsageRefreshTracker {
+  let tracker = usageRefreshTrackers.get(key);
+  if (!tracker) {
+    tracker = { lastAttemptMs: null, expiredResetKey: "", expiredRetryCount: 0 };
+    usageRefreshTrackers.set(key, tracker);
+  }
+  return tracker;
+}
 
 const PACE_LABEL: Record<LimitPace, string> = {
   ahead: msg("Ahead of pace"),
@@ -56,37 +79,180 @@ export interface ThreadDetailsUsageInput {
 
 export type UsageTone = "error" | "warning" | null;
 
-function limitTone(left: number): UsageTone {
-  if (left <= 10) return "error";
+function limitTone(left: number, showCritical: boolean): UsageTone {
+  if (showCritical && left <= 10) return "error";
   if (left <= 20) return "warning";
   return null;
 }
 
-/** The selected provider's limit windows. Each row reads as room left and opens the usage page. */
+/** The selected provider's limit windows. */
 export function ThreadDetailsUsage({
   environmentId,
   providerInstanceId,
   model,
   providers,
   sources,
-}: Omit<ThreadDetailsUsageInput, "contextWindow"> & { readonly environmentId: EnvironmentId }) {
+  glass = false,
+  onOpenUsage,
+}: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
+  readonly environmentId: EnvironmentId;
+  readonly glass?: boolean;
+  readonly onOpenUsage?: (() => void) | undefined;
+}) {
   const gt = useGT();
+  const headingId = useId();
   const nowMinute = useNowMinute();
   const now = Date.parse(`${nowMinute}:00Z`);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+
+  const refreshEnabled =
+    providerInstanceId !== null &&
+    (resolved !== null || quotas.length > 0) &&
+    !(
+      resolved?.kind === "instance" &&
+      (resolved.limits.needsUsageAccess || resolved.limits.unavailable?.reason === "unsupported")
+    );
+  const checkedAtMs =
+    resolved?.kind === "instance" && Number.isFinite(Date.parse(resolved.limits.checkedAt))
+      ? Date.parse(resolved.limits.checkedAt)
+      : null;
+  const resetTimesMs: number[] = [];
+  if (resolved?.kind === "pool") {
+    for (const window of resolved.windows) {
+      for (const reset of window.resets) {
+        if (Number.isFinite(reset.at)) resetTimesMs.push(reset.at);
+      }
+    }
+  } else if (resolved?.kind === "instance") {
+    for (const window of resolved.limits.windows) {
+      const parsed = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+      if (Number.isFinite(parsed)) resetTimesMs.push(parsed);
+    }
+  }
+  for (const quota of quotas) {
+    const parsed = quota.window.resetsAt ? Date.parse(quota.window.resetsAt) : Number.NaN;
+    if (Number.isFinite(parsed)) resetTimesMs.push(parsed);
+  }
+  const resetTimesKey = resetTimesMs.join(",");
+  const targetInstanceId =
+    resolved?.kind === "pool" ? undefined : (providerInstanceId ?? undefined);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules quota probes while the composer is visible
+  useEffect(() => {
+    if (!refreshEnabled || providerInstanceId === null) return;
+    const trackerKey = `${environmentId}:${targetInstanceId ?? "*"}`;
+    const parsedResetTimes = resetTimesKey
+      ? resetTimesKey.split(",").map((entry) => Number(entry))
+      : [];
+    let timerId: number | null = null;
+    let cancelled = false;
+
+    const clearTimer = () => {
+      if (timerId !== null) {
+        globalThis.window.clearTimeout(timerId);
+        timerId = null;
+      }
+    };
+
+    const scheduleNext = () => {
+      clearTimer();
+      if (cancelled || document.visibilityState !== "visible") return;
+      const tracker = getUsageRefreshTracker(trackerKey);
+      const nowMs = Date.now();
+      const expiredResets = parsedResetTimes.filter(
+        (resetMs) => resetMs <= nowMs && (checkedAtMs === null || checkedAtMs <= resetMs + 2_000),
+      );
+      const expiredKey = expiredResets.join(",");
+      if (expiredKey !== tracker.expiredResetKey) {
+        tracker.expiredResetKey = expiredKey;
+        tracker.expiredRetryCount = 0;
+      }
+      const delayMs = resolveUsageLimitsRefreshDelayMs({
+        resetTimesMs: parsedResetTimes,
+        checkedAtMs,
+        lastAttemptMs: tracker.lastAttemptMs,
+        expiredRetryCount: tracker.expiredRetryCount,
+        nowMs,
+      });
+      timerId = globalThis.window.setTimeout(() => {
+        timerId = null;
+        if (cancelled || document.visibilityState !== "visible") return;
+        const presentation = appAtomRegistry
+          .get(environmentPresentations.presentationsAtom)
+          .get(environmentId);
+        if (presentation?.connection.phase === "connected" && presentation.serverConfig !== null) {
+          tracker.lastAttemptMs = Date.now();
+          if (tracker.expiredResetKey.length > 0) {
+            tracker.expiredRetryCount += 1;
+          }
+          void refreshProviders({
+            environmentId,
+            input: {
+              ...(targetInstanceId === undefined ? {} : { instanceId: targetInstanceId }),
+              limitsOnly: true,
+              fresh: true,
+            },
+          }).finally(() => {
+            if (!cancelled) scheduleNext();
+          });
+          return;
+        }
+        tracker.lastAttemptMs = Date.now();
+        scheduleNext();
+      }, delayMs);
+    };
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        scheduleNext();
+      } else {
+        clearTimer();
+      }
+    };
+
+    scheduleNext();
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+    globalThis.window.addEventListener("focus", onVisibilityOrFocus);
+    return () => {
+      cancelled = true;
+      clearTimer();
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+      globalThis.window.removeEventListener("focus", onVisibilityOrFocus);
+    };
+  }, [
+    checkedAtMs,
+    environmentId,
+    providerInstanceId,
+    refreshEnabled,
+    refreshProviders,
+    resetTimesKey,
+    targetInstanceId,
+  ]);
+
   if (!resolved && quotas.length === 0) return null;
 
   return (
     <ThreadDetailsSection
-      headingId="thread-details-usage-heading"
+      headingId={headingId}
       title={gt`Usage limits`}
       showHeading={false}
       data-thread-details-compact-rows
     >
       <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
         {resolved?.kind === "pool" ? (
-          resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
+          resolved.windows.map((window) => (
+            <PoolRow
+              key={window.id}
+              window={window}
+              now={now}
+              glass={glass}
+              onOpenUsage={onOpenUsage}
+            />
+          ))
         ) : resolved?.limits.needsUsageAccess && providerInstanceId !== null ? (
           <UsageAccessRow
             environmentId={environmentId}
@@ -96,11 +262,23 @@ export function ThreadDetailsUsage({
         ) : (
           resolved &&
           (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
-            <InstanceRows limits={resolved.limits} now={now} />
+            <InstanceRows
+              limits={resolved.limits}
+              now={now}
+              glass={glass}
+              onOpenUsage={onOpenUsage}
+            />
           )
         )}
         {quotas.map(({ key, accountLabel, window }) => (
-          <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
+          <LimitRow
+            key={key}
+            window={window}
+            now={now}
+            accountLabel={accountLabel}
+            glass={glass}
+            onOpenUsage={onOpenUsage}
+          />
         ))}
       </div>
     </ThreadDetailsSection>
@@ -110,8 +288,12 @@ export function ThreadDetailsUsage({
 function InstanceRows({
   limits,
   now,
+  glass,
+  onOpenUsage,
 }: {
   readonly limits: ServerProviderUsageLimits;
+  readonly glass: boolean;
+  readonly onOpenUsage?: (() => void) | undefined;
   readonly now: number;
 }) {
   const gt = useGT();
@@ -127,10 +309,14 @@ function InstanceRows({
         description={[notice]}
         tooltip={<span className="text-foreground">{notice}</span>}
         opensUsage
+        glass={glass}
+        onOpenUsage={onOpenUsage}
       />
     );
   }
-  return limits.windows.map((window) => <LimitRow key={window.id} window={window} now={now} />);
+  return limits.windows.map((window) => (
+    <LimitRow key={window.id} window={window} now={now} glass={glass} onOpenUsage={onOpenUsage} />
+  ));
 }
 
 /** Limits that need T3 to read the agent's sign-in, which the user has not allowed yet. */
@@ -150,7 +336,7 @@ function UsageAccessRow({
   if (provider === undefined) return null;
   return (
     <>
-      <div className="col-span-3 grid h-6 grid-cols-subgrid items-center px-2.5">
+      <div className="col-span-3 grid min-h-6 grid-cols-subgrid items-center px-2.5">
         <span className="text-muted-foreground">
           {gt({ context: "usage limits row label" })`Limits`}
         </span>
@@ -259,12 +445,17 @@ function LimitRow({
   window,
   now,
   accountLabel,
+  glass,
+  onOpenUsage,
 }: {
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
   readonly accountLabel?: string;
+  readonly glass: boolean;
+  readonly onOpenUsage?: (() => void) | undefined;
 }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const preferUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = !glass && preferUsed;
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
@@ -273,25 +464,31 @@ function LimitRow({
   const pace = paceOf(window, now);
   const timeLeft = paceRemainingPercent(window, now);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+  const resetTime =
+    window.resetsAt && resetsAt > now
+      ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
+      : null;
+  const countdown = Number.isFinite(resetsAt) ? formatDuration(resetsAt - now, m) : null;
   const details = [
     accountLabel || null,
     pace && timeLeft !== null
       ? `${m(PACE_LABEL[pace])} · ${gt`${{ timeLeft }}% of the window left`}`
       : null,
-    window.resetsAt && resetsAt > now
-      ? gt`Resets in ${{ duration: formatDuration(resetsAt - now, m) }} · ${{ time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m) }}`
-      : null,
+    resetTime ? gt`Resets in ${{ duration: countdown }} · ${{ time: resetTime }}` : null,
   ].filter((detail) => detail !== null);
   return (
     <UsageRow
-      label={window.label}
+      label={glass ? compactGlassWindowLabel(window) : window.label}
       fill={displayed}
-      tone={limitTone(left)}
+      tone={limitTone(left, !glass)}
       tick={timeLeft === null ? null : usageLimitDisplayPercent(timeLeft, showUsed)}
       value={`${displayed}%`}
       ariaValue={showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`}
+      resetLabel={glass ? countdown : null}
       description={details}
       opensUsage
+      glass={glass}
+      onOpenUsage={onOpenUsage}
       tooltip={
         <>
           <span className="text-foreground">
@@ -310,8 +507,19 @@ function LimitRow({
   );
 }
 
-function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
-  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+function PoolRow({
+  window,
+  now,
+  glass,
+  onOpenUsage,
+}: {
+  readonly window: LimitPoolWindow;
+  readonly now: number;
+  readonly glass: boolean;
+  readonly onOpenUsage?: (() => void) | undefined;
+}) {
+  const preferUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const showUsed = !glass && preferUsed;
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
@@ -340,9 +548,17 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   ].filter((detail) => detail !== null);
   return (
     <UsageRow
-      label={window.label}
+      label={
+        glass
+          ? compactGlassWindowLabel({
+              kind: window.kind,
+              label: window.label,
+              windowDurationMins: window.members[0]?.window.windowDurationMins,
+            })
+          : window.label
+      }
       fill={displayed}
-      tone={limitTone(left)}
+      tone={limitTone(left, !glass)}
       tick={
         window.paceRemainingPercent === null
           ? null
@@ -350,8 +566,11 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       }
       value={`${displayed}%`}
       ariaValue={showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`}
+      resetLabel={glass ? reset?.duration : null}
       description={details}
       opensUsage
+      glass={glass}
+      onOpenUsage={onOpenUsage}
       tooltip={
         <>
           <span className="text-foreground">
@@ -382,10 +601,13 @@ export function UsageRow({
   tick = null,
   value,
   ariaValue = value,
+  resetLabel,
+  glass = false,
   description = [],
   tooltip,
   muted = false,
   opensUsage = false,
+  onOpenUsage,
 }: {
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
@@ -395,11 +617,14 @@ export function UsageRow({
   readonly tick?: number | null;
   readonly value: string;
   readonly ariaValue?: string;
+  readonly resetLabel?: string | null | undefined;
+  readonly glass?: boolean;
   /** Tooltip details a screen reader announces after the row's name. */
   readonly description?: readonly string[];
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
   readonly opensUsage?: boolean;
+  readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const descriptionId = useId();
@@ -407,26 +632,40 @@ export function UsageRow({
     "aria-label": gt`${{ label }}: ${{ value: ariaValue }}`,
     "aria-describedby": description.length > 0 ? descriptionId : undefined,
     className: cn(
-      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      "col-span-3 grid min-h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
       opensUsage
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
+      glass && "rounded-full",
     ),
   };
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
+          onOpenUsage ? (
+            <button type="button" onClick={onOpenUsage} {...rowProps} />
+          ) : opensUsage ? (
+            <Link to="/usage" {...rowProps} />
+          ) : (
+            <div tabIndex={0} {...rowProps} />
+          )
         }
       >
         <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
           {label}
         </span>
         {fill !== null ? (
-          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
+          <span
+            data-glass-usage-track={glass || undefined}
+            className={cn(
+              "relative rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline",
+              glass ? "h-2.5" : "h-[3px]",
+            )}
+          >
             {fill > 0 ? (
               <span
+                data-glass-usage-fill={glass || undefined}
                 className={cn(
                   "absolute inset-y-0 left-0 rounded-full",
                   "forced-colors:bg-[Highlight]",
@@ -444,7 +683,10 @@ export function UsageRow({
             {tick !== null ? (
               <span
                 aria-hidden
-                className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
+                className={cn(
+                  "absolute w-px -translate-x-1/2 bg-foreground/75",
+                  glass ? "inset-y-0.5" : "-top-[3px] h-[9px]",
+                )}
                 style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
               />
             ) : null}
@@ -452,19 +694,32 @@ export function UsageRow({
         ) : null}
         <span
           className={cn(
-            // Text-only rows span the bar column so they never widen the shared value column.
-            "text-end font-medium whitespace-nowrap tabular-nums",
+            "flex min-w-0 flex-wrap items-baseline justify-end gap-x-2",
             fill === null && "col-span-2",
-            tone === "error"
-              ? "text-error-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : fill === null
-                  ? "text-muted-foreground"
-                  : "text-foreground/80",
           )}
         >
-          {value}
+          <span
+            className={cn(
+              "text-end font-medium whitespace-nowrap tabular-nums",
+              tone === "error"
+                ? "text-error-foreground"
+                : tone === "warning"
+                  ? "text-warning-foreground"
+                  : fill === null
+                    ? "text-muted-foreground"
+                    : "text-foreground/80",
+            )}
+          >
+            {value}
+          </span>
+          {glass && fill !== null ? (
+            <span
+              aria-hidden
+              className="min-w-12 text-end whitespace-nowrap tabular-nums text-muted-foreground"
+            >
+              {resetLabel}
+            </span>
+          ) : null}
         </span>
         {description.length > 0 ? (
           <span id={descriptionId} hidden>
@@ -476,7 +731,11 @@ export function UsageRow({
       <TooltipPopup side="left" sideOffset={16}>
         <div className="flex flex-col gap-0.5">
           {tooltip}
-          {opensUsage ? <span className="text-muted-foreground">{gt`Open usage`}</span> : null}
+          {opensUsage ? (
+            <span className="text-muted-foreground">
+              {onOpenUsage ? gt`Show reset credits` : gt`Open usage`}
+            </span>
+          ) : null}
         </div>
       </TooltipPopup>
     </Tooltip>

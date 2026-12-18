@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+build_dir=${1:?build output directory required}
+output_dir=${2:?release output directory required}
+version=${3:?release version required}
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+app="$build_dir/mac-arm64-unpacked/M3 Code.app"
+if [[ ! -d "$app" ]]; then
+  app="$build_dir/mac-arm64/M3 Code.app"
+fi
+test -d "$app"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")" = com.msoftwaredesign.m3code
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$version"
+test ! -e "$app/Contents/Resources/app-update.yml"
+
+staging=$(mktemp -d)
+trap 'rm -rf "$staging"' EXIT
+/usr/bin/ditto "$app" "$staging/M3 Code.app"
+/usr/bin/codesign --force --deep --sign - "$staging/M3 Code.app"
+/usr/bin/codesign --verify --deep --strict "$staging/M3 Code.app"
+ln -s /Applications "$staging/Applications"
+mkdir -p "$output_dir"
+dmg="M3-Code-$version-arm64.dmg"
+/usr/bin/hdiutil create -quiet -ov -fs HFS+ -format UDZO \
+  -volname 'M3 Code' -srcfolder "$staging" "$output_dir/$dmg"
+/usr/bin/hdiutil verify "$output_dir/$dmg"
+(
+  cd "$output_dir"
+  shasum -a 256 "$dmg" > SHA256SUMS
+)

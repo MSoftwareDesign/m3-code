@@ -24,6 +24,7 @@ import {
 import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";
 import { rehypeTextDirection } from "../components/chat/markdownTextDirection";
+import { hasOpenAiExportMarkup, normalizeOpenAiExportMarkup } from "./openAiExportMarkup";
 
 /** What a kind of message adds to chat Markdown. Pass a stable object: renderers cache by it. */
 export interface MarkdownExtensions {
@@ -1449,9 +1450,34 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
         ? { skipHtml: true }
         : { escapeHtml: options.escapeHtml }),
   };
-  const insights = options.insights ? insightSource(text, renderOptions) : null;
-  const source = insights?.source ?? text;
-  const tree = insights?.tree ?? parse(source, renderOptions);
+  const canNormalizeExport =
+    !extensions.userMessage &&
+    !extensions.inert &&
+    !extensions.changeRequest &&
+    hasOpenAiExportMarkup(text);
+  const originalTree = canNormalizeExport ? parse(text, renderOptions) : null;
+  const codeRanges: Array<readonly [number, number]> = [];
+  const findCode = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      const { start, end } = child.position ?? {};
+      if (
+        (child.tagName === "pre" || child.tagName === "code") &&
+        start?.offset !== undefined &&
+        end?.offset !== undefined
+      ) {
+        codeRanges.push([start.offset, end.offset]);
+      } else {
+        findCode(child);
+      }
+    }
+  };
+  if (originalTree) findCode(originalTree);
+  const imported = originalTree ? normalizeOpenAiExportMarkup(text, codeRanges) : null;
+  const cleaned = imported?.source ?? text;
+  const insights = options.insights ? insightSource(cleaned, renderOptions) : null;
+  const source = insights?.source ?? cleaned;
+  const tree = insights?.tree ?? (!imported ? originalTree : null) ?? parse(source, renderOptions);
   let documentDefinitions: string[] | undefined;
   const walk: Walk = {
     definitions: (markdown) =>
@@ -1478,10 +1504,14 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
   preserveImageSourceMeta(tree as never);
   normalizeLocalFileLinks(tree as never);
   const hast = sanitizeChatHast(tree);
-  if (insights) {
-    restorePositions(hast, insights.toOriginal);
+  if (insights || imported) {
+    const toOriginal = (offset: number) => {
+      const cleanedOffset = insights?.toOriginal(offset) ?? offset;
+      return imported?.toOriginal(cleanedOffset) ?? cleanedOffset;
+    };
+    restorePositions(hast, toOriginal);
     // Stashed math sits outside the tree, and its wrapper copies the offsets when restored.
-    restorePositions({ type: "root", children: [...walk.math.values()] }, insights.toOriginal);
+    restorePositions({ type: "root", children: [...walk.math.values()] }, toOriginal);
   }
   if (walk.math.size > 0) restoreMath(hast, walk.math);
   if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);

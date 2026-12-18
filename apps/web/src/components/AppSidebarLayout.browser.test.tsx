@@ -4,7 +4,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import "~/index.css";
 
 import { render } from "../../test/render";
-import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
+import {
+  SidebarFooter,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+} from "./ui/sidebar";
+import { THREAD_SIDEBAR_WIDTH_STORAGE_KEY } from "./threadSidebarWidth";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
 
 vi.mock(import("../state/server"), async (original) => {
@@ -98,4 +105,37 @@ describe("sidebar toggle shortcut", () => {
       document.documentElement.style.fontSize = previousFontSize;
     }
   });
+});
+
+it("keeps the main column beside the fixed sidebar when the window gets smaller", async () => {
+  const oldWidth = localStorage.getItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
+  localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, "480");
+
+  try {
+    await page.viewport(1280, 800);
+    await using screen = await render(
+      <AppSidebarLayout>
+        <SidebarInset>
+          <h1>Pull Requests</h1>
+        </SidebarInset>
+      </AppSidebarLayout>,
+    );
+    const panel = screen.container.querySelector("[data-app-sidebar]")!;
+    const main = screen.container.querySelector('[data-slot="sidebar-inset"]')!;
+    const heading = screen.getByRole("heading", { name: "Pull Requests" }).element();
+
+    await vi.waitFor(() => expect(panel.getBoundingClientRect().width).toBe(480));
+    await page.viewport(900, 800);
+    await vi.waitFor(() => {
+      const sidebarRect = panel.getBoundingClientRect();
+      const mainRect = main.getBoundingClientRect();
+      expect(sidebarRect.width).toBe(260);
+      expect(mainRect.left).toBeCloseTo(sidebarRect.right, 1);
+      expect(heading.getBoundingClientRect().left).toBeGreaterThanOrEqual(sidebarRect.right);
+      expect(mainRect.right).toBeLessThanOrEqual(900);
+    });
+  } finally {
+    if (oldWidth === null) localStorage.removeItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY);
+    else localStorage.setItem(THREAD_SIDEBAR_WIDTH_STORAGE_KEY, oldWidth);
+  }
 });

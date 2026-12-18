@@ -79,7 +79,17 @@ import {
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import {
+  ArrowUpDownIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ExternalLinkIcon,
+  FolderClosedIcon,
+  FolderOpenIcon,
+  PlusIcon,
+} from "lucide-react";
+import { Gemini, OpenAI } from "./Icons";
+import { openPersonalChat } from "./chat/personalChat";
 import {
   memo,
   useEffect,
@@ -89,6 +99,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { type AnyRouter, type HistoryState, useMatches, useRouter } from "@tanstack/react-router";
@@ -271,8 +282,18 @@ import {
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
-import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarThreadHeader, SidebarHeaderIconButton } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuItemLabel,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "./ui/menu";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -293,9 +314,33 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import {
+  FolderRenameInput,
+  isLeftHalfClick,
+  SidebarArchiveFolderRow,
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
+import {
+  clearDropEdgeAttribute,
+  EMPTY_STRING_ARRAY,
+  EMPTY_STRING_RECORD,
+  EMPTY_THREAD_ORDER_RECORD,
+  EMPTY_THREAD_SORT_RECORD,
+  FOLDER_ORDER_SCHEMA,
+  FOLDER_ORDER_STORAGE_KEY,
+  FOLDER_SORT_MODE_STORAGE_KEY,
+  FOLDER_THREAD_ORDER_SCHEMA,
+  FOLDER_THREAD_ORDER_STORAGE_KEY,
+  FOLDER_THREAD_SORT_SCHEMA,
+  FOLDER_THREAD_SORT_STORAGE_KEY,
+  orderFolderThreads,
+  orderFoldersWithPinnedScratch,
+  reorderKeysByPlacement,
+  SidebarManualSortModeSchema,
+  startFolderPointerDrag,
+  type SidebarManualSortMode,
+} from "./sidebar/sidebarFolderOrder";
+import chatGptArchiveFolders from "../data/chatGptArchiveFolders.json";
 import {
   SidebarDragBoundary,
   SidebarSectionHeader,
@@ -403,6 +448,31 @@ const REVEAL_ROW_CLASS_NAME =
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
+const INSTANT_FOLDER_LABEL_KEY = "m3:instant-folder";
+const FOLDER_LABELS_STORAGE_KEY = "m3:sidebar:folder-labels";
+const FOLDER_LABELS_SCHEMA = Schema.Record(Schema.String, Schema.String);
+const ARCHIVE_EXPANDED_STORAGE_KEY = "m3:sidebar:archive-folders-expanded";
+const ARCHIVE_EXPANDED_SCHEMA = Schema.Record(Schema.String, Schema.Boolean);
+const ARCHIVE_PREVIEW_COUNT = 25;
+
+interface ChatGptArchiveSubfolder {
+  readonly id: string;
+  readonly name: string;
+  readonly threadIds: readonly string[];
+}
+
+interface ChatGptArchiveFolder {
+  readonly id: string;
+  readonly name: string;
+  readonly threadIds?: readonly string[];
+  readonly subfolders?: readonly ChatGptArchiveSubfolder[];
+}
+
+const ARCHIVE_FOLDERS = chatGptArchiveFolders as readonly ChatGptArchiveFolder[];
+
+function isChatGptArchive(label: string): boolean {
+  return label.trim().toLowerCase() === "chatgpt archive";
+}
 
 const inboxReturns = createInboxReturnTracker();
 
@@ -434,6 +504,27 @@ interface SidebarThreadPartitionInput {
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
   // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
+}
+
+interface ImportedSidebarFolder {
+  readonly projectId: string;
+  readonly name: string;
+  readonly expanded: boolean;
+  readonly threadIds: readonly string[];
+}
+
+const importedSidebarFolders = JSON.parse(
+  import.meta.env.VITE_T3_IMPORTED_SIDEBAR_LAYOUT || "[]",
+) as readonly ImportedSidebarFolder[];
+const importedSidebarFoldersByProject = new Map(
+  importedSidebarFolders.map((folder) => [folder.projectId, folder]),
+);
+const importedSidebarProjectOrder = importedSidebarFolders.map((folder) => folder.projectId);
+
+function importedLayoutForProject(group: SidebarProjectSnapshot) {
+  return group.memberProjectRefs.length === 1
+    ? importedSidebarFoldersByProject.get(group.memberProjectRefs[0]!.projectId)
+    : undefined;
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -482,6 +573,11 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly folderLabelsByKey: Readonly<Record<string, string>>;
+  readonly folderOrder: readonly string[];
+  readonly folderSortMode: SidebarManualSortMode;
+  readonly folderThreadOrder: Readonly<Record<string, readonly string[]>>;
+  readonly folderThreadSort: Readonly<Record<string, SidebarManualSortMode>>;
 }) {
   const {
     projectScopeKey,
@@ -495,6 +591,11 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    folderLabelsByKey,
+    folderOrder,
+    folderSortMode,
+    folderThreadOrder,
+    folderThreadSort,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -546,7 +647,8 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
-    sortActiveBySend: folderGroups !== null,
+    // Keep active thread order persistent in folders so chats do not jump when messages arrive.
+    sortActiveBySend: false,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
@@ -582,29 +684,89 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
-  const projectFolders =
+  const groupedProjectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
+      : groupSidebarThreadsByProject(
+          importedSidebarProjectOrder.length === 0
+            ? folderGroups
+            : orderItemsByPreferredIds({
+                items: folderGroups,
+                preferredIds: importedSidebarProjectOrder,
+                getId: (group) => importedLayoutForProject(group)?.projectId ?? group.projectKey,
+              }),
+          activeThreads,
+          keepEmpty,
+        );
+  const folderActivityMs = new Map<string, number>();
+  if (groupedProjectFolders !== null) {
+    for (const folder of groupedProjectFolders) {
+      let latest = 0;
+      for (const thread of folder.threads) {
+        const ms = Date.parse(
+          thread.latestUserAuthoredMessageAt ?? thread.updatedAt ?? thread.createdAt,
+        );
+        if (Number.isFinite(ms) && ms > latest) latest = ms;
+      }
+      folderActivityMs.set(folder.group.projectKey, latest);
+    }
+  }
+  const orderedFolderGroups =
+    groupedProjectFolders === null
+      ? null
+      : orderFoldersWithPinnedScratch({
+          groups: groupedProjectFolders.map((entry) => entry.group),
+          mode: folderSortMode,
+          preferredOrder: folderOrder,
+          getLabel: (group) =>
+            folderLabelsByKey[group.projectKey] ??
+            importedLayoutForProject(group)?.name ??
+            group.displayName,
+          getActivityMs: (group) => folderActivityMs.get(group.projectKey) ?? 0,
+        });
+  const groupedFolderByProjectKey = new Map(
+    groupedProjectFolders?.map((entry) => [entry.group.projectKey, entry] as const) ?? [],
+  );
+  const projectFolders =
+    orderedFolderGroups === null
+      ? null
+      : orderedFolderGroups.map((group) => {
+          const folder = groupedFolderByProjectKey.get(group.projectKey)!;
+          const imported = importedLayoutForProject(folder.group);
+          const importedOrdered = imported
+            ? orderItemsByPreferredIds({
+                items: folder.threads,
+                preferredIds: imported.threadIds,
+                getId: (thread) => thread.id,
+              })
+            : folder.threads;
+          const threads = orderFolderThreads({
+            threads: importedOrdered,
+            mode: folderThreadSort[folder.group.projectKey] ?? "manual",
+            preferredKeys: folderThreadOrder[folder.group.projectKey] ?? EMPTY_STRING_ARRAY,
+            getKey: threadShellKey,
+          });
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
+            imported?.expanded,
           );
           const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
           // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
+          const previewCount = collapsed
+            ? 0
+            : Math.max(PROJECT_FOLDER_PREVIEW_COUNT, imported?.threadIds.length ?? 0);
+          const tail = threads.slice(previewCount);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
+            label: imported?.name,
             collapsed,
+            allThreads: threads,
             threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
+              ? threads
+              : [...threads.slice(0, previewCount), ...routeThreadOnly(tail, routeRowThreadKey)],
             hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
             canShowLess: showAll && hidden.length > 0,
           };
@@ -656,7 +818,14 @@ function useSidebarThreads(input: {
     projectFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
-      setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
+      setProjectExpanded(
+        keys,
+        !resolveProjectExpanded(
+          projectExpandedById,
+          keys,
+          importedLayoutForProject(group)?.expanded,
+        ),
+      );
     },
     toggleProjectFolderShowAll: (projectKey: string) =>
       setShowAllFolderKeys((current) => {
@@ -1090,6 +1259,187 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const queuePendingFileDrop = useSidebarPendingFileDropStore((s) => s.queuePendingFileDrop);
   const clearPendingFileDrop = useSidebarPendingFileDropStore((s) => s.clearPendingFileDrop);
+  const [folderLabelsByKey, setFolderLabelsByKey] = useLocalStorage(
+    FOLDER_LABELS_STORAGE_KEY,
+    EMPTY_STRING_RECORD,
+    FOLDER_LABELS_SCHEMA,
+  );
+  const [folderOrder, setFolderOrder] = useLocalStorage(
+    FOLDER_ORDER_STORAGE_KEY,
+    EMPTY_STRING_ARRAY,
+    FOLDER_ORDER_SCHEMA,
+  );
+  const [folderSortMode, setFolderSortMode] = useLocalStorage(
+    FOLDER_SORT_MODE_STORAGE_KEY,
+    "manual" as SidebarManualSortMode,
+    SidebarManualSortModeSchema,
+  );
+  const [folderThreadOrder, setFolderThreadOrder] = useLocalStorage(
+    FOLDER_THREAD_ORDER_STORAGE_KEY,
+    EMPTY_THREAD_ORDER_RECORD,
+    FOLDER_THREAD_ORDER_SCHEMA,
+  );
+  const [folderThreadSort, setFolderThreadSort] = useLocalStorage(
+    FOLDER_THREAD_SORT_STORAGE_KEY,
+    EMPTY_THREAD_SORT_RECORD,
+    FOLDER_THREAD_SORT_SCHEMA,
+  );
+  const [draggingFolderKey, setDraggingFolderKey] = useState<string | null>(null);
+  const projectFoldersRef = useRef<
+    | readonly {
+        readonly group: SidebarProjectSnapshot;
+        readonly label?: string | undefined;
+        readonly allThreads: readonly EnvironmentThreadShell[];
+      }[]
+    | null
+  >(null);
+  const applyFolderSort = useStableCallback((mode: SidebarManualSortMode) => {
+    const folders = projectFoldersRef.current;
+    if (folders) {
+      const sorted = orderFoldersWithPinnedScratch({
+        groups: folders.map((entry) => entry.group),
+        mode,
+        preferredOrder: folders
+          .filter((entry) => !entry.group.isScratch)
+          .map((entry) => entry.group.projectKey),
+        getLabel: (group) =>
+          folderLabelsByKey[group.projectKey] ??
+          importedLayoutForProject(group)?.name ??
+          group.displayName,
+        getActivityMs: (group) => {
+          const match = folders.find((entry) => entry.group.projectKey === group.projectKey);
+          let latest = 0;
+          for (const thread of match?.allThreads ?? []) {
+            const ms = Date.parse(
+              thread.latestUserAuthoredMessageAt ?? thread.updatedAt ?? thread.createdAt,
+            );
+            if (Number.isFinite(ms) && ms > latest) latest = ms;
+          }
+          return latest;
+        },
+      });
+      setFolderOrder(sorted.filter((group) => !group.isScratch).map((group) => group.projectKey));
+    }
+    setFolderSortMode(mode);
+  });
+  const applySingleFolderThreadSort = useStableCallback(
+    (folderKey: string, mode: SidebarManualSortMode) => {
+      const folder = projectFoldersRef.current?.find(
+        (entry) => entry.group.projectKey === folderKey,
+      );
+      if (folder) {
+        const sorted = orderFolderThreads({
+          threads: folder.allThreads,
+          mode,
+          preferredKeys: folder.allThreads.map(threadShellKey),
+          getKey: threadShellKey,
+        });
+        setFolderThreadOrder((current) => ({
+          ...current,
+          [folderKey]: sorted.map(threadShellKey),
+        }));
+      }
+      setFolderThreadSort((current) => ({ ...current, [folderKey]: mode }));
+    },
+  );
+  const applyAllFoldersThreadSort = useStableCallback((mode: SidebarManualSortMode) => {
+    const folders = projectFoldersRef.current;
+    if (!folders) return;
+    const nextOrder: Record<string, readonly string[]> = { ...folderThreadOrder };
+    const nextSort: Record<string, SidebarManualSortMode> = { ...folderThreadSort };
+    for (const folder of folders) {
+      const key = folder.group.projectKey;
+      const sorted = orderFolderThreads({
+        threads: folder.allThreads,
+        mode,
+        preferredKeys: folder.allThreads.map(threadShellKey),
+        getKey: threadShellKey,
+      });
+      nextOrder[key] = sorted.map(threadShellKey);
+      nextSort[key] = mode;
+    }
+    setFolderThreadOrder(nextOrder);
+    setFolderThreadSort(nextSort);
+  });
+  const commitInFolderThreadReorder = useStableCallback(
+    (folderKey: string, nextKeys: readonly string[]) => {
+      setFolderThreadOrder((current) => ({
+        ...current,
+        [folderKey]: nextKeys,
+      }));
+      setFolderThreadSort((current) =>
+        current[folderKey] === "manual" ? current : { ...current, [folderKey]: "manual" },
+      );
+    },
+  );
+  const [archiveExpandedById, setArchiveExpandedById] = useLocalStorage(
+    ARCHIVE_EXPANDED_STORAGE_KEY,
+    {} as Record<string, boolean>,
+    ARCHIVE_EXPANDED_SCHEMA,
+  );
+  const [archiveShowAllKeys, setArchiveShowAllKeys] = useState(() => new Set<string>());
+  const toggleArchiveFolder = useStableCallback((folderId: string) => {
+    setArchiveExpandedById((current) => ({ ...current, [folderId]: !current[folderId] }));
+  });
+  const toggleArchiveShowAll = useStableCallback((folderId: string) => {
+    setArchiveShowAllKeys((current) => {
+      const next = new Set(current);
+      if (!next.delete(folderId)) next.add(folderId);
+      return next;
+    });
+  });
+  const [renamingFolderKey, setRenamingFolderKey] = useState<string | null>(null);
+  const [renamingFolderTitle, setRenamingFolderTitle] = useState("");
+  const renamingFolderDefaultRef = useRef("");
+  const handleFolderPointerDown = useStableCallback(
+    (group: SidebarProjectSnapshot, event: ReactPointerEvent<HTMLElement>) => {
+      if (group.isScratch || event.button !== 0 || renamingFolderKey !== null) return;
+      if ((event.target as Element | null)?.closest("input")) return;
+      startFolderPointerDrag({
+        projectKey: group.projectKey,
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        distance: SIDEBAR_DRAG_DISTANCE,
+        getFolderKeys: () =>
+          (projectFoldersRef.current ?? [])
+            .filter((entry) => !entry.group.isScratch)
+            .map((entry) => entry.group.projectKey),
+        onDraggingChange: setDraggingFolderKey,
+        onReorder: (nextKeys) => {
+          setFolderOrder(nextKeys);
+          setFolderSortMode("manual");
+        },
+      });
+    },
+  );
+  const startFolderRename = useStableCallback(
+    (folderKey: string, currentLabel: string, defaultLabel: string) => {
+      renamingFolderDefaultRef.current = defaultLabel;
+      setRenamingFolderKey(folderKey);
+      setRenamingFolderTitle(currentLabel);
+    },
+  );
+  const cancelFolderRename = useStableCallback(() => {
+    setRenamingFolderKey(null);
+    setRenamingFolderTitle("");
+  });
+  const commitFolderRename = useStableCallback((folderKey: string, nextTitle: string) => {
+    const trimmed = nextTitle.trim();
+    const defaultLabel = renamingFolderDefaultRef.current;
+    setFolderLabelsByKey((current) => {
+      if (!trimmed || trimmed === defaultLabel) {
+        if (!(folderKey in current)) return current;
+        const next = { ...current };
+        delete next[folderKey];
+        return next;
+      }
+      if (current[folderKey] === trimmed) return current;
+      return { ...current, [folderKey]: trimmed };
+    });
+    setRenamingFolderKey(null);
+    setRenamingFolderTitle("");
+  });
   const [renamingThreadRef, setRenamingThreadRef] = useState<ScopedThreadRef | null>(null);
   const canOperateRenamingThread = useEnvironmentScope(
     renamingThreadRef?.environmentId ?? null,
@@ -1306,12 +1656,53 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
+      const currentThreadSort = folderThreadSort[group.projectKey] ?? "manual";
+      const mark = (active: boolean, label: string) => (active ? `✓ ${label}` : label);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
-              { id: "copy-path", label: gt`Copy path` },
+              { id: "rename", label: gt`Rename` },
+              {
+                id: "sort-threads-az",
+                label: mark(currentThreadSort === "az", gt`Sort chats: A to Z`),
+                separatorBefore: true,
+              },
+              {
+                id: "sort-threads-za",
+                label: mark(currentThreadSort === "za", gt`Sort chats: Z to A`),
+              },
+              {
+                id: "sort-threads-newest",
+                label: mark(currentThreadSort === "newest", gt`Sort chats: Newest first`),
+              },
+              {
+                id: "sort-threads-oldest",
+                label: mark(currentThreadSort === "oldest", gt`Sort chats: Oldest first`),
+              },
+              {
+                id: "sort-threads-manual",
+                label: mark(currentThreadSort === "manual", gt`Keep custom chat order`),
+              },
+              {
+                id: "sort-folders-az",
+                label: mark(folderSortMode === "az", gt`Sort folders: A to Z`),
+                separatorBefore: true,
+              },
+              {
+                id: "sort-folders-za",
+                label: mark(folderSortMode === "za", gt`Sort folders: Z to A`),
+              },
+              {
+                id: "sort-folders-newest",
+                label: mark(folderSortMode === "newest", gt`Sort folders: Newest activity`),
+              },
+              {
+                id: "sort-folders-manual",
+                label: mark(folderSortMode === "manual", gt`Keep custom folder order`),
+              },
+              { id: "copy-path", label: gt`Copy path`, separatorBefore: true },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1329,6 +1720,39 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
+            return;
+          case "rename": {
+            const defaultLabel = importedLayoutForProject(group)?.name ?? group.displayName;
+            const currentLabel = folderLabelsByKey[group.projectKey] ?? defaultLabel;
+            startFolderRename(group.projectKey, currentLabel, defaultLabel);
+            return;
+          }
+          case "sort-threads-az":
+            applySingleFolderThreadSort(group.projectKey, "az");
+            return;
+          case "sort-threads-za":
+            applySingleFolderThreadSort(group.projectKey, "za");
+            return;
+          case "sort-threads-newest":
+            applySingleFolderThreadSort(group.projectKey, "newest");
+            return;
+          case "sort-threads-oldest":
+            applySingleFolderThreadSort(group.projectKey, "oldest");
+            return;
+          case "sort-threads-manual":
+            applySingleFolderThreadSort(group.projectKey, "manual");
+            return;
+          case "sort-folders-az":
+            applyFolderSort("az");
+            return;
+          case "sort-folders-za":
+            applyFolderSort("za");
+            return;
+          case "sort-folders-newest":
+            applyFolderSort("newest");
+            return;
+          case "sort-folders-manual":
+            applyFolderSort("manual");
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -1396,8 +1820,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
         : scopedProjectGroups
       : null,
-    keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    keepEmptyFolders: (group) => scopedProjectGroups.length > 0 || !group.archived,
+    folderLabelsByKey,
+    folderOrder,
+    folderSortMode,
+    folderThreadOrder,
+    folderThreadSort,
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -1893,8 +2321,53 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   };
 
-  // Folder rows drag out to the composer or onto another project's folder. Folders own their
-  // order, so nothing sorts in the list.
+  const inFolderDropRef = useRef<{
+    readonly element: HTMLElement;
+    readonly folderKey: string;
+    readonly activeKey: string;
+    readonly targetKey: string;
+    readonly edge: "before" | "after";
+  } | null>(null);
+
+  const clearInFolderDrop = () => {
+    clearDropEdgeAttribute(inFolderDropRef.current?.element);
+    inFolderDropRef.current = null;
+  };
+
+  const resolveInFolderDrop = (point: { x: number; y: number }) => {
+    const folders = projectFoldersRef.current;
+    if (!folders) return null;
+    const activeKey = contextDragKeyRef.current;
+    if (activeKey === null || !threadListRef.current) return null;
+    const sourceRow = threadListRef.current.querySelector<HTMLElement>(
+      `[data-sidebar-row="${CSS.escape(activeKey)}"]`,
+    );
+    const sourceParent = sourceRow?.dataset.sidebarParent;
+    if (!sourceParent || !sourceParent.startsWith("folder:")) return null;
+    const folderKey = sourceParent.slice("folder:".length);
+    const folder = folders.find((entry) => entry.group.projectKey === folderKey);
+    if (!folder || isChatGptArchive(folder.label ?? folder.group.displayName)) return null;
+    const hovered = document
+      .elementFromPoint(point.x, point.y)
+      ?.closest<HTMLElement>("[data-sidebar-row]");
+    const targetKey = hovered?.dataset.sidebarRow;
+    if (
+      !hovered ||
+      !targetKey ||
+      targetKey === activeKey ||
+      targetKey.endsWith(":more") ||
+      hovered.dataset.sidebarParent !== sourceParent
+    ) {
+      return null;
+    }
+    const folderThreadKeys = new Set(folder.allThreads.map(threadShellKey));
+    if (!folderThreadKeys.has(activeKey) || !folderThreadKeys.has(targetKey)) return null;
+    const rect = hovered.getBoundingClientRect();
+    const edge: "before" | "after" = point.y < rect.top + rect.height / 2 ? "before" : "after";
+    return { element: hovered, folderKey, activeKey, targetKey, edge };
+  };
+
+  // Folder rows drag out to the composer, onto another project's folder, or within their folder.
   const isContextDrag =
     projectFolders !== null ||
     dragState?.contextDrag === true ||
@@ -1907,6 +2380,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragScrollRef.current = null;
     endThreadContextDrag();
     showFolderMoveTarget(null);
+    clearInFolderDrop();
     if (started) {
       listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
       setDragState(null);
@@ -2004,16 +2478,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         scroll.outside = false;
         scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
       }
-      if (folderMove === null) {
-        endThreadContextDrag();
-        return false;
+      if (folderMove !== null) {
+        clearInFolderDrop();
+        moveThreadContextDragGhost(point, {
+          title: folderMove.thread.title.trim() || gt`Thread`,
+          count: 1,
+        });
+        return true;
       }
-      moveThreadContextDragGhost(point, {
-        title: folderMove.thread.title.trim() || gt`Thread`,
-        count: 1,
-      });
-      return true;
+      const inFolderDrop = resolveInFolderDrop(point);
+      if (inFolderDrop !== null) {
+        if (inFolderDropRef.current && inFolderDropRef.current.element !== inFolderDrop.element) {
+          inFolderDropRef.current.element.removeAttribute("data-sidebar-drop-edge");
+        }
+        inFolderDrop.element.setAttribute("data-sidebar-drop-edge", inFolderDrop.edge);
+        inFolderDropRef.current = inFolderDrop;
+        endThreadContextDrag();
+        return true;
+      }
+      clearInFolderDrop();
+      endThreadContextDrag();
+      return false;
     }
+    clearInFolderDrop();
     restoreDragScroll();
     const threads = contextDragThreads();
     const dragKey = contextDragKeyRef.current ?? "";
@@ -2028,6 +2515,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
     const folderMove = resolveFolderMove(point);
     if (folderMove) {
+      clearInFolderDrop();
       const { thread, projectId } = folderMove;
       openThreadWorkspaceDialog(
         scopeThreadRef(thread.environmentId, thread.id),
@@ -2036,6 +2524,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
       return true;
     }
+    const inFolderDrop = resolveInFolderDrop(point);
+    if (inFolderDrop) {
+      clearInFolderDrop();
+      const folder = projectFoldersRef.current?.find(
+        (entry) => entry.group.projectKey === inFolderDrop.folderKey,
+      );
+      if (folder) {
+        const currentKeys = folder.allThreads.map(threadShellKey);
+        const nextKeys = reorderKeysByPlacement(
+          currentKeys,
+          inFolderDrop.activeKey,
+          inFolderDrop.targetKey,
+          inFolderDrop.edge,
+        );
+        if (nextKeys) {
+          commitInFolderThreadReorder(inFolderDrop.folderKey, nextKeys);
+        }
+      }
+      return true;
+    }
+    clearInFolderDrop();
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
@@ -2055,6 +2564,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
   useLayoutEffect(() => {
     projectGroupsRef.current = projectGroups;
+    projectFoldersRef.current = projectFolders;
     orderedThreadKeysRef.current = orderedThreadKeys;
     threadByKeyRef.current = threadByKey;
     settledThreadKeysRef.current = settledThreadKeys;
@@ -3501,6 +4011,126 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
+  const instantBesideArchive = projectFolders?.some((folder) =>
+    isChatGptArchive(folder.label ?? folder.group.displayName),
+  );
+  const [instantFolderCollapsed, setInstantFolderCollapsed] = useLocalStorage(
+    "m3:sidebar:instant-collapsed",
+    false,
+    Schema.Boolean,
+  );
+  const InstantFolderIcon = instantFolderCollapsed ? FolderClosedIcon : FolderOpenIcon;
+  const instantLabel = folderLabelsByKey[INSTANT_FOLDER_LABEL_KEY] ?? "instant";
+  const isRenamingInstantFolder = renamingFolderKey === INSTANT_FOLDER_LABEL_KEY;
+  const instantHeaderClassName =
+    "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  const instantFolderItems = isElectron
+    ? [
+        <li
+          key="m3-instant-folder"
+          className="group/project-folder relative mt-1.5 list-none first:mt-0"
+        >
+          {isRenamingInstantFolder ? (
+            <div data-sidebar-instant className={instantHeaderClassName}>
+              <InstantFolderIcon
+                aria-hidden
+                className="size-3.5 shrink-0 text-sidebar-muted-foreground"
+              />
+              <FolderRenameInput
+                title={renamingFolderTitle}
+                ariaLabel={gt`Folder name`}
+                onTitleChange={setRenamingFolderTitle}
+                onCommit={() => commitFolderRename(INSTANT_FOLDER_LABEL_KEY, renamingFolderTitle)}
+                onCancel={cancelFolderRename}
+              />
+              <ChevronDownIcon
+                aria-hidden
+                className={cn(
+                  "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+                  instantFolderCollapsed && "-rotate-90",
+                )}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-sidebar-instant
+              aria-expanded={!instantFolderCollapsed}
+              className={instantHeaderClassName}
+              onClick={(event) => {
+                if (isLeftHalfClick(event)) {
+                  startFolderRename(INSTANT_FOLDER_LABEL_KEY, instantLabel, "instant");
+                  return;
+                }
+                setInstantFolderCollapsed((collapsed) => !collapsed);
+              }}
+            >
+              <InstantFolderIcon
+                aria-hidden
+                className="size-3.5 shrink-0 text-sidebar-muted-foreground"
+              />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
+                {instantLabel}
+              </span>
+              {instantFolderCollapsed ? (
+                <span className="text-xs tabular-nums text-sidebar-muted-foreground">2</span>
+              ) : null}
+              <ChevronDownIcon
+                aria-hidden
+                className={cn(
+                  "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+                  instantFolderCollapsed && "-rotate-90",
+                )}
+              />
+            </button>
+          )}
+        </li>,
+        ...(!instantFolderCollapsed
+          ? [
+              <li key="m3-instant-chat" className="list-none">
+                <button
+                  type="button"
+                  data-sidebar-instant-item="chat"
+                  className="group/instant-row flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sm text-sidebar-foreground/90 outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => openPersonalChat("chatgpt")}
+                >
+                  <OpenAI
+                    className="size-3.5 shrink-0 text-sidebar-muted-foreground group-hover/instant-row:text-sidebar-foreground"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    <T>Chat</T>
+                  </span>
+                  <ExternalLinkIcon
+                    aria-hidden
+                    className="size-3 shrink-0 text-sidebar-muted-foreground opacity-0 transition-opacity group-hover/instant-row:opacity-100 group-focus-visible/instant-row:opacity-100"
+                  />
+                </button>
+              </li>,
+              <li key="m3-instant-gem" className="list-none">
+                <button
+                  type="button"
+                  data-sidebar-instant-item="gem"
+                  className="group/instant-row flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left text-sm text-sidebar-foreground/90 outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  onClick={() => openPersonalChat("gemini")}
+                >
+                  <Gemini
+                    className="size-3.5 shrink-0 text-sidebar-muted-foreground group-hover/instant-row:text-sidebar-foreground"
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1 truncate">
+                    <T>Gem</T>
+                  </span>
+                  <ExternalLinkIcon
+                    aria-hidden
+                    className="size-3 shrink-0 text-sidebar-muted-foreground opacity-0 transition-opacity group-hover/instant-row:opacity-100 group-focus-visible/instant-row:opacity-100"
+                  />
+                </button>
+              </li>,
+            ]
+          : []),
+      ]
+    : null;
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3511,6 +4141,60 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              sortMenu={
+                boringSidebarEnabled ? (
+                  <Menu>
+                    <MenuTrigger
+                      render={
+                        <SidebarHeaderIconButton label={gt`Sort folders and chats`}>
+                          <ArrowUpDownIcon />
+                        </SidebarHeaderIconButton>
+                      }
+                    />
+                    <MenuPopup align="end">
+                      <MenuGroup>
+                        <MenuGroupLabel>{gt`Project folders`}</MenuGroupLabel>
+                        {(
+                          [
+                            ["manual", gt`Custom order (drag)`],
+                            ["az", gt`A to Z`],
+                            ["za", gt`Z to A`],
+                            ["newest", gt`Newest activity`],
+                            ["oldest", gt`Oldest activity`],
+                          ] as const
+                        ).map(([mode, label]) => (
+                          <MenuItem key={mode} onClick={() => applyFolderSort(mode)}>
+                            <CheckIcon
+                              className={cn(
+                                "size-3.5 shrink-0",
+                                folderSortMode === mode ? "opacity-100" : "opacity-0",
+                              )}
+                            />
+                            <MenuItemLabel>{label}</MenuItemLabel>
+                          </MenuItem>
+                        ))}
+                      </MenuGroup>
+                      <MenuSeparator />
+                      <MenuGroup>
+                        <MenuGroupLabel>{gt`All folders' chats`}</MenuGroupLabel>
+                        {(
+                          [
+                            ["manual", gt`Custom order (keep fixed)`],
+                            ["az", gt`A to Z`],
+                            ["za", gt`Z to A`],
+                            ["newest", gt`Newest first`],
+                            ["oldest", gt`Oldest first`],
+                          ] as const
+                        ).map(([mode, label]) => (
+                          <MenuItem key={mode} onClick={() => applyAllFoldersThreadSort(mode)}>
+                            <MenuItemLabel>{label}</MenuItemLabel>
+                          </MenuItem>
+                        ))}
+                      </MenuGroup>
+                    </MenuPopup>
+                  </Menu>
+                ) : null
+              }
               projectScope={
                 <SidebarProjectScopeMenu
                   scopeGroups={scopeGroups}
@@ -3550,6 +4234,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {!instantBesideArchive && instantFolderItems ? (
+              <ul className="mt-1.5 flex flex-col gap-0.5">{instantFolderItems}</ul>
+            ) : null}
           </SidebarGroup>
         }
       >
@@ -3965,17 +4652,275 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         for (const folder of projectFolders) {
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
+                          const defaultFolderLabel = folder.label ?? folder.group.displayName;
+                          const isArchiveFolder = isChatGptArchive(defaultFolderLabel);
+                          const folderLabel =
+                            folderLabelsByKey[folder.group.projectKey] ?? folder.label;
+                          const resolvedFolderLabel =
+                            folderLabelsByKey[folder.group.projectKey] ?? defaultFolderLabel;
+                          if (instantFolderItems && isArchiveFolder) {
+                            items.push(...instantFolderItems);
+                          }
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
                               group={folder.group}
+                              label={folderLabel}
                               collapsed={folder.collapsed}
                               hiddenThreads={folder.hiddenThreads}
+                              isRenaming={renamingFolderKey === folder.group.projectKey}
+                              isDragging={draggingFolderKey === folder.group.projectKey}
+                              renamingTitle={
+                                renamingFolderKey === folder.group.projectKey
+                                  ? renamingFolderTitle
+                                  : ""
+                              }
                               onToggle={toggleProjectFolder}
                               onNewThread={startThreadInProjectFolder}
+                              onPointerDown={handleFolderPointerDown}
                               onContextMenu={handleProjectFolderContextMenu}
+                              onStartRename={(group) =>
+                                startFolderRename(
+                                  group.projectKey,
+                                  resolvedFolderLabel,
+                                  defaultFolderLabel,
+                                )
+                              }
+                              onRenameTitleChange={setRenamingFolderTitle}
+                              onCommitRename={(group) =>
+                                commitFolderRename(group.projectKey, renamingFolderTitle)
+                              }
+                              onCancelRename={cancelFolderRename}
                             />,
                           );
+                          if (isArchiveFolder) {
+                            if (!folder.collapsed) {
+                              const archiveThreadById = new Map<string, EnvironmentThreadShell>(
+                                folder.allThreads.map((thread) => [thread.id, thread] as const),
+                              );
+                              const matchedIds = new Set<string>();
+                              const pushArchiveLeafThreads = (
+                                listId: string,
+                                leafThreads: readonly EnvironmentThreadShell[],
+                                depth: 1 | 2,
+                              ) => {
+                                const showAllLeaf = archiveShowAllKeys.has(listId);
+                                const visibleLeaf = showAllLeaf
+                                  ? leafThreads
+                                  : leafThreads.slice(0, ARCHIVE_PREVIEW_COUNT);
+                                const hiddenCount = leafThreads.length - visibleLeaf.length;
+                                items.push(
+                                  <li key={`archive-list:${listId}`} className="list-none">
+                                    <ul className={depth === 2 ? "ps-5" : "ps-2.5"}>
+                                      {visibleLeaf.map((thread) =>
+                                        renderThreadRow(thread, "active", folderRow),
+                                      )}
+                                      {hiddenCount > 0 ||
+                                      (showAllLeaf &&
+                                        leafThreads.length > ARCHIVE_PREVIEW_COUNT) ? (
+                                        <li key={`archive-more:${listId}`} className="list-none">
+                                          <button
+                                            type="button"
+                                            onClick={() => toggleArchiveShowAll(listId)}
+                                            className={REVEAL_ROW_CLASS_NAME}
+                                          >
+                                            <ChevronDownIcon
+                                              aria-hidden
+                                              className={cn(
+                                                "size-4 shrink-0",
+                                                hiddenCount === 0 && "rotate-180",
+                                              )}
+                                            />
+                                            {hiddenCount > 0
+                                              ? gt`${plural(
+                                                  { count: hiddenCount },
+                                                  {
+                                                    one: part`Show ${{ count: hiddenCount }} more`,
+                                                    other: part`Show ${{ count: hiddenCount }} more`,
+                                                  },
+                                                )}`
+                                              : gt`Show less`}
+                                          </button>
+                                        </li>
+                                      ) : null}
+                                    </ul>
+                                  </li>,
+                                );
+                              };
+                              const archiveSortMode =
+                                folderThreadSort[folder.group.projectKey] ?? "manual";
+                              const resolveArchiveThreads = (ids: readonly string[]) => {
+                                const resolved: EnvironmentThreadShell[] = [];
+                                for (const id of ids) {
+                                  const match = archiveThreadById.get(id);
+                                  if (match) {
+                                    matchedIds.add(id);
+                                    resolved.push(match);
+                                  }
+                                }
+                                return archiveSortMode === "manual"
+                                  ? resolved
+                                  : orderFolderThreads({
+                                      threads: resolved,
+                                      mode: archiveSortMode,
+                                      preferredKeys: EMPTY_STRING_ARRAY,
+                                      getKey: threadShellKey,
+                                    });
+                              };
+                              for (const archiveFolder of ARCHIVE_FOLDERS) {
+                                const archiveFolderExpanded =
+                                  archiveExpandedById[archiveFolder.id] === true;
+                                const archiveFolderLabel =
+                                  folderLabelsByKey[archiveFolder.id] ?? archiveFolder.name;
+                                if (archiveFolder.subfolders) {
+                                  const resolvedSubfolders = archiveFolder.subfolders
+                                    .map((sub) => ({
+                                      ...sub,
+                                      threads: resolveArchiveThreads(sub.threadIds),
+                                    }))
+                                    .filter((sub) => sub.threads.length > 0);
+                                  const totalCount = resolvedSubfolders.reduce(
+                                    (sum, sub) => sum + sub.threads.length,
+                                    0,
+                                  );
+                                  if (totalCount === 0) continue;
+                                  items.push(
+                                    <SidebarArchiveFolderRow
+                                      key={archiveFolder.id}
+                                      id={archiveFolder.id}
+                                      label={archiveFolderLabel}
+                                      count={totalCount}
+                                      expanded={archiveFolderExpanded}
+                                      depth={1}
+                                      isRenaming={renamingFolderKey === archiveFolder.id}
+                                      renamingTitle={
+                                        renamingFolderKey === archiveFolder.id
+                                          ? renamingFolderTitle
+                                          : ""
+                                      }
+                                      onToggle={toggleArchiveFolder}
+                                      onStartRename={(id) =>
+                                        startFolderRename(
+                                          id,
+                                          archiveFolderLabel,
+                                          archiveFolder.name,
+                                        )
+                                      }
+                                      onRenameTitleChange={setRenamingFolderTitle}
+                                      onCommitRename={(id) =>
+                                        commitFolderRename(id, renamingFolderTitle)
+                                      }
+                                      onCancelRename={cancelFolderRename}
+                                    />,
+                                  );
+                                  if (archiveFolderExpanded) {
+                                    for (const sub of resolvedSubfolders) {
+                                      const subExpanded = archiveExpandedById[sub.id] === true;
+                                      const subLabel = folderLabelsByKey[sub.id] ?? sub.name;
+                                      items.push(
+                                        <SidebarArchiveFolderRow
+                                          key={sub.id}
+                                          id={sub.id}
+                                          label={subLabel}
+                                          count={sub.threads.length}
+                                          expanded={subExpanded}
+                                          depth={2}
+                                          isRenaming={renamingFolderKey === sub.id}
+                                          renamingTitle={
+                                            renamingFolderKey === sub.id ? renamingFolderTitle : ""
+                                          }
+                                          onToggle={toggleArchiveFolder}
+                                          onStartRename={(id) =>
+                                            startFolderRename(id, subLabel, sub.name)
+                                          }
+                                          onRenameTitleChange={setRenamingFolderTitle}
+                                          onCommitRename={(id) =>
+                                            commitFolderRename(id, renamingFolderTitle)
+                                          }
+                                          onCancelRename={cancelFolderRename}
+                                        />,
+                                      );
+                                      if (subExpanded) {
+                                        pushArchiveLeafThreads(sub.id, sub.threads, 2);
+                                      }
+                                    }
+                                  }
+                                } else if (archiveFolder.threadIds) {
+                                  const resolvedThreads = resolveArchiveThreads(
+                                    archiveFolder.threadIds,
+                                  );
+                                  if (resolvedThreads.length === 0) continue;
+                                  items.push(
+                                    <SidebarArchiveFolderRow
+                                      key={archiveFolder.id}
+                                      id={archiveFolder.id}
+                                      label={archiveFolderLabel}
+                                      count={resolvedThreads.length}
+                                      expanded={archiveFolderExpanded}
+                                      depth={1}
+                                      isRenaming={renamingFolderKey === archiveFolder.id}
+                                      renamingTitle={
+                                        renamingFolderKey === archiveFolder.id
+                                          ? renamingFolderTitle
+                                          : ""
+                                      }
+                                      onToggle={toggleArchiveFolder}
+                                      onStartRename={(id) =>
+                                        startFolderRename(
+                                          id,
+                                          archiveFolderLabel,
+                                          archiveFolder.name,
+                                        )
+                                      }
+                                      onRenameTitleChange={setRenamingFolderTitle}
+                                      onCommitRename={(id) =>
+                                        commitFolderRename(id, renamingFolderTitle)
+                                      }
+                                      onCancelRename={cancelFolderRename}
+                                    />,
+                                  );
+                                  if (archiveFolderExpanded) {
+                                    pushArchiveLeafThreads(archiveFolder.id, resolvedThreads, 1);
+                                  }
+                                }
+                              }
+                              const leftoverThreads = folder.allThreads.filter(
+                                (thread) => !matchedIds.has(thread.id),
+                              );
+                              if (leftoverThreads.length > 0) {
+                                const otherId = "m3:archive:other";
+                                const otherExpanded = archiveExpandedById[otherId] === true;
+                                const otherLabel = folderLabelsByKey[otherId] ?? "Other";
+                                items.push(
+                                  <SidebarArchiveFolderRow
+                                    key={otherId}
+                                    id={otherId}
+                                    label={otherLabel}
+                                    count={leftoverThreads.length}
+                                    expanded={otherExpanded}
+                                    depth={1}
+                                    isRenaming={renamingFolderKey === otherId}
+                                    renamingTitle={
+                                      renamingFolderKey === otherId ? renamingFolderTitle : ""
+                                    }
+                                    onToggle={toggleArchiveFolder}
+                                    onStartRename={(id) =>
+                                      startFolderRename(id, otherLabel, "Other")
+                                    }
+                                    onRenameTitleChange={setRenamingFolderTitle}
+                                    onCommitRename={(id) =>
+                                      commitFolderRename(id, renamingFolderTitle)
+                                    }
+                                    onCancelRename={cancelFolderRename}
+                                  />,
+                                );
+                                if (otherExpanded) {
+                                  pushArchiveLeafThreads(otherId, leftoverThreads, 1);
+                                }
+                              }
+                            }
+                            continue;
+                          }
                           for (const thread of folder.threads) {
                             items.push(renderThreadRow(thread, "active", folderRow));
                           }

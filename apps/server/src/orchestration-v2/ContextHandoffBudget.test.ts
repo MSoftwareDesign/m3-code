@@ -445,6 +445,31 @@ describe("handoff budget", () => {
 });
 
 describe("handoff delivery", () => {
+  it.effect("delivers short excerpts instead of replaying a local model's transcript", () =>
+    Effect.gen(function* () {
+      const oversized = message("item:oversized", "user", `Current goal ${"x".repeat(24000)}`);
+      const history = { ...handoff.history!, messages: [...messages, oversized] };
+      let durable: OrchestrationV2ContextHandoff = { ...handoff, history };
+      const result = yield* deliverContextHandoffs({
+        handoffs: [durable],
+        providerThread,
+        budget: 64000,
+        compactForLocalModel: true,
+        alreadyDeliveredItemIds: new Set(),
+        persist: (value) =>
+          Effect.sync(() => {
+            durable = value;
+          }),
+      });
+      assert.include(result.context, "Brief from the previous provider");
+      assert.include(result.context, "Current goal");
+      assert.isBelow(result.context.length, 2000);
+      yield* result.delivered;
+      assert.equal(durable.delivery?.status, "inline");
+      assert.include(durable.delivery?.omittedItemIds ?? [], oversized.itemId);
+    }),
+  );
+
   it.effect.each([{ native: true, label: "injected" }])(
     "records omitted recovery coverage separately from $label text",
     ({ native }) =>

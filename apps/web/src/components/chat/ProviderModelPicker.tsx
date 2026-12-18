@@ -21,6 +21,8 @@ import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { localModelLibraryConfigured } from "./LocalModelLibrary";
+import { isElectron } from "../../env";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
@@ -33,6 +35,9 @@ import { shortcutLabelForCommand } from "../../keybindings";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Button } from "../ui/button";
+import { Gemini, OpenAI } from "../Icons";
+import { openPersonalChat } from "./personalChat";
 
 /** Holds the page still behind the open picker; its lifetime is the popup element's. */
 function lockBackgroundScroll(popup: HTMLElement | null) {
@@ -134,6 +139,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
+  const [localModelsOpen, setLocalModelsOpen] = useState(false);
+  const localModelInstanceId =
+    isElectron && localModelLibraryConfigured && props.isComposerOwned
+      ? props.instanceEntries.find(
+          (entry) =>
+            entry.enabled &&
+            entry.driverKind === "opencode" &&
+            entry.displayName.trim().toLowerCase() === "lm studio",
+        )?.instanceId
+      : undefined;
+  const showingLocalModels = localModelsOpen && localModelInstanceId !== undefined;
   const registry = useContext(RegistryContext);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -188,6 +204,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     activeEntry !== null && shouldShowInstanceBadge(activeEntry, props.instanceEntries);
 
   const setIsMenuOpen = (open: boolean) => {
+    if (!open) setLocalModelsOpen(false);
     props.onOpenChange?.(open);
     if (props.open === undefined) {
       setUncontrolledIsMenuOpen(open);
@@ -227,6 +244,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const handleInstanceModelChange = (instanceId: ProviderInstanceId, model: string) => {
     if (props.disabled) return;
     props.onInstanceModelChange(instanceId, model);
+    if (showingLocalModels) {
+      setIsMenuOpen(false);
+      return;
+    }
     if (!docked) {
       setIsMenuOpen(false);
       return;
@@ -305,6 +326,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const picker = (
     <ModelPickerContent
       searchInputRef={searchInputRef}
+      localModelInstanceId={localModelInstanceId}
+      localModelsOpen={showingLocalModels}
+      onLocalModelsOpenChange={setLocalModelsOpen}
       environmentId={props.environmentId}
       workspaceCwd={props.workspaceCwd ?? null}
       activeInstanceId={activeInstanceId}
@@ -491,7 +515,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         padding="none"
         touchBackdrop
       >
-        {props.effortColumn ? (
+        {showingLocalModels ? (
+          <div className="flex h-120 max-h-(--available-height) min-h-0">{picker}</div>
+        ) : props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
@@ -518,8 +544,40 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ) : (
           picker
         )}
-        {props.selectedModels === undefined && !docked ? (
+        {props.selectedModels === undefined && !docked && !showingLocalModels ? (
           <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
+        ) : null}
+        {isElectron && props.isComposerOwned ? (
+          <div className="border-t px-2 py-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start"
+              onClick={() => {
+                openPersonalChat("chatgpt");
+                setIsMenuOpen(false);
+              }}
+            >
+              <OpenAI aria-hidden="true" />
+              <span>
+                <T>Chat</T>
+              </span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full justify-start"
+              onClick={() => {
+                openPersonalChat("gemini");
+                setIsMenuOpen(false);
+              }}
+            >
+              <Gemini aria-hidden="true" />
+              <span>
+                <T>Gem</T>
+              </span>
+            </Button>
+          </div>
         ) : null}
       </PopoverPopup>
     </Popover>

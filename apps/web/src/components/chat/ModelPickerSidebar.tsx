@@ -1,9 +1,12 @@
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
 import { PlusIcon, StarIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import lmStudioLogo from "./lm-studio-logo.png";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "../../i18n/messages";
@@ -149,9 +152,36 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   getDisabledInstanceTooltip?: (entry: ProviderInstanceEntry) => string;
   /** Pins an Add provider action under the scrolling provider list. */
   onAddProvider?: () => void;
+  onOpenLocalModels?: () => void;
+  localModelsOpen?: boolean;
 }) {
   const m = useMessages();
   const showFavorites = props.showFavorites ?? true;
+  const [storedOrder, setStoredOrder] = useLocalStorage(
+    "t3code:model-picker-provider-order",
+    [],
+    Schema.Array(Schema.String),
+  );
+  const providerIds = [...props.instanceEntries]
+    .sort((a, b) => Number(b.driverKind === "codex") - Number(a.driverKind === "codex"))
+    .map((entry) => entry.instanceId);
+  const defaultOrder = [
+    ...providerIds,
+    ...(showFavorites ? ["favorites"] : []),
+    ...(props.onOpenLocalModels ? ["local-model-library"] : []),
+  ];
+  const railOrder = [...new Set([...storedOrder, ...defaultOrder])].filter((id) =>
+    defaultOrder.includes(id),
+  );
+  const moveIcon = (source: string, target: string) => {
+    const from = railOrder.indexOf(source);
+    const to = railOrder.indexOf(target);
+    if (from === -1 || to === -1 || from === to) return;
+    const next = [...railOrder];
+    next.splice(from, 1);
+    next.splice(to, 0, source);
+    setStoredOrder([...next, ...storedOrder.filter((id) => !next.includes(id))]);
+  };
   const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement>(null);
   const [selectedIndicatorTop, setSelectedIndicatorTop] = useState<number | null>(null);
@@ -162,8 +192,12 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       return;
     }
     const selectedItem = Array.from(
-      content.querySelectorAll<HTMLElement>("[data-model-picker-provider]"),
-    ).find((item) => item.dataset.modelPickerProvider === props.selectedInstanceId);
+      content.querySelectorAll<HTMLElement>("[data-model-picker-order-key]"),
+    ).find(
+      (item) =>
+        item.dataset.modelPickerOrderKey ===
+        (props.localModelsOpen ? "local-model-library" : props.selectedInstanceId),
+    );
     if (!selectedItem) {
       setSelectedIndicatorTop(null);
       return;
@@ -172,9 +206,69 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   }, [
     // Adding, removing or reordering providers moves the selected item, so the indicator re-measures.
     props.instanceEntries,
+    storedOrder,
     props.selectedInstanceId,
+    props.localModelsOpen,
     showFavorites,
   ]);
+
+  const favoritesButton = (
+    <div className="relative w-full" data-model-picker-provider="favorites">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Toolbar.Button
+              className={RAIL_BUTTON_CLASS_NAME}
+              onClick={() => props.onSelectInstance("favorites")}
+              type="button"
+              aria-label={m(msg("Favorites"))}
+              aria-pressed={!props.localModelsOpen && props.selectedInstanceId === "favorites"}
+            >
+              <StarIcon className="size-5 fill-current shrink-0" aria-hidden />
+            </Toolbar.Button>
+          }
+        />
+        <TooltipPopup
+          side={PICKER_TOOLTIP_SIDE}
+          sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
+          align="center"
+        >
+          <T>Favorites · models you’ve starred</T>
+        </TooltipPopup>
+      </Tooltip>
+    </div>
+  );
+  const localButton = (
+    <div className="relative w-full" data-model-picker-provider="local-model-library">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Toolbar.Button
+              className={RAIL_BUTTON_CLASS_NAME}
+              onClick={props.onOpenLocalModels}
+              type="button"
+              aria-label={m(msg("LM Studio"))}
+              aria-pressed={Boolean(props.localModelsOpen)}
+            >
+              <img
+                src={lmStudioLogo}
+                alt=""
+                draggable={false}
+                className="size-5 shrink-0 rounded-sm"
+              />
+            </Toolbar.Button>
+          }
+        />
+        <TooltipPopup
+          side={PICKER_TOOLTIP_SIDE}
+          sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
+          align="center"
+        >
+          <T>LM Studio</T>
+        </TooltipPopup>
+      </Tooltip>
+    </div>
+  );
 
   return (
     <Toolbar.Root
@@ -183,6 +277,24 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
       aria-label={m(msg("Providers"))}
       orientation="vertical"
       onKeyDown={(event) => {
+        if (
+          event.altKey &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.shiftKey &&
+          (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+          event.target instanceof Element
+        ) {
+          const source = event.target.closest<HTMLElement>("[data-model-picker-order-key]")?.dataset
+            .modelPickerOrderKey;
+          if (source) {
+            event.preventDefault();
+            event.stopPropagation();
+            const next = railOrder[railOrder.indexOf(source) + (event.key === "ArrowUp" ? -1 : 1)];
+            if (next) moveIcon(source, next);
+          }
+          return;
+        }
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.key === "ArrowRight") {
           event.preventDefault();
@@ -200,51 +312,53 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               style={{ top: selectedIndicatorTop }}
             />
           ) : null}
-          {showFavorites ? (
-            <>
-              <div className="relative w-full" data-model-picker-provider="favorites">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Toolbar.Button
-                        className={RAIL_BUTTON_CLASS_NAME}
-                        onClick={() => props.onSelectInstance("favorites")}
-                        type="button"
-                        aria-label={m(msg("Favorites"))}
-                        aria-pressed={props.selectedInstanceId === "favorites"}
-                      >
-                        <StarIcon className="size-5 fill-current shrink-0" aria-hidden />
-                      </Toolbar.Button>
+          {railOrder.map((id) => {
+            const entry = props.instanceEntries.find((item) => item.instanceId === id);
+            return (
+              <div
+                className="relative w-full"
+                key={id}
+                data-model-picker-order-key={id}
+                draggable
+                onDragStart={(event) => {
+                  event.dataTransfer.setData("application/x-t3-provider-order", id);
+                  event.dataTransfer.effectAllowed = "move";
+                }}
+                onDragOver={(event) => {
+                  if (!event.dataTransfer.types.includes("application/x-t3-provider-order")) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = "move";
+                }}
+                onDrop={(event) => {
+                  const source = event.dataTransfer.getData("application/x-t3-provider-order");
+                  if (!source) return;
+                  event.preventDefault();
+                  moveIcon(source, id);
+                }}
+              >
+                {id === "favorites" ? (
+                  favoritesButton
+                ) : id === "local-model-library" ? (
+                  localButton
+                ) : entry ? (
+                  <ModelPickerSidebarItem
+                    entry={entry}
+                    instanceEntries={props.instanceEntries}
+                    selected={
+                      !props.localModelsOpen && props.selectedInstanceId === entry.instanceId
                     }
+                    hovered={hoveredInstanceId === entry.instanceId}
+                    disabledInstanceIds={props.disabledInstanceIds}
+                    selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
+                    getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
+                    messageResolver={m}
+                    onSelectInstance={props.onSelectInstance}
+                    setHoveredInstanceId={setHoveredInstanceId}
                   />
-                  <TooltipPopup
-                    side={PICKER_TOOLTIP_SIDE}
-                    sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
-                    align="center"
-                  >
-                    <T>Favorites</T>
-                  </TooltipPopup>
-                </Tooltip>
+                ) : null}
               </div>
-              <div className="border-b border-border/70" aria-hidden="true" />
-            </>
-          ) : null}
-
-          {props.instanceEntries.map((entry) => (
-            <ModelPickerSidebarItem
-              key={entry.instanceId}
-              entry={entry}
-              instanceEntries={props.instanceEntries}
-              selected={props.selectedInstanceId === entry.instanceId}
-              hovered={hoveredInstanceId === entry.instanceId}
-              disabledInstanceIds={props.disabledInstanceIds}
-              selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
-              getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
-              messageResolver={m}
-              onSelectInstance={props.onSelectInstance}
-              setHoveredInstanceId={setHoveredInstanceId}
-            />
-          ))}
+            );
+          })}
         </div>
       </div>
       {props.onAddProvider ? (

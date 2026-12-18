@@ -2,9 +2,15 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, FolderClosedIcon, FolderOpenIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo } from "react";
+import {
+  memo,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -35,6 +41,55 @@ export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
 }
 
+export function isLeftHalfClick(
+  event: Pick<ReactMouseEvent<HTMLElement>, "detail" | "clientX" | "currentTarget">,
+) {
+  if (event.detail <= 0) return false;
+  const rect = event.currentTarget.getBoundingClientRect();
+  return rect.width > 0 && event.clientX >= rect.left && event.clientX < rect.left + rect.width / 2;
+}
+
+export function FolderRenameInput(props: {
+  title: string;
+  ariaLabel: string;
+  onTitleChange: (title: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  // Enter and Escape blur the input as it unmounts; that blur must not commit again.
+  const settledRef = useRef(false);
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      settledRef.current = true;
+      props.onCommit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      settledRef.current = true;
+      props.onCancel();
+    }
+  };
+  return (
+    <input
+      autoFocus
+      value={props.title}
+      dir="auto"
+      aria-label={props.ariaLabel}
+      onChange={(event) => props.onTitleChange(event.target.value)}
+      onFocus={(event) => event.currentTarget.select()}
+      onKeyDown={handleKeyDown}
+      onBlur={() => {
+        if (!settledRef.current) props.onCommit();
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      className="min-w-0 flex-1 rounded-sm bg-card px-1 text-sm font-medium text-card-foreground outline-none ring-1 ring-inset ring-input focus:ring-foreground"
+    />
+  );
+}
+
 /**
  * A project folder in the boring sidebar. It reads like a shelf header: a trailing
  * count and chevron, with the count only while closed and a status dot whenever hidden
@@ -42,19 +97,29 @@ export function sidebarFolderRowId(projectKey: string) {
  */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  label?: string | undefined;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
+  isRenaming?: boolean | undefined;
+  isDragging?: boolean | undefined;
+  renamingTitle?: string | undefined;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
+  onPointerDown?: (group: SidebarProjectSnapshot, event: ReactPointerEvent<HTMLElement>) => void;
   onContextMenu: (
     group: SidebarProjectSnapshot,
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
+  onStartRename?: ((group: SidebarProjectSnapshot) => void) | undefined;
+  onRenameTitleChange?: ((title: string) => void) | undefined;
+  onCommitRename?: ((group: SidebarProjectSnapshot) => void) | undefined;
+  onCancelRename?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
+  const label = props.label ?? group.displayName;
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
@@ -72,88 +137,211 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       )
     : null;
   const hasCount = collapsed && hiddenThreads.length > 0;
+  const FolderIcon = collapsed ? FolderClosedIcon : FolderOpenIcon;
+  const headerClassName =
+    "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[folder-dragging=true]:opacity-50 data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70";
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-2 list-none first:mt-0"
+      className="group/project-folder relative mt-1.5 list-none first:mt-0"
     >
-      <button
-        type="button"
-        data-sidebar-row={rowId}
-        data-project-folder={group.projectKey}
-        aria-expanded={!collapsed}
-        onClick={() => props.onToggle(group)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          props.onContextMenu(
-            group,
-            { x: event.clientX, y: event.clientY },
-            contextMenuSourceOf(event),
-          );
-        }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
-      >
-        <ProjectFavicon
-          project={group}
-          fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-          className="size-4 shrink-0"
-        />
-        <span
-          className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
-          dir={textDirection(group.displayName)}
+      {props.isRenaming ? (
+        <div
+          data-sidebar-row={rowId}
+          data-project-folder={group.projectKey}
+          className={headerClassName}
         >
-          {group.displayName}
-        </span>
-        {dot ? (
-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
-            <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
+          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          <ProjectFavicon
+            project={group}
+            fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+            className="size-4 shrink-0"
+          />
+          <FolderRenameInput
+            title={props.renamingTitle ?? ""}
+            ariaLabel={gt`Folder name`}
+            onTitleChange={(title) => props.onRenameTitleChange?.(title)}
+            onCommit={() => props.onCommitRename?.(group)}
+            onCancel={() => props.onCancelRename?.()}
+          />
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+              collapsed && "-rotate-90",
+            )}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          data-sidebar-row={rowId}
+          data-project-folder={group.projectKey}
+          data-project-scratch={group.isScratch ? "true" : undefined}
+          data-folder-dragging={props.isDragging ? "true" : undefined}
+          aria-expanded={!collapsed}
+          onPointerDown={(event) => props.onPointerDown?.(group, event)}
+          onClick={(event) => {
+            if (props.onStartRename && isLeftHalfClick(event)) {
+              props.onStartRename(group);
+              return;
+            }
+            props.onToggle(group);
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            props.onContextMenu(
+              group,
+              { x: event.clientX, y: event.clientY },
+              contextMenuSourceOf(event),
+            );
+          }}
+          className={headerClassName}
+        >
+          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          <ProjectFavicon
+            project={group}
+            fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+            className="size-4 shrink-0"
+          />
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+            dir={textDirection(label)}
+          >
+            {label}
           </span>
-        ) : null}
-        {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
-        <span
-          className={cn(
-            "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
-            !hasCount &&
-              "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-sidebar-action-for]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
-          )}
-        >
-          {hasCount ? (
-            <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
-              {hiddenThreads.length}
+          {dot ? (
+            <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
+              <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
             </span>
           ) : null}
-        </span>
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
-            collapsed && "-rotate-90",
-          )}
-        />
-      </button>
+          {/* Widens to the new-thread button while it shows; empty, it also gives back its flex gap. */}
+          <span
+            className={cn(
+              "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-4 group-has-[[data-sidebar-action-for]:focus]/project-folder:min-w-4 pointer-coarse:min-w-4",
+              !hasCount &&
+                "-ml-2.5 group-hover/project-folder:ml-0 group-has-[[data-sidebar-action-for]:focus]/project-folder:ml-0 pointer-coarse:ml-0",
+            )}
+          >
+            {hasCount ? (
+              <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-has-[[data-sidebar-action-for]:focus]/project-folder:invisible pointer-coarse:invisible">
+                {hiddenThreads.length}
+              </span>
+            ) : null}
+          </span>
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+              collapsed && "-rotate-90",
+            )}
+          />
+        </button>
+      )}
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
-      <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
-        <SharedTooltipTrigger
-          render={
-            <Button
-              data-sidebar-action-for={rowId}
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt`New thread in ${{ project: group.displayName }}`}
-              onClick={() => props.onNewThread(group)}
-            />
-          }
-          label={
-            <>
-              <T>
-                New thread in <Var>{group.displayName}</Var>
-              </T>
-            </>
-          }
+      {!props.isRenaming ? (
+        <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
+          <SharedTooltipTrigger
+            render={
+              <Button
+                data-sidebar-action-for={rowId}
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`New thread in ${{ project: label }}`}
+                onClick={() => props.onNewThread(group)}
+              />
+            }
+            label={
+              <>
+                <T>
+                  New thread in <Var>{label}</Var>
+                </T>
+              </>
+            }
+          >
+            <PlusIcon aria-hidden />
+          </SharedTooltipTrigger>
+        </span>
+      ) : null}
+    </li>
+  );
+});
+
+export const SidebarArchiveFolderRow = memo(function SidebarArchiveFolderRow(props: {
+  id: string;
+  label: string;
+  count: number;
+  expanded: boolean;
+  depth?: 1 | 2 | undefined;
+  isRenaming?: boolean | undefined;
+  renamingTitle?: string | undefined;
+  onToggle: (id: string) => void;
+  onStartRename: (id: string) => void;
+  onRenameTitleChange: (title: string) => void;
+  onCommitRename: (id: string) => void;
+  onCancelRename: () => void;
+}) {
+  const gt = useGT();
+  const FolderIcon = props.expanded ? FolderOpenIcon : FolderClosedIcon;
+  const rowClassName =
+    "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  return (
+    <li
+      data-archive-folder={props.id}
+      className={cn("mt-0.5 list-none", props.depth === 2 ? "ps-5" : "ps-2.5")}
+    >
+      {props.isRenaming ? (
+        <div className={rowClassName}>
+          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          <FolderRenameInput
+            title={props.renamingTitle ?? ""}
+            ariaLabel={gt`Folder name`}
+            onTitleChange={props.onRenameTitleChange}
+            onCommit={() => props.onCommitRename(props.id)}
+            onCancel={props.onCancelRename}
+          />
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+              !props.expanded && "-rotate-90",
+            )}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={props.expanded}
+          className={rowClassName}
+          onClick={(event) => {
+            if (isLeftHalfClick(event)) {
+              props.onStartRename(props.id);
+              return;
+            }
+            props.onToggle(props.id);
+          }}
         >
-          <PlusIcon aria-hidden />
-        </SharedTooltipTrigger>
-      </span>
+          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          <span
+            className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+            dir={textDirection(props.label)}
+          >
+            {props.label}
+          </span>
+          {!props.expanded && props.count > 0 ? (
+            <span className="text-xs tabular-nums text-sidebar-muted-foreground">
+              {props.count}
+            </span>
+          ) : null}
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
+              !props.expanded && "-rotate-90",
+            )}
+          />
+        </button>
+      )}
     </li>
   );
 });

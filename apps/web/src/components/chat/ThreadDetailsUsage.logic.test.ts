@@ -8,7 +8,12 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  compactGlassWindowLabel,
+  poolSources,
+  resolveThreadDetailsLimits,
+  resolveUsageLimitsRefreshDelayMs,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,5 +128,85 @@ describe("resolveThreadDetailsLimits", () => {
       kind: "pool",
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
+  });
+});
+
+describe("compactGlassWindowLabel", () => {
+  it("uses quoted hours and days and drops provider/model prefixes", () => {
+    expect(
+      compactGlassWindowLabel({
+        kind: "session",
+        label: "Gemini Models · 5-hour",
+        windowDurationMins: 300,
+      }),
+    ).toBe("5 hours");
+    expect(
+      compactGlassWindowLabel({
+        kind: "weekly",
+        label: "Gemini Models · Weekly",
+        windowDurationMins: 10080,
+      }),
+    ).toBe("7 days");
+    expect(
+      compactGlassWindowLabel({
+        kind: "other",
+        label: "Claude and GPT models · 1-day",
+        windowDurationMins: 1440,
+      }),
+    ).toBe("1 day");
+    expect(
+      compactGlassWindowLabel({
+        kind: "weekly",
+        label: "Gemini Models · Weekly",
+      }),
+    ).toBe("7 days");
+    expect(
+      compactGlassWindowLabel({
+        kind: "monthly",
+        label: "Monthly spend",
+      }),
+    ).toBe("Monthly spend");
+  });
+});
+
+describe("resolveUsageLimitsRefreshDelayMs", () => {
+  it("refreshes immediately when a reset timestamp has already passed without a fresh check", () => {
+    const resetAt = Date.parse("2026-10-30T12:00:00.000Z");
+    expect(
+      resolveUsageLimitsRefreshDelayMs({
+        resetTimesMs: [resetAt],
+        checkedAtMs: resetAt - 60_000,
+        lastAttemptMs: null,
+        expiredRetryCount: 0,
+        nowMs: resetAt + 500,
+      }),
+    ).toBe(0);
+  });
+
+  it("caps expired-reset retries cleanly and backs off to the normal interval", () => {
+    const resetAt = Date.parse("2026-10-30T12:00:00.000Z");
+    const lastAttemptMs = resetAt + 20_000;
+    expect(
+      resolveUsageLimitsRefreshDelayMs({
+        resetTimesMs: [resetAt],
+        checkedAtMs: resetAt - 60_000,
+        lastAttemptMs,
+        expiredRetryCount: 4,
+        nowMs: lastAttemptMs + 5_000,
+      }),
+    ).toBe(55_000);
+  });
+
+  it("schedules right after the earliest upcoming reset when sooner than the 60s cadence", () => {
+    const nowMs = Date.parse("2026-10-30T12:00:00.000Z");
+    expect(
+      resolveUsageLimitsRefreshDelayMs({
+        resetTimesMs: [nowMs + 10_000, nowMs + 86_400_000],
+        checkedAtMs: nowMs,
+        lastAttemptMs: nowMs,
+        expiredRetryCount: 0,
+        nowMs,
+      }),
+    ).toBe(12_000);
   });
 });
