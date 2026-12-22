@@ -374,6 +374,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** Closes the list column, inside the popup's fixed height. */
   listFooter?: ReactNode;
   onAddProvider?: () => void;
+  canShowLocalModels?: boolean;
   localModelInstanceId?: ProviderInstanceId | undefined;
   localModelsOpen?: boolean;
   onLocalModelsOpenChange?: (open: boolean) => void;
@@ -708,10 +709,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return [...available, ...disabled];
   })();
+  const hasLocalModelsRailItem =
+    Boolean(props.canShowLocalModels) || props.localModelInstanceId !== undefined;
   const showSidebar =
     props.localModelsOpen ||
-    (!isSearching &&
-      (sidebarInstanceEntries.length > 0 || props.localModelInstanceId !== undefined));
+    (!isSearching && (sidebarInstanceEntries.length > 0 || hasLocalModelsRailItem));
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
 
   const filteredModels = (() => {
@@ -1043,7 +1045,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             instanceEntries={sidebarInstanceEntries.filter(
               (entry) => entry.instanceId !== props.localModelInstanceId,
             )}
-            {...(props.localModelInstanceId === undefined
+            {...(!hasLocalModelsRailItem
               ? {}
               : {
                   localModelsOpen: Boolean(props.localModelsOpen),
@@ -1069,10 +1071,32 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain border-l border-border bg-gradient-to-br from-background to-primary/8 py-4">
             <LocalModelLibrary
               searchInputRef={searchInputRef}
-              onUseModel={(key) =>
+              environmentId={props.environmentId}
+              providerInstanceId={props.localModelInstanceId}
+              hasProviderInstance={props.localModelInstanceId !== undefined}
+              activeModelSlug={
                 props.localModelInstanceId !== undefined &&
-                handleModelSelect(`lmstudio/${key}`, props.localModelInstanceId) !== null
+                props.activeInstanceId === props.localModelInstanceId
+                  ? activeModelSlug
+                  : undefined
               }
+              knownModelSlugs={
+                props.localModelInstanceId !== undefined
+                  ? new Set(
+                      (modelOptionsByInstance.get(props.localModelInstanceId) ?? []).map(
+                        (option) => option.slug,
+                      ),
+                    )
+                  : undefined
+              }
+              onUseModel={(key) => {
+                if (props.localModelInstanceId === undefined) return false;
+                const slug = `lmstudio/${key}`;
+                if (handleModelSelect(slug, props.localModelInstanceId) !== null) return true;
+                if (getModelDisabledReason?.(props.localModelInstanceId, slug)) return false;
+                onInstanceModelChange(props.localModelInstanceId, slug);
+                return true;
+              }}
             />
           </div>
         ) : (

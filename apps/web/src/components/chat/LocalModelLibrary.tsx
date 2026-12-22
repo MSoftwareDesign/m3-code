@@ -1,7 +1,13 @@
-import { ProviderInstanceId } from "@t3tools/contracts";
-import { DownloadIcon, HardDriveIcon, RefreshCwIcon } from "lucide-react";
+import { type EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  DownloadIcon,
+  ExternalLinkIcon,
+  HardDriveIcon,
+  RefreshCwIcon,
+  WrenchIcon,
+} from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -10,6 +16,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SettingsSection } from "../settings/settingsLayout";
+import { LmStudioSetupPanel } from "./LmStudioSetupPanel";
 import { LocalModelChat } from "./LocalModelChat";
 import { LocalModelDetails } from "./LocalModelDetails";
 import { ModelLoadBadge } from "./ModelLoadBadge";
@@ -95,23 +102,38 @@ function listModels(signal?: AbortSignal) {
 export function LocalModelLibrary({
   onUseModel,
   searchInputRef,
+  environmentId: providedEnvironmentId,
+  providerInstanceId,
+  hasProviderInstance = true,
+  activeModelSlug,
+  knownModelSlugs,
 }: {
   onUseModel: (key: string) => boolean;
   searchInputRef?: React.RefObject<HTMLInputElement | null> | undefined;
+  environmentId?: EnvironmentId | null;
+  providerInstanceId?: ProviderInstanceId | undefined;
+  hasProviderInstance?: boolean;
+  activeModelSlug?: string | undefined;
+  knownModelSlugs?: ReadonlySet<string> | undefined;
 }) {
   const gt = useGT();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const effectiveEnvironmentId = providedEnvironmentId ?? primaryEnvironmentId;
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
-  const syncProviderInventory = useCallback(() => {
-    if (!primaryEnvironmentId) return;
+  const targetInstanceId = providerInstanceId ?? ProviderInstanceId.make("opencode_lm_studio");
+  const syncProviderInventory = () => {
+    if (!effectiveEnvironmentId) return;
     void refreshProviders({
-      environmentId: primaryEnvironmentId,
-      input: { instanceId: ProviderInstanceId.make("opencode_lm_studio"), fresh: true },
+      environmentId: effectiveEnvironmentId,
+      input: { instanceId: targetInstanceId, fresh: true },
     });
-  }, [primaryEnvironmentId, refreshProviders]);
-  const [tab, setTab] = useState<"discover" | "library" | "chat">("library");
+  };
+
+  const [tab, setTab] = useState<"discover" | "library" | "chat" | "setup">(
+    hasProviderInstance ? "library" : "setup",
+  );
   const [inventory, setInventory] = useState<ModelInventory | null>(null);
   const [selectedKey, setSelectedKey] = useState("");
   const [filter, setFilter] = useState("");
@@ -120,6 +142,7 @@ export function LocalModelLibrary({
   const [error, setError] = useState("");
   const [download, setDownload] = useState<DownloadStatus | null>(null);
   const [downloadName, setDownloadName] = useState("");
+  const autoSyncedMissingRef = useRef(false);
   const jobId = download?.job_id;
   const downloading = download?.status === "downloading" || download?.status === "paused";
   const unavailable = gt`Could not reach LM Studio on this Mac.`;
@@ -127,11 +150,32 @@ export function LocalModelLibrary({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the model inventory with the local service when the panel opens
   useEffect(() => {
     const controller = new AbortController();
-    void listModels(controller.signal).then(setInventory, () => {
-      if (!controller.signal.aborted) setError(unavailable);
-    });
+    void listModels(controller.signal).then(
+      (result) => {
+        setInventory(result);
+        setError("");
+      },
+      () => {
+        if (!controller.signal.aborted) setError(unavailable);
+      },
+    );
     return () => controller.abort();
   }, [unavailable]);
+
+  // If the user downloaded a model inside the LM Studio app (e.g. Qwen), sync M3's provider catalog automatically.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile newly downloaded LM Studio models with M3's OpenCode provider catalog once on open
+  useEffect(() => {
+    if (autoSyncedMissingRef.current || !hasProviderInstance || !inventory || !knownModelSlugs) {
+      return;
+    }
+    const hasMissingLlm = inventory.models.some(
+      (model) => model.type === "llm" && !knownModelSlugs.has(`lmstudio/${model.key}`),
+    );
+    if (hasMissingLlm) {
+      autoSyncedMissingRef.current = true;
+      syncProviderInventory();
+    }
+  }, [hasProviderInstance, inventory, knownModelSlugs, syncProviderInventory]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- poll the headless service only while this download is active
   useEffect(() => {
@@ -164,7 +208,7 @@ export function LocalModelLibrary({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [jobId, downloading, unavailable]);
+  }, [jobId, downloading, syncProviderInventory, unavailable]);
 
   const run = async (action: string, apply: () => Promise<void>) => {
     setBusy(action);
@@ -187,7 +231,13 @@ export function LocalModelLibrary({
   const visibleModels = inventory?.models.filter((model) =>
     `${model.display_name} ${model.key}`.toLowerCase().includes(filter.trim().toLowerCase()),
   );
-  const selected = visibleModels?.find((model) => model.key === selectedKey) ?? visibleModels?.[0];
+  const activeKey = activeModelSlug?.startsWith("lmstudio/")
+    ? activeModelSlug.slice("lmstudio/".length)
+    : activeModelSlug;
+  const selected =
+    visibleModels?.find((model) => model.key === selectedKey) ??
+    (activeKey ? visibleModels?.find((model) => model.key === activeKey) : undefined) ??
+    visibleModels?.[0];
   const percent =
     download?.total_size_bytes && download.downloaded_bytes !== undefined
       ? Math.round((100 * download.downloaded_bytes) / download.total_size_bytes)
@@ -203,25 +253,43 @@ export function LocalModelLibrary({
     });
   };
 
+  const openLmStudio = async () => {
+    const opened = await window.desktopBridge?.openLmStudioApp?.().catch(() => false);
+    if (!opened) setTab("setup");
+  };
+
   return (
     <SettingsSection
       className="pt-2"
       title={gt`LM Studio`}
       icon={<HardDriveIcon aria-hidden className="size-4 text-primary" />}
-      description={<T>Discover and run models on this Mac.</T>}
+      description={<T>Discover, download, and run local models on this Mac.</T>}
       headerAction={
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy !== ""}
-          onClick={() => void run("refresh", refresh)}
-        >
-          <RefreshCwIcon aria-hidden className="size-3.5" />
-          <T>Refresh</T>
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {typeof window !== "undefined" && window.desktopBridge?.openLmStudioApp ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy !== ""}
+              onClick={() => void openLmStudio()}
+            >
+              <T>Open LM Studio</T>
+              <ExternalLinkIcon aria-hidden className="size-3 opacity-70" />
+            </Button>
+          ) : null}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy !== ""}
+            onClick={() => void run("refresh", refresh)}
+          >
+            <RefreshCwIcon aria-hidden className="size-3.5" />
+            <T>Refresh</T>
+          </Button>
+        </div>
       }
     >
-      <div className="mx-4 flex gap-2 border-b border-border/70 py-3 sm:mx-5">
+      <div className="mx-4 flex flex-wrap gap-2 border-b border-border/70 py-3 sm:mx-5">
         <Button
           size="sm"
           variant={tab === "library" ? "secondary" : "ghost"}
@@ -245,6 +313,18 @@ export function LocalModelLibrary({
           onClick={() => setTab("chat")}
         >
           <T>Local chat</T>
+        </Button>
+        <Button
+          size="sm"
+          variant={tab === "setup" ? "secondary" : "ghost"}
+          aria-pressed={tab === "setup"}
+          onClick={() => setTab("setup")}
+        >
+          <WrenchIcon aria-hidden className="size-3.5" />
+          <T>Setup</T>
+          {!hasProviderInstance || Boolean(error) ? (
+            <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+          ) : null}
         </Button>
       </div>
       {tab === "discover" ? (
@@ -275,10 +355,31 @@ export function LocalModelLibrary({
             ) : null}
           </div>
         ) : null}
-        {error ? (
-          <p role="alert" className="text-xs text-error">
-            {error}
-          </p>
+        {tab === "setup" ? (
+          <LmStudioSetupPanel
+            compact
+            environmentId={effectiveEnvironmentId}
+            hasProviderInstance={hasProviderInstance}
+            onConfigured={async () => {
+              try {
+                await refresh();
+                setError("");
+              } catch {
+                // Keep Setup tab open if LM Studio still isn't reachable.
+              }
+            }}
+          />
+        ) : null}
+        {tab !== "setup" && error ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-foreground"
+          >
+            <span>{error}</span>
+            <Button size="xs" variant="outline" onClick={() => setTab("setup")}>
+              <T>Open Setup</T>
+            </Button>
+          </div>
         ) : null}
         {tab === "chat" ? <LocalModelChat models={inventory?.models ?? []} /> : null}
         {tab === "library" ? (
@@ -291,8 +392,8 @@ export function LocalModelLibrary({
                 startDownload(modelInput.trim());
               }}
             >
-              <label className="min-w-44 flex-1 space-y-1.5 text-xs font-medium">
-                <span>
+              <label className="flex min-w-44 flex-1 flex-col gap-2 text-xs font-medium">
+                <span className="block px-0.5 text-foreground/90">
                   <T>Model ID or Hugging Face URL</T>
                 </span>
                 <Input
@@ -315,18 +416,23 @@ export function LocalModelLibrary({
             />
             {visibleModels?.length === 0 ? (
               <p className="py-2 text-xs text-muted-foreground">
-                <T>No matching models.</T>
+                <T>
+                  No matching models. Download one in LM Studio or the Discover tab, then click
+                  Refresh.
+                </T>
               </p>
             ) : null}
             <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
               <ul className="space-y-1">
                 {visibleModels?.map((model) => {
                   const rating = modelMemoryEstimate(model.size_bytes, inventory?.ramBytes ?? 0);
+                  const isActiveModel = activeKey !== undefined && model.key === activeKey;
                   const details = [
                     model.type === "embedding" ? gt`Embedding` : model.format?.toUpperCase(),
                     model.quantization?.name,
                     formatBytes(model.size_bytes),
                     model.loaded_instances?.length ? gt`Loaded` : null,
+                    isActiveModel ? gt`Active` : null,
                   ].filter(Boolean);
                   return (
                     <li key={model.key}>
@@ -355,15 +461,20 @@ export function LocalModelLibrary({
                   key={selected.key}
                   model={selected}
                   ramBytes={inventory?.ramBytes}
+                  isActive={activeKey !== undefined && selected.key === activeKey}
+                  hasProviderInstance={hasProviderInstance}
+                  onOpenSetup={() => setTab("setup")}
                   request={requestModels}
                   busy={busy !== ""}
                   run={run}
                   onRefresh={refresh}
                   onUse={() => {
-                    if (!onUseModel(selected.key))
+                    syncProviderInventory();
+                    if (!onUseModel(selected.key)) {
                       setError(
-                        gt`This model is not ready in the picker yet. Refresh the provider catalog and try again.`,
+                        gt`LM Studio isn't connected as an M3 provider yet. Open Setup to auto-configure it.`,
                       );
+                    }
                   }}
                 />
               ) : null}

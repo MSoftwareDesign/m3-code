@@ -140,16 +140,17 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
   const [localModelsOpen, setLocalModelsOpen] = useState(false);
-  const localModelInstanceId =
-    isElectron && localModelLibraryConfigured() && props.isComposerOwned
-      ? props.instanceEntries.find(
-          (entry) =>
-            entry.enabled &&
-            entry.driverKind === "opencode" &&
-            entry.displayName.trim().toLowerCase() === "lm studio",
-        )?.instanceId
-      : undefined;
-  const showingLocalModels = localModelsOpen && localModelInstanceId !== undefined;
+  const canShowLocalModels =
+    isElectron && localModelLibraryConfigured() && Boolean(props.isComposerOwned);
+  const localModelInstanceId = canShowLocalModels
+    ? props.instanceEntries.find(
+        (entry) =>
+          entry.enabled &&
+          entry.driverKind === "opencode" &&
+          entry.displayName.trim().toLowerCase() === "lm studio",
+      )?.instanceId
+    : undefined;
+  const showingLocalModels = localModelsOpen && canShowLocalModels;
   const registry = useContext(RegistryContext);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -326,6 +327,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const picker = (
     <ModelPickerContent
       searchInputRef={searchInputRef}
+      canShowLocalModels={canShowLocalModels}
       localModelInstanceId={localModelInstanceId}
       localModelsOpen={showingLocalModels}
       onLocalModelsOpenChange={setLocalModelsOpen}

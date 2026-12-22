@@ -881,7 +881,29 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Setup tutorial"),
     to: "/settings/general",
     searchTerms: [
-      msg("guide walkthrough onboarding welcome tour peekaboo permissions tutorial help"),
+      msg(
+        "guide walkthrough onboarding welcome tour peekaboo permissions lm studio local ai keep awake caffeinate import tutorial help",
+      ),
+    ],
+  },
+  {
+    id: "m3-import-chats",
+    title: msg("Import chats"),
+    to: "/settings/general",
+    searchTerms: [
+      msg(
+        "import chats history codex chatgpt openai claude anthropic gemini google takeout conversations json zip archive export email",
+      ),
+    ],
+  },
+  {
+    id: "m3-features-directory",
+    title: msg("Everything in M3 Code"),
+    to: "/settings/about",
+    searchTerms: [
+      msg(
+        "features guide overview all features keep awake caffeinate popout windows side chats snapshot screen view lm studio failover import",
+      ),
     ],
   },
   {
@@ -894,7 +916,9 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "attention-sound",
     title: msg("Attention sound"),
     to: "/settings/general",
-    searchTerms: [msg("agent needs input approval question alert notification sound tone audio test")],
+    searchTerms: [
+      msg("agent needs input approval question alert notification sound tone audio test"),
+    ],
   },
   {
     id: "completion-sound",
@@ -1334,6 +1358,16 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
       msg("import mcp servers claude codex grok cursor kiro antigravity config"),
+    ],
+  },
+  {
+    id: "lm-studio-setup",
+    title: msg("LM Studio (Local AI)"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg(
+        "lm studio local ai offline models context length token size ram mlx gguf qwen gemma opencode server setup auto configure",
+      ),
     ],
   },
   {

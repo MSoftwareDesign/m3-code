@@ -5,8 +5,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeUtil from "node:util";
 
 const origin = "t3code://app";
 const token = Buffer.from(
@@ -36,8 +36,32 @@ const maxBodyBytes = 4096;
 const presetsDirectory = NodePath.join(NodeOS.homedir(), ".lmstudio", "config-presets");
 const presetSuffix = ".preset.json";
 const maxPresetBytes = 131072;
-const run = promisify(execFile);
-const lms = NodePath.join(NodeOS.homedir(), ".lmstudio", "bin", "lms");
+const run = NodeUtil.promisify(NodeChildProcess.execFile);
+const lmsCandidates = [
+  NodePath.join(NodeOS.homedir(), ".lmstudio", "bin", "lms"),
+  "/Applications/LM Studio.app/Contents/Resources/app/.webpack/lms",
+  NodePath.join(
+    NodeOS.homedir(),
+    "Applications",
+    "LM Studio.app",
+    "Contents",
+    "Resources",
+    "app",
+    ".webpack",
+    "lms",
+  ),
+];
+async function resolveLmsBinary() {
+  for (const candidate of lmsCandidates) {
+    try {
+      await NodeFS.promises.access(candidate, NodeFS.constants.X_OK);
+      return candidate;
+    } catch {
+      // Try next candidate.
+    }
+  }
+  throw new Error("LM Studio CLI (lms) is not installed.");
+}
 let startingServer;
 let checkedServerAt = 0;
 
@@ -52,7 +76,7 @@ async function ensureLocalServer() {
       await response.body?.cancel();
     } catch (error) {
       if (error.cause?.code !== "ECONNREFUSED") throw error;
-      await NodeFS.promises.access(lms, NodeFS.constants.X_OK);
+      const lms = await resolveLmsBinary();
       await run(lms, ["daemon", "up"], { timeout: 25_000 });
       await run(lms, ["server", "start", "--bind", "127.0.0.1", "--port", "1234"], {
         timeout: 15_000,

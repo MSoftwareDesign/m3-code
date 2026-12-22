@@ -99,6 +99,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import { LmStudioSetupSection } from "./LmStudioSetupSection";
 import { PeekabooPermissionsSection } from "./PeekabooPermissionsSection";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
@@ -1251,6 +1252,8 @@ export function EnvironmentProviderSettings({
         />
         <CompactIdleThreadsRow />
       </SettingsSection>
+
+      <LmStudioSetupSection environmentId={environmentId} />
 
       <PeekabooPermissionsSection configs={settings?.mcpServers ?? {}} />
 

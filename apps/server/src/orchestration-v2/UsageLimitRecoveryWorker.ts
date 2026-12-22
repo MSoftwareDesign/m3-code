@@ -20,7 +20,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { routineSpan } from "@t3tools/shared/observability";
-import { ensureLocalModelServer } from "./ensureLocalModelServer.ts";
+import { ensureLocalModelReady } from "./ensureLocalModelServer.ts";
 import {
   isLocalFallbackModel,
   limitFallbackCommand,
@@ -164,7 +164,7 @@ const makeSweep = Effect.gen(function* () {
             return false;
           }
           const ready = isLocalFallbackModel(selection.instanceId, selection.model)
-            ? ensureLocalModelServer
+            ? ensureLocalModelReady(selection.model)
             : Effect.void;
           const result = yield* ready.pipe(
             Effect.andThen(threads.dispatch(fallback)),

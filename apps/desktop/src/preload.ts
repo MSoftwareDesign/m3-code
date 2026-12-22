@@ -290,9 +290,25 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   checkPeekabooStatus: () =>
     ipcRenderer.invoke(IpcChannels.CHECK_PEEKABOO_STATUS_CHANNEL, undefined),
+  checkLmStudioSetup: () =>
+    ipcRenderer.invoke(IpcChannels.CHECK_LM_STUDIO_SETUP_CHANNEL, undefined),
+  configureLmStudio: () => ipcRenderer.invoke(IpcChannels.CONFIGURE_LM_STUDIO_CHANNEL, undefined),
+  openLmStudioApp: () => ipcRenderer.invoke(IpcChannels.OPEN_LM_STUDIO_APP_CHANNEL, undefined),
+  pickChatArchivePath: () =>
+    ipcRenderer.invoke(IpcChannels.PICK_CHAT_ARCHIVE_PATH_CHANNEL, undefined),
+  showDesktopNotification: (input) =>
+    ipcRenderer.invoke(IpcChannels.SHOW_DESKTOP_NOTIFICATION_CHANNEL, input),
+  onDesktopNotificationClick: (listener) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, id: unknown) => {
+      if (typeof id === "string") listener(id);
+    };
+    ipcRenderer.on(IpcChannels.DESKTOP_NOTIFICATION_CLICKED_CHANNEL, wrapped);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.DESKTOP_NOTIFICATION_CLICKED_CHANNEL, wrapped);
+    };
+  },
   systemSleep: (action) => ipcRenderer.invoke(IpcChannels.SYSTEM_SLEEP_CHANNEL, action),
-  hasInternalBattery: () =>
-    ipcRenderer.invoke(IpcChannels.HAS_INTERNAL_BATTERY_CHANNEL, undefined),
+  hasInternalBattery: () => ipcRenderer.invoke(IpcChannels.HAS_INTERNAL_BATTERY_CHANNEL, undefined),
   captureLiveScreenPreview: () =>
     ipcRenderer.invoke(IpcChannels.CAPTURE_LIVE_SCREEN_PREVIEW_CHANNEL, undefined),
   computerWindow: (input) => ipcRenderer.invoke(IpcChannels.COMPUTER_WINDOW_CHANNEL, input),

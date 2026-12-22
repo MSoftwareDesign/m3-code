@@ -40,6 +40,7 @@ import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecuto
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
+import { importChatArchiveWithServices, inspectChatArchive } from "./ChatArchiveImporter.ts";
 import * as ProjectService from "./ProjectService.ts";
 
 const isProjectionStoreThreadNotFoundError = Schema.is(
@@ -602,7 +603,14 @@ const make = Effect.gen(function* () {
     return yield* commit(messages);
   });
 
-  return { importRecentAgentThreads, importNativeHistory };
+  const importChatArchive = importChatArchiveWithServices({
+    projects,
+    orchestrator,
+    eventSink,
+    settingsService,
+  });
+
+  return { importRecentAgentThreads, importNativeHistory, inspectChatArchive, importChatArchive };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

@@ -131,6 +131,13 @@ import {
   WorkspaceTaskFolderResult,
 } from "./workspaceFolders.ts";
 import {
+  ChatArchiveImportError,
+  ChatArchiveImportInput,
+  ChatArchiveImportResult,
+  ChatArchiveInspectInput,
+  ChatArchiveInspectResult,
+} from "./chatArchive.ts";
+import {
   AgentSessionImportInput,
   AgentSessionImportProjectChangedError,
   AgentSessionImportProjectNotFoundError,
@@ -542,6 +549,8 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
+  chatArchiveInspect: "chatArchive.inspect",
+  chatArchiveImport: "chatArchive.import",
   assetsCreateUrl: "assets.createUrl",
   assetsPersistChatAttachments: "assets.persistChatAttachments",
   attachmentsCreateUploadUrl: "attachments.createUploadUrl",
@@ -1915,6 +1924,18 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   ]),
 });
 
+const WsChatArchiveInspectRpc = Rpc.make(WS_METHODS.chatArchiveInspect, {
+  payload: ChatArchiveInspectInput,
+  success: ChatArchiveInspectResult,
+  error: Schema.Union([ChatArchiveImportError, EnvironmentAuthorizationError]),
+});
+
+const WsChatArchiveImportRpc = Rpc.make(WS_METHODS.chatArchiveImport, {
+  payload: ChatArchiveImportInput,
+  success: ChatArchiveImportResult,
+  error: Schema.Union([ChatArchiveImportError, EnvironmentAuthorizationError]),
+});
+
 const WsAssetsCreateUrlRpc = Rpc.make(WS_METHODS.assetsCreateUrl, {
   payload: AssetCreateUrlInput,
   success: AssetCreateUrlResult,
@@ -2886,6 +2907,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
+  WsChatArchiveInspectRpc,
+  WsChatArchiveImportRpc,
   WsAssetsCreateUrlRpc,
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,

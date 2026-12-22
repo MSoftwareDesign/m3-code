@@ -1124,8 +1124,17 @@ export const SystemSettingsPaneSchema = Schema.Literals([
   "full-disk-access",
   "screen-recording",
   "accessibility",
+  "notifications",
 ]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
+
+export const DesktopNotificationRequestSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  body: Schema.String,
+  silent: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopNotificationRequest = typeof DesktopNotificationRequestSchema.Type;
 
 export const PeekabooPermissionStatusSchema = Schema.Struct({
   name: Schema.String,
@@ -1144,6 +1153,39 @@ export const PeekabooHealthStatusSchema = Schema.Struct({
   error: Schema.optionalKey(Schema.String),
 });
 export type PeekabooHealthStatus = typeof PeekabooHealthStatusSchema.Type;
+
+export const LmStudioSetupStatusSchema = Schema.Struct({
+  supported: Schema.Boolean,
+  ramBytes: Schema.Number,
+  ramGb: Schema.Number,
+  chipLabel: Schema.String,
+  supportsMlx: Schema.Boolean,
+  recommendedContextLength: Schema.Number,
+  recommendedIdleTtlSeconds: Schema.Number,
+  recommendedModelTier: Schema.String,
+  appInstalled: Schema.Boolean,
+  appPath: Schema.optionalKey(Schema.String),
+  lmsCliAvailable: Schema.Boolean,
+  lmsCliPath: Schema.optionalKey(Schema.String),
+  lmsBootstrapped: Schema.Boolean,
+  opencodeInstalled: Schema.Boolean,
+  opencodeBinaryPath: Schema.optionalKey(Schema.String),
+  serverRunning: Schema.Boolean,
+  currentDefaultContextLength: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  contextConfigured: Schema.Boolean,
+  jitLoadingEnabled: Schema.Boolean,
+  downloadedLlmCount: Schema.Number,
+  error: Schema.optionalKey(Schema.String),
+});
+export type LmStudioSetupStatus = typeof LmStudioSetupStatusSchema.Type;
+
+export const LmStudioConfigureResultSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  status: LmStudioSetupStatusSchema,
+  appliedSteps: Schema.Array(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+});
+export type LmStudioConfigureResult = typeof LmStudioConfigureResultSchema.Type;
 
 export const LiveScreenPreviewResultSchema = Schema.Struct({
   ok: Schema.Boolean,
@@ -1290,6 +1332,12 @@ export interface DesktopBridge {
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   checkPeekabooStatus?: () => Promise<PeekabooHealthStatus>;
+  checkLmStudioSetup?: () => Promise<LmStudioSetupStatus>;
+  configureLmStudio?: () => Promise<LmStudioConfigureResult>;
+  openLmStudioApp?: () => Promise<boolean>;
+  pickChatArchivePath?: () => Promise<string | null>;
+  showDesktopNotification?: (input: DesktopNotificationRequest) => Promise<boolean>;
+  onDesktopNotificationClick?: (listener: (id: string) => void) => () => void;
   systemSleep?: (action: "read" | "prevent" | "restore") => Promise<boolean | null>;
   hasInternalBattery?: () => Promise<boolean>;
   captureLiveScreenPreview?: () => Promise<LiveScreenPreviewResult>;

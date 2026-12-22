@@ -78,6 +78,9 @@ import {
   syncHtmlFullscreen,
   showContextMenu,
 } from "./methods/window.ts";
+import { checkLmStudioSetup, configureLmStudio, openLmStudioApp } from "./methods/lmStudioSetup.ts";
+import { pickChatArchivePath } from "./methods/chatImport.ts";
+import { showDesktopNotification } from "./methods/desktopNotification.ts";
 import {
   acknowledgeSnapShot,
   checkSnapShotShortcut,
@@ -187,6 +190,11 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(openSystemSettings);
   yield* ipc.handle(checkSystemPermission);
   yield* ipc.handle(checkPeekabooStatus);
+  yield* ipc.handle(checkLmStudioSetup);
+  yield* ipc.handle(configureLmStudio);
+  yield* ipc.handle(openLmStudioApp);
+  yield* ipc.handle(pickChatArchivePath);
+  yield* ipc.handle(showDesktopNotification);
   yield* ipc.handle(hasInternalBattery);
   yield* ipc.handle(systemSleep);
   yield* ipc.handle(captureLiveScreenPreview);

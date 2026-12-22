@@ -209,9 +209,7 @@ it("opens the LM Studio catalog and selects a downloaded model from the picker",
     .toHaveAttribute("aria-pressed", "true");
   await expect.element(screen.getByRole("button", { name: /Gemma 4/ })).toBeVisible();
   await expect.element(screen.getByText("2", { exact: true })).toBeVisible();
-  await expect
-    .element(screen.getByText(/Use the LM Studio app to set context length/))
-    .toBeVisible();
+  await expect.element(screen.getByText(/M3 starts LM Studio automatically/)).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Inference", exact: true }))
     .not.toBeInTheDocument();
@@ -219,7 +217,9 @@ it("opens the LM Studio catalog and selects a downloaded model from the picker",
   await vi.waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/models/load"),
-      expect.objectContaining({ body: JSON.stringify({ model: model.key }) }),
+      expect.objectContaining({
+        body: JSON.stringify({ model: model.key, context_length: 32768, ttl: 1800 }),
+      }),
     ),
   );
   await screen.getByRole("button", { name: "Discover" }).click();
@@ -250,11 +250,35 @@ it("opens the LM Studio catalog and selects a downloaded model from the picker",
   await expect.element(screen.getByRole("button", { name: /Nemotron-4B/ })).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "On this Mac" }).click();
   await expect.element(screen.getByRole("heading", { name: "Gemma 4", exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Use in T3 agent" }).click();
+  await screen.getByRole("button", { name: "Selected for this thread" }).click();
   await vi.waitFor(() =>
     expect(onModelChange).toHaveBeenCalledWith("lmstudio/google/gemma-4-12b-qat"),
   );
   expect(fetchMock).toHaveBeenCalled();
+});
+
+it("allows selecting a freshly downloaded LM Studio model even before OpenCode catalog refreshes", async () => {
+  const qwen = {
+    key: "qwen4-35b-a3b-mlx",
+    display_name: "Qwen4 35B A3B",
+    type: "llm",
+    size_bytes: 32000000000,
+  };
+  const originalFetch = window.fetch.bind(window);
+  using _fetchMock = vi.spyOn(window, "fetch").mockImplementation(async (input, options) => {
+    if (!String(input).startsWith("http://127.0.0.1:12345/models")) {
+      return originalFetch(input, options);
+    }
+    return Response.json({ models: [qwen], ramBytes: 64 * 1024 ** 3 });
+  });
+  const onModelChange = vi.fn();
+  await using screen = await render(<LocalModelsPicker onModelChange={onModelChange} />);
+  await screen.getByRole("button", { name: "LM Studio", exact: true }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Qwen4 35B A3B", exact: true }))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Use in this thread" }).click();
+  await vi.waitFor(() => expect(onModelChange).toHaveBeenCalledWith("lmstudio/qwen4-35b-a3b-mlx"));
 });
 
 it("streams directly to the local model with a short thread brief", async () => {

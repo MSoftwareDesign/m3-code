@@ -505,8 +505,8 @@ export function LocalModelCatalog({
                     </dt>
                     <dd>{formatBytes(variant.bytes)}</dd>
                   </dl>
-                  <label className="block space-y-1 text-xs text-muted-foreground">
-                    <span>
+                  <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+                    <span className="block px-0.5">
                       <T>Download variant</T>
                     </span>
                     <select

@@ -17,3 +17,13 @@ export const agentSessionImport = createEnvironmentRpcCommand(connectionAtomRunt
   label: "environment-data:agent-sessions:import",
   tag: WS_METHODS.agentSessionsImport,
 });
+
+export const chatArchiveInspect = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:chat-archive:inspect",
+  tag: WS_METHODS.chatArchiveInspect,
+});
+
+export const chatArchiveImport = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:chat-archive:import",
+  tag: WS_METHODS.chatArchiveImport,
+});

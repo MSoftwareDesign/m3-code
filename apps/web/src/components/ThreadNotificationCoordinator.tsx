@@ -10,7 +10,6 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
 import { monitorHoldsWakeCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
-import type { ClientSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import type { AtomRegistry } from "effect/reactivity";
 import {
@@ -123,6 +122,11 @@ export function startThreadNotifications(
     setNotificationBadge(pending.size);
   };
   // Toast ids by thread key, so hiding or opening a thread, or removing its environment, closes them.
+  const pendingNativeClicks = new Map<
+    string,
+    { environmentId: EnvironmentId; threadId: ThreadId }
+  >();
+  let unreadNativeCount = 0;
   const openToasts = new Map<string, Array<ToastId>>();
   const forgetToast = (key: string, toastId: ToastId) => {
     const remaining = (openToasts.get(key) ?? []).filter((id) => id !== toastId);
@@ -175,6 +179,7 @@ export function startThreadNotifications(
   const clearPending = () => {
     for (const { notification } of pending.values()) notification.close();
     pending.clear();
+    unreadNativeCount = 0;
     setNotificationBadge(0);
   };
 
@@ -267,13 +272,25 @@ export function startThreadNotifications(
     }
     if (
       !hasDesktopNotifications(mode) ||
-      (document.visibilityState === "visible" && document.hasFocus()) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
+      (document.visibilityState === "visible" && document.hasFocus())
     )
       return;
-    const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
+    const nativeShow = window.desktopBridge?.showDesktopNotification;
+    if (nativeShow) {
+      pendingNativeClicks.delete(tag);
+      pendingNativeClicks.set(tag, threadRef);
+      if (pendingNativeClicks.size > 50) {
+        const oldest = pendingNativeClicks.keys().next().value;
+        if (oldest !== undefined) pendingNativeClicks.delete(oldest);
+      }
+      unreadNativeCount += 1;
+      void nativeShow({ id: tag, title, body: thread.title, silent: true }).catch(() => undefined);
+      setNotificationBadge(pending.size + unreadNativeCount);
+      return;
+    }
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const windows = isWindowsPlatform(navigator.platform);
     try {
       const notification = new Notification(title, {
         body: thread.title,
@@ -472,9 +489,29 @@ export function startThreadNotifications(
     clearPending();
     const stops: Array<() => void> = [];
     if (hasDesktopNotifications(nextMode)) {
+      if (
+        window.desktopBridge &&
+        typeof Notification !== "undefined" &&
+        Notification.permission === "default"
+      ) {
+        void Notification.requestPermission().catch(() => undefined);
+      }
+      const unsubscribeNativeClick = window.desktopBridge?.onDesktopNotificationClick?.((id) => {
+        const clickedRef = pendingNativeClicks.get(id);
+        pendingNativeClicks.delete(id);
+        if (!clickedRef) return;
+        if (revealThreadPopout(clickedRef)) return;
+        window.focus();
+        void window.desktopBridge?.revealWindow().catch(() => undefined);
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: clickedRef.environmentId, threadId: clickedRef.threadId },
+        });
+      });
       const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearPending);
       window.addEventListener("focus", clearPending);
       stops.push(() => {
+        unsubscribeNativeClick?.();
         unsubscribeBadgeClear?.();
         window.removeEventListener("focus", clearPending);
         clearPending();

@@ -1,5 +1,5 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
-import { ensureLocalModelServer } from "./ensureLocalModelServer.ts";
+import { ensureLocalModelReady } from "./ensureLocalModelServer.ts";
 import { FALLBACK_OPEN_FAILED, isHandoffRun, isLocalFallbackModel } from "./usageLimitRecovery.ts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -943,7 +943,7 @@ export const layer: Layer.Layer<
         return;
       }
       if (isLocalFallbackModel(run.providerInstanceId, run.modelSelection.model)) {
-        yield* ensureLocalModelServer.pipe(
+        yield* ensureLocalModelReady(run.modelSelection.model).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("orchestration-v2.local-model-server.ensure-failed", {
               threadId,

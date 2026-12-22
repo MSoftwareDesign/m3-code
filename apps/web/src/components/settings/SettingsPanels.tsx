@@ -53,6 +53,9 @@ import {
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
 import { openM3SetupTutorial } from "../onboarding/M3SetupTutorial";
+import { useCloseAppModal } from "../sidebar/mainAppLocation";
+import { ChatImportPanel, getWaitingChatExportSources } from "./ChatImportPanel";
+import { M3FeaturesDirectorySection } from "./M3FeaturesDirectorySection";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
@@ -911,6 +914,8 @@ export function GeneralSettingsPanel() {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
+  const closeAppModal = useCloseAppModal();
+  const waitingExports = getWaitingChatExportSources();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
@@ -1160,7 +1165,9 @@ export function GeneralSettingsPanel() {
         <SettingsRow
           {...setting("side-chat-close-confirmation")}
           description={
-            <T>Warn before closing a side chat tab or panel when the close (X) button is pressed.</T>
+            <T>
+              Warn before closing a side chat tab or panel when the close (X) button is pressed.
+            </T>
           }
           resetAction={
             settings.confirmSideChatClose !== DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose ? (
@@ -1233,17 +1240,34 @@ export function GeneralSettingsPanel() {
         <SettingsRow
           {...setting("m3-setup-tutorial")}
           title={gt`M3 Code setup guide`}
-          description={gt`Walk through permissions, AI providers, offline local AI, and key settings again.`}
+          description={gt`Walk through permissions, offline local AI, chat import, Keep Awake, and key shortcuts again.`}
           control={
             <Button
               size="sm"
               variant="outline"
-              onClick={openM3SetupTutorial}
+              onClick={() => {
+                void closeAppModal();
+                openM3SetupTutorial();
+              }}
             >
               <T>Run tutorial again</T>
             </Button>
           }
         />
+      </SettingsSection>
+
+      <SettingsSection
+        {...setting("m3-import-chats")}
+        title={gt`Import chats`}
+        description={
+          waitingExports.length > 0
+            ? gt`Waiting on export email (${waitingExports.join(", ")}). Select your downloaded .zip or folder below when it arrives.`
+            : gt`Bring in local Codex / Claude Code sessions instantly, or import ChatGPT, Claude, and Google Gemini exports anytime.`
+        }
+      >
+        <div className="px-4 py-3.5 sm:px-5">
+          <ChatImportPanel />
+        </div>
       </SettingsSection>
 
       <SettingsSection id="display" title={gt`Display`}>
@@ -2715,6 +2739,8 @@ export function AboutSettingsPanel() {
           />
         )}
       </SettingsSection>
+
+      <M3FeaturesDirectorySection />
 
       <SettingsSection id="legal" title={gt`Legal`}>
         <SettingsRow

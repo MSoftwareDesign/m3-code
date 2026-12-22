@@ -1,3 +1,4 @@
+import { CheckIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 
@@ -16,6 +17,9 @@ import {
 export function LocalModelDetails({
   model,
   ramBytes,
+  isActive = false,
+  hasProviderInstance = true,
+  onOpenSetup,
   request,
   busy,
   run,
@@ -24,6 +28,9 @@ export function LocalModelDetails({
 }: {
   model: LocalModel;
   ramBytes?: number | undefined;
+  isActive?: boolean;
+  hasProviderInstance?: boolean;
+  onOpenSetup?: () => void;
   request: typeof requestModels;
   busy: boolean;
   run: (action: string, apply: () => Promise<void>) => Promise<void>;
@@ -63,8 +70,8 @@ export function LocalModelDetails({
       <h3 className="text-sm font-medium">{model.display_name}</h3>
       {instances.length === 0 && model.type === "llm" ? (
         <div className="flex flex-wrap items-end gap-2">
-          <label className="space-y-1 text-[11px]">
-            <span className="block text-muted-foreground">{gt`Context`}</span>
+          <label className="flex flex-col gap-1.5 text-2xs">
+            <span className="block px-0.5 text-muted-foreground">{gt`Context`}</span>
             <Select
               value={String(contextLength)}
               disabled={busy}
@@ -95,8 +102,8 @@ export function LocalModelDetails({
               </SelectPopup>
             </Select>
           </label>
-          <label className="space-y-1 text-[11px]">
-            <span className="block text-muted-foreground">{gt`Auto-unload idle`}</span>
+          <label className="flex flex-col gap-1.5 text-2xs">
+            <span className="block px-0.5 text-muted-foreground">{gt`Auto-unload idle`}</span>
             <Select
               value={idleTtlSeconds === null ? "never" : String(idleTtlSeconds)}
               disabled={busy}
@@ -134,6 +141,23 @@ export function LocalModelDetails({
         </div>
       ) : null}
       <div className="flex flex-wrap gap-1.5">
+        {model.type === "llm" ? (
+          hasProviderInstance ? (
+            <Button
+              size="sm"
+              variant={isActive ? "secondary" : "default"}
+              disabled={busy}
+              onClick={onUse}
+            >
+              {isActive ? <CheckIcon aria-hidden className="size-3.5" /> : null}
+              {isActive ? <T>Selected for this thread</T> : <T>Use in this thread</T>}
+            </Button>
+          ) : (
+            <Button size="sm" variant="default" disabled={busy} onClick={onOpenSetup}>
+              <T>Connect LM Studio to use</T>
+            </Button>
+          )
+        ) : null}
         {instances.length === 0 ? (
           <Button
             size="sm"
@@ -151,11 +175,6 @@ export function LocalModelDetails({
             }
           >
             <T>Load model</T>
-          </Button>
-        ) : null}
-        {model.type === "llm" ? (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={onUse}>
-            <T>Use in T3 agent</T>
           </Button>
         ) : null}
       </div>
@@ -202,8 +221,8 @@ export function LocalModelDetails({
       ) : null}
       <p className="text-xs text-muted-foreground">
         <T>
-          Context presets are capped safely by your Mac's RAM. Idle auto-unload frees memory
-          automatically when a loaded model sits unused.
+          M3 starts LM Studio automatically and loads models with RAM-safe context when you chat.
+          Pre-load above to pick a custom context or idle unload timer.
         </T>
       </p>
     </article>

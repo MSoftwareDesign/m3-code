@@ -3192,7 +3192,8 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsResume]: (input) =>
           workflows.resume(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsStart]: (input) =>
-          workflows.start(input.workflow, input.input, { idempotencyKey: input.idempotencyKey })
+          workflows
+            .start(input.workflow, input.input, { idempotencyKey: input.idempotencyKey })
             .pipe(Effect.mapError(toWorkflowRequestError)),
         [WS_METHODS.workflowsCancel]: (input) =>
           workflows.cancel(input.runId, input.reason).pipe(Effect.mapError(toWorkflowRequestError)),
@@ -4077,6 +4078,8 @@ export const layerWsRpc = (
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
+        [WS_METHODS.chatArchiveInspect]: (input) => agentSessionImporter.inspectChatArchive(input),
+        [WS_METHODS.chatArchiveImport]: (input) => agentSessionImporter.importChatArchive(input),
         [WS_METHODS.assetsCreateUrl]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(function* (input) {
