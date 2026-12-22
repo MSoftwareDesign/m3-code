@@ -133,6 +133,15 @@ jobs:
           cp "M3-Code-$VERSION-arm64.dmg" "M3-Code-$VERSION-arm64.zip" latest-mac.yml "$RUNNER_TEMP/m3-release/"
           find . -maxdepth 1 -name "M3-Code-$VERSION-arm64.*.blockmap" -exec cp {} "$RUNNER_TEMP/m3-release/" \;
           cd "$RUNNER_TEMP/m3-release"
+          /usr/bin/ruby -ryaml -rdigest -rbase64 -e '
+            manifest = YAML.safe_load_file("latest-mac.yml", permitted_classes: [])
+            zip = "M3-Code-#{ARGV.fetch(0)}-arm64.zip"
+            abort "Update version mismatch" unless manifest.fetch("version") == ARGV[0]
+            item = manifest.fetch("files").find { |file| file.fetch("url") == zip }
+            actual = Base64.strict_encode64(Digest::SHA512.file(zip).digest)
+            abort "Update ZIP checksum mismatch" unless item && item.fetch("sha512") == actual
+            abort "Legacy update feed mismatch" unless manifest.fetch("path") == zip && manifest.fetch("sha512") == actual
+          ' "$VERSION"
           shasum -a 256 "M3-Code-$VERSION-arm64.dmg" "M3-Code-$VERSION-arm64.zip" latest-mac.yml > SHA256SUMS
 
       - name: Retain verified release files
