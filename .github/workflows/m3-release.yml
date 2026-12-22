@@ -43,7 +43,7 @@ jobs:
           test "$(jq -c . apps/web/src/data/chatGptArchiveFolders.json)" = "[]"
 
   release:
-    if: github.ref == 'refs/heads/m3'
+    if: github.ref == 'refs/heads/m3' && (github.event_name == 'workflow_dispatch' || vars.M3_AUTO_RELEASE == 'true')
     needs: validate
     permissions:
       contents: write
@@ -81,13 +81,13 @@ jobs:
           targets: aarch64-apple-darwin
 
       - name: Build standalone app
-        if: github.event_name == 'workflow_dispatch' && !inputs.signed
+        if: github.event_name == 'workflow_dispatch' && inputs.signed == false
         run: |
           vp run dist:desktop:artifact --platform mac --arch arm64 --target dir \
             --build-version "$VERSION" --output-dir "$RUNNER_TEMP/m3-build"
 
       - name: Create preview installer
-        if: github.event_name == 'workflow_dispatch' && !inputs.signed
+        if: github.event_name == 'workflow_dispatch' && inputs.signed == false
         run: |
           bash scripts/package-m3-release.sh "$RUNNER_TEMP/m3-build" "$RUNNER_TEMP/m3-release" "$VERSION"
 
@@ -117,12 +117,24 @@ jobs:
           grep -q 'm3-code' "$app/Contents/Resources/app-update.yml"
           codesign --verify --deep --strict "$app"
           xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          hdiutil verify "$RUNNER_TEMP/m3-build/M3-Code-$VERSION-arm64.dmg"
+          test -f "$app/Contents/Resources/LICENSE-M3.txt" || test -f "$app/Contents/Resources/LICENSE.txt"
           mkdir -p "$RUNNER_TEMP/m3-release"
           cd "$RUNNER_TEMP/m3-build"
           cp "M3-Code-$VERSION-arm64.dmg" "M3-Code-$VERSION-arm64.zip" latest-mac.yml "$RUNNER_TEMP/m3-release/"
           find . -maxdepth 1 -name "M3-Code-$VERSION-arm64.*.blockmap" -exec cp {} "$RUNNER_TEMP/m3-release/" \;
           cd "$RUNNER_TEMP/m3-release"
           shasum -a 256 "M3-Code-$VERSION-arm64.dmg" "M3-Code-$VERSION-arm64.zip" latest-mac.yml > SHA256SUMS
+
+      - name: Retain verified release files
+        if: github.event_name == 'workflow_dispatch' && !inputs.publish && inputs.signed
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: m3-verified-release
+          path: ${{ runner.temp }}/m3-release/
+          if-no-files-found: error
+          retention-days: 3
 
       - name: Publish release and update cask
         if: github.event_name == 'push' || (inputs.publish && inputs.signed)

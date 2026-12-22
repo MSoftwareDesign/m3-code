@@ -2894,6 +2894,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "mac"
         ? [
             ...MAC_APPLE_SPEECH_EXTRA_RESOURCES,
+            { from: "apps/desktop/prod-resources/LICENSE-M3.txt", to: "LICENSE-M3.txt" },
             {
               from: "apps/desktop/prod-resources/local-models-bridge.mjs",
               to: "local-models-bridge.mjs",
@@ -4002,6 +4003,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* fs.copy(distDirs.desktopDist, path.join(stageAppDir, "apps/desktop/dist-electron"));
   yield* fs.copy(distDirs.desktopResources, stageResourcesDir);
   if (options.platform === "mac") {
+    yield* fs.copyFile(path.join(repoRoot, "LICENSE"), path.join(stageResourcesDir, "LICENSE-M3.txt"));
     yield* fs.copyFile(
       path.join(repoRoot, "scripts/local-models-bridge.mjs"),
       path.join(stageResourcesDir, "local-models-bridge.mjs"),
