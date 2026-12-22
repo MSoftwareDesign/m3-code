@@ -1049,7 +1049,7 @@ ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 function run(args) {
   const matches = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(args[0]);
-  if (matches.count !== 1) return "";
+  if (Number(matches.count) !== 1) return "";
   const app = matches.objectAtIndex(0);
   if (args[1] === "focus") {
     return app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps) ? "focused" : "";
