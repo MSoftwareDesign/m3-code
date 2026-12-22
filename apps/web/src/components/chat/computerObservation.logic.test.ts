@@ -5,6 +5,7 @@ import {
   computerObservationLabel,
   isComputerObservationItem,
   isPeekabooCommand,
+  screenshotCandidates,
 } from "./computerObservation.logic";
 
 function asItem(item: Record<string, unknown>): ThreadStructureVisibleTurnItem["item"] {
@@ -58,5 +59,26 @@ describe("isComputerObservationItem", () => {
     });
     expect(isComputerObservationItem(item)).toBe(true);
     expect(computerObservationLabel(item, "Computer Use")).toBe("Peekaboo");
+  });
+});
+
+describe("screenshotCandidates", () => {
+  it("keeps an earlier screenshot behind newer results whose details are omitted", () => {
+    const observation = (name: string, item: Record<string, unknown>) =>
+      ({
+        sourceItemId: name,
+        item: asItem({ type: "dynamic_tool", ...item }),
+      }) as ThreadStructureVisibleTurnItem;
+    const screenshot = observation("screenshot", {
+      output: [{ type: "image", mimeType: "image/png", data: "AA==" }],
+    });
+    const omittedClick = observation("click", { outputOmitted: true });
+    const omittedType = observation("type", { outputOmitted: true });
+    const text = observation("text", { output: [{ type: "text", text: "Done" }] });
+    expect(screenshotCandidates([screenshot, omittedClick, omittedType, text])).toEqual([
+      omittedType,
+      omittedClick,
+      screenshot,
+    ]);
   });
 });

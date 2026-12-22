@@ -1,3 +1,4 @@
+import { turnItemOutputImages } from "@t3tools/client-runtime/work-log/item-detail";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { dynamicToolSurface } from "@t3tools/shared/toolActivity";
 
@@ -52,4 +53,23 @@ export function computerObservationLabel(
     return "Peekaboo";
   }
   return fallback;
+}
+
+export function screenshotCandidates(
+  observations: readonly ThreadStructureVisibleTurnItem[],
+): readonly ThreadStructureVisibleTurnItem[] {
+  return observations
+    .filter(
+      ({ item }) =>
+        item.type === "dynamic_tool" &&
+        (item.outputOmitted === true || turnItemOutputImages(item).length > 0),
+    )
+    .reverse();
+}
+
+/** Use a provider-reported bundle ID. Never guess from a tool command or a window title. */
+export function observedAppId(item: ThreadStructureVisibleTurnItem["item"]): string | undefined {
+  if (item.type !== "dynamic_tool") return undefined;
+  const icon = item.toolIcon ?? item.toolSource?.icon;
+  return icon?._tag === "native-app" && icon.app._tag === "app-id" ? icon.app.appId : undefined;
 }

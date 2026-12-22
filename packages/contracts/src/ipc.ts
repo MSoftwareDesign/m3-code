@@ -1293,6 +1293,7 @@ export interface DesktopBridge {
   systemSleep?: (action: "read" | "prevent" | "restore") => Promise<boolean | null>;
   hasInternalBattery?: () => Promise<boolean>;
   captureLiveScreenPreview?: () => Promise<LiveScreenPreviewResult>;
+  computerWindow?: (input: { appId: string; action: "focus" | "source" }) => Promise<string | null>;
   getLiveScreenPreviewSource?: () => Promise<LiveScreenPreviewSource>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
   /**

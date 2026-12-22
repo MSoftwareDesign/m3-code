@@ -11,6 +11,7 @@ export const WRITE_CLIPBOARD_PNG_CHANNEL = "desktop:write-clipboard-png";
 export const OPEN_SYSTEM_SETTINGS_CHANNEL = "desktop:open-system-settings";
 export const CHECK_PEEKABOO_STATUS_CHANNEL = "desktop:check-peekaboo-status";
 export const CAPTURE_LIVE_SCREEN_PREVIEW_CHANNEL = "desktop:capture-live-screen-preview";
+export const COMPUTER_WINDOW_CHANNEL = "desktop:computer-window";
 export const GET_LIVE_SCREEN_PREVIEW_SOURCE_CHANNEL = "desktop:get-live-screen-preview-source";
 export const PROBE_REMOTE_EDITORS_CHANNEL = "desktop:probe-remote-editors";
 export const MENU_ACTION_CHANNEL = "desktop:menu-action";

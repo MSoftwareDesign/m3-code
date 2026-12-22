@@ -1043,3 +1043,61 @@ export const systemSleep = DesktopIpc.makeIpcMethod({
     }).pipe(Effect.catch(() => Effect.succeed(null)));
   }),
 });
+
+const COMPUTER_WINDOW_SCRIPT = `
+ObjC.import("AppKit");
+ObjC.import("CoreGraphics");
+function run(args) {
+  const matches = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(args[0]);
+  if (matches.count !== 1) return "";
+  const app = matches.objectAtIndex(0);
+  if (args[1] === "focus") {
+    return app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps) ? "focused" : "";
+  }
+  const list = $.CGWindowListCopyWindowInfo(
+    $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
+    $.kCGNullWindowID
+  );
+  $.CFMakeCollectable(list);
+  const matchingWindows = [];
+  for (let i = 0; i < $.CFArrayGetCount(list); i++) {
+    const window = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
+    if (window.objectForKey("kCGWindowOwnerPID").js !== app.processIdentifier) continue;
+    if (window.objectForKey("kCGWindowLayer").js !== 0) continue;
+    const bounds = ObjC.deepUnwrap(window.objectForKey("kCGWindowBounds"));
+    if (bounds.Width < 100 || bounds.Height < 100) continue;
+    matchingWindows.push(window.objectForKey("kCGWindowNumber").js);
+  }
+  return matchingWindows.length === 1 ? String(matchingWindows[0]) : "";
+}
+`;
+
+export const computerWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.COMPUTER_WINDOW_CHANNEL,
+  payload: Schema.Struct({
+    appId: Schema.String.check(Schema.isMaxLength(512), Schema.isPattern(/^[A-Za-z0-9._-]+$/u)),
+    action: Schema.Literals(["focus", "source"]),
+  }),
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.window.computerWindow")(function* ({ appId, action }) {
+    if (process.platform !== "darwin" ||
+      appId === "com.msoftwaredesign.m3code") return null;
+    if (action === "source" && Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted") return null;
+
+    return yield* Effect.tryPromise(async () => {
+      const { stdout } = await runPeekabooExec(
+        "/usr/bin/osascript",
+        ["-l", "JavaScript", "-e", COMPUTER_WINDOW_SCRIPT, appId, action],
+        { timeout: 3000 },
+      );
+      const result = stdout.trim();
+      if (action === "focus") return result === "focused" ? result : null;
+      if (!/^\d+$/.test(result)) return null;
+      const sources = await Electron.desktopCapturer.getSources({
+        types: ["window"],
+        thumbnailSize: { width: 0, height: 0 },
+      });
+      return sources.find((source) => source.id.split(":")[1] === result)?.id ?? null;
+    }).pipe(Effect.catch(() => Effect.succeed(null)));
+  }),
+});

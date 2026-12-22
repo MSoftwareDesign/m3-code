@@ -60,7 +60,6 @@ import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import { ResetCredits } from "./usage/UsageLimits";
 import { dynamicToolSurface } from "@t3tools/shared/toolActivity";
-import { turnItemOutputImages } from "@t3tools/client-runtime/work-log/item-detail";
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
@@ -1837,11 +1836,6 @@ export default function ChatView(props: ChatViewProps) {
       ? allComputerObservations.filter(({ item }) => item.runId === activeActivityRun.runId)
       : [];
   const latestComputerObservation = computerObservations.at(-1);
-  const hasScreenshotOutput = (observation: (typeof allComputerObservations)[number]) =>
-    observation !== latestComputerObservation &&
-    observation.item.type === "dynamic_tool" &&
-    (observation.item.outputOmitted || turnItemOutputImages(observation.item).length > 0);
-  const previousComputerScreenshot = computerObservations.findLast(hasScreenshotOutput);
   const activeContextWindow = deriveLatestContextWindowSnapshot(
     serverVisibleTurnItems ?? [],
     activeThreadLiveTokenUsage,
@@ -4496,7 +4490,7 @@ export default function ChatView(props: ChatViewProps) {
                         key={activeActivityRun?.runId}
                         environmentId={environmentId}
                         observation={latestComputerObservation}
-                        previousObservation={previousComputerScreenshot}
+                        observations={computerObservations}
                         onImageExpand={onExpandTimelineImageStable}
                       />
                     ) : null}

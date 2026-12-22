@@ -295,6 +295,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.HAS_INTERNAL_BATTERY_CHANNEL, undefined),
   captureLiveScreenPreview: () =>
     ipcRenderer.invoke(IpcChannels.CAPTURE_LIVE_SCREEN_PREVIEW_CHANNEL, undefined),
+  computerWindow: (input) => ipcRenderer.invoke(IpcChannels.COMPUTER_WINDOW_CHANNEL, input),
   getLiveScreenPreviewSource: () =>
     ipcRenderer.invoke(IpcChannels.GET_LIVE_SCREEN_PREVIEW_SOURCE_CHANNEL, undefined),
   appleSpeech: {
