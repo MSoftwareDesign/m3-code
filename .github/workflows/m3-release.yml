@@ -19,13 +19,12 @@ on:
         type: boolean
         default: true
       runner:
-        description: "GitHub macOS runner label"
+        description: "GitHub Apple Silicon macOS runner label"
         type: choice
-        default: macos-15
+        default: macos-26
         options:
-          - macos-15
           - macos-26
-          - macos-15-intel
+          - macos-15
 
 permissions:
   contents: read
@@ -55,7 +54,7 @@ jobs:
     needs: validate
     permissions:
       contents: write
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     env:
       T3CODE_TELEMETRY_CHANNEL: dev
@@ -119,7 +118,11 @@ jobs:
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
           vp run dist:desktop:artifact --platform mac --arch arm64 --target dmg --signed \
             --build-version "$VERSION" --output-dir "$RUNNER_TEMP/m3-build"
-          app="$RUNNER_TEMP/m3-build/mac-arm64/M3 Code.app"
+          verify_dir="$RUNNER_TEMP/m3-verify"
+          rm -rf "$verify_dir"
+          mkdir -p "$verify_dir"
+          ditto -xk "$RUNNER_TEMP/m3-build/M3-Code-$VERSION-arm64.zip" "$verify_dir"
+          app="$verify_dir/M3 Code.app"
           codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
           grep -q 'MSoftwareDesign' "$app/Contents/Resources/app-update.yml"
           grep -q 'm3-code' "$app/Contents/Resources/app-update.yml"
@@ -134,7 +137,7 @@ jobs:
           find . -maxdepth 1 -name "M3-Code-$VERSION-arm64.*.blockmap" -exec cp {} "$RUNNER_TEMP/m3-release/" \;
           cd "$RUNNER_TEMP/m3-release"
           /usr/bin/ruby -ryaml -rdigest -rbase64 -e '
-            manifest = YAML.safe_load_file("latest-mac.yml", permitted_classes: [])
+            manifest = YAML.safe_load(File.read("latest-mac.yml"), permitted_classes: [Time])
             zip = "M3-Code-#{ARGV.fetch(0)}-arm64.zip"
             abort "Update version mismatch" unless manifest.fetch("version") == ARGV[0]
             item = manifest.fetch("files").find { |file| file.fetch("url") == zip }
