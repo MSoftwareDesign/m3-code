@@ -4,6 +4,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
+import { useSideChatAccent } from "./sideChatAccent";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -24,6 +25,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
@@ -64,10 +66,12 @@ interface ChatHeaderProps {
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
+  isSideChat?: boolean | undefined;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  trailingAction?: ReactNode;
 }
 
 function resolveRenameCommit(input: {
@@ -90,11 +94,14 @@ export const ChatHeader = memo(function ChatHeader({
   parentThreadLink,
   onOpenThread,
   rightPanelOpen,
+  isSideChat = false,
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  trailingAction,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const sideChatAccent = useSideChatAccent();
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -290,7 +297,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        rightPanelOpen ? "pr-10" : "pr-28",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -406,7 +413,10 @@ export const ChatHeader = memo(function ChatHeader({
               }
               label={activeThreadTitle}
             >
-              <h2 className="min-w-0" dir={textDirection(activeThreadTitle)}>
+              <h2
+                className={cn("min-w-0", isSideChat && ["font-semibold", sideChatAccent.text])}
+                dir={textDirection(activeThreadTitle)}
+              >
                 <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
               </h2>
               <ChevronDownIcon
@@ -420,7 +430,10 @@ export const ChatHeader = memo(function ChatHeader({
               render={
                 <h2
                   aria-label={activeThreadTitle}
-                  className="min-w-0 flex-1"
+                  className={cn(
+                    "min-w-0 flex-1",
+                    isSideChat && ["font-semibold", sideChatAccent.text],
+                  )}
                   dir={textDirection(activeThreadTitle)}
                 />
               }
@@ -429,6 +442,14 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {renamingTitle === null && isSideChat ? (
+            <Badge
+              size="sm"
+              className={cn("shrink-0", sideChatAccent.badge)}
+            >
+              <T>Side chat</T>
+            </Badge>
+          ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
               render={<Badge variant="info" size="sm" />}
@@ -449,6 +470,9 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {trailingAction ? (
+        <div className="ml-auto flex shrink-0 items-center">{trailingAction}</div>
+      ) : null}
     </div>
   );
 });

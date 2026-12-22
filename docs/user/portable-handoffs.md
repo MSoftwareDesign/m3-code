@@ -2,6 +2,12 @@
 
 When you switch providers mid-thread, continue after a portable restart, or fork a thread the provider cannot resume natively, T3 Code transfers a budgeted selection of conversation history to the new provider session.
 
+With **Resume after usage limits** enabled, M3 automatically hands a blocked turn off to another available provider and records the switch in the conversation. It uses the original turn's reasoning level to rank backup models. Low prefers fast models, Medium or unspecified effort prefers general-purpose models, and High or above prefers stronger models. Each backup receives a portable handoff. If a backup also reaches its limit, M3 can try another provider or return to one whose limit has reset. It prefers eligible cloud models and can use a configured LM Studio model for lighter work. When no eligible model is available, M3 waits for a reset. Automatic handoffs use zero banked reset credits.
+
+You can also set an explicit backup for a thread, such as “If Codex hits its usage limit, continue with Gemini Carbon.” The backup applies to the provider selected when you set it. Ask the agent to disable model switching for a thread if you want it to wait for the original provider.
+
+In **Settings → Threads → Usage limits**, you can authorize one banked Codex reset for the next 12 hours. M3 uses it only when automatic recovery is on, Codex reports an exhausted window, a credit is available, and no backup could continue. M3 consumes the authorization before contacting Codex, then resumes after a fresh usage check confirms the reset. You can cancel unused authorization from the same settings row.
+
 ## What transfers
 
 - Short conversations transfer intact.

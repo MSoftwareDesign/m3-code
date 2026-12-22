@@ -14,7 +14,7 @@ import {
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
@@ -36,6 +36,7 @@ type RecoveryProps = {
   timestampFormat: TimestampFormat;
   resetPassed?: boolean;
   displayPassed?: boolean;
+  resetCreditAction?: ReactNode;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
 };
 
@@ -95,8 +96,11 @@ function usageLimitRecoveryBannerItem(
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const recoveryActions = canSchedule ? (
-    <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
+  const recoveryActions = canSchedule || props.resetCreditAction ? (
+    <>
+      {canSchedule ? <RecoveryActions key={`${runId}:${resetAt}`} {...props} /> : null}
+      {!resetPassed ? props.resetCreditAction : null}
+    </>
   ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;

@@ -18,6 +18,17 @@ digest=$(shasum -a 256 "$output_dir/$dmg" | cut -d ' ' -f 1)
 
 notes=$(mktemp)
 trap 'rm -f "$notes"' EXIT
+assets=("$output_dir/$dmg" "$output_dir/SHA256SUMS")
+if [[ -f "$output_dir/latest-mac.yml" ]]; then
+  assets+=("$output_dir/latest-mac.yml" "$output_dir/M3-Code-$version-arm64.zip")
+  for blockmap in "$output_dir"/M3-Code-"$version"-arm64.*.blockmap; do
+    [[ ! -f "$blockmap" ]] || assets+=("$blockmap")
+  done
+  cat > "$notes" <<'NOTES'
+M3 Code for Apple Silicon includes a Developer ID signature and notarization.
+Choose Check for Updates in M3 to check for later signed releases.
+NOTES
+else
 cat > "$notes" <<'NOTES'
 M3 Code is an unofficial desktop fork of T3 Code for Apple Silicon Macs. Download the DMG and drag M3 Code to Applications.
 
@@ -25,12 +36,13 @@ This preview is ad-hoc signed and has no Apple notarization ticket. macOS may re
 
 For later updates, download the newest release or use the Homebrew instructions in the README.
 NOTES
+fi
 
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   printf 'Release %s already exists. Use a new version.\n' "$tag" >&2
   exit 1
 fi
-gh release create "$tag" "$output_dir/$dmg" "$output_dir/SHA256SUMS" \
+gh release create "$tag" "${assets[@]}" \
   --repo "$repo" --target "$revision" --title "M3 Code $version" --notes-file "$notes"
 
 mkdir -p Casks

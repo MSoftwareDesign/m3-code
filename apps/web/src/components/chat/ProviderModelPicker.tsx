@@ -141,7 +141,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isMenuOpen = props.open ?? uncontrolledIsMenuOpen;
   const [localModelsOpen, setLocalModelsOpen] = useState(false);
   const localModelInstanceId =
-    isElectron && localModelLibraryConfigured && props.isComposerOwned
+    isElectron && localModelLibraryConfigured() && props.isComposerOwned
       ? props.instanceEntries.find(
           (entry) =>
             entry.enabled &&
@@ -559,9 +559,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               }}
             >
               <OpenAI aria-hidden="true" />
-              <span>
-                <T>Chat</T>
-              </span>
+              <span>Chat</span>
             </Button>
             <Button
               variant="ghost"
@@ -573,9 +571,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               }}
             >
               <Gemini aria-hidden="true" />
-              <span>
-                <T>Gem</T>
-              </span>
+              <span>Gem</span>
             </Button>
           </div>
         ) : null}

@@ -1,8 +1,12 @@
+import { ProviderInstanceId } from "@t3tools/contracts";
 import { DownloadIcon, HardDriveIcon, RefreshCwIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SettingsSection } from "../settings/settingsLayout";
@@ -12,7 +16,14 @@ import { ModelLoadBadge } from "./ModelLoadBadge";
 import { modelMemoryEstimate } from "./localModelCatalog.logic";
 import { LocalModelCatalog } from "./LocalModelCatalog";
 
-export const localModelLibraryConfigured = Boolean(import.meta.env.VITE_T3_LOCAL_MODEL_KEY);
+export function localModelLibraryConfigured() {
+  return (
+    typeof window !== "undefined" &&
+    Boolean(
+      window.desktopBridge?.getLocalModelsConnection || import.meta.env.VITE_T3_LOCAL_MODEL_KEY,
+    )
+  );
+}
 
 export interface LocalModel {
   key: string;
@@ -39,19 +50,31 @@ interface DownloadStatus {
   downloaded_bytes?: number;
 }
 
-export async function requestModels<T>(
+export async function fetchLocalModels(
   path: string,
   body?: object,
   signal?: AbortSignal,
-): Promise<T> {
-  const response = await fetch(`http://127.0.0.1:12345/models${path}`, {
+): Promise<Response> {
+  const desktop = await window.desktopBridge?.getLocalModelsConnection?.();
+  const legacyToken = import.meta.env.VITE_T3_LOCAL_MODEL_KEY;
+  const connection = desktop ?? (legacyToken ? { port: 12345, token: legacyToken } : null);
+  if (!connection) throw new Error("The local model service is unavailable.");
+  return fetch(`http://127.0.0.1:${connection.port}/models${path}`, {
     headers: {
-      "X-T3-Local-Models": import.meta.env.VITE_T3_LOCAL_MODEL_KEY ?? "",
+      "X-T3-Local-Models": connection.token,
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
     signal: signal ?? AbortSignal.timeout(125000),
   });
+}
+
+export async function requestModels<T>(
+  path: string,
+  body?: object,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetchLocalModels(path, body, signal);
   const result = await response.json();
   if (!response.ok) {
     const message = typeof result.error === "string" ? result.error : result.error?.message;
@@ -77,6 +100,17 @@ export function LocalModelLibrary({
   searchInputRef?: React.RefObject<HTMLInputElement | null> | undefined;
 }) {
   const gt = useGT();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const syncProviderInventory = useCallback(() => {
+    if (!primaryEnvironmentId) return;
+    void refreshProviders({
+      environmentId: primaryEnvironmentId,
+      input: { instanceId: ProviderInstanceId.make("opencode_lm_studio"), fresh: true },
+    });
+  }, [primaryEnvironmentId, refreshProviders]);
   const [tab, setTab] = useState<"discover" | "library" | "chat">("library");
   const [inventory, setInventory] = useState<ModelInventory | null>(null);
   const [selectedKey, setSelectedKey] = useState("");
@@ -114,6 +148,7 @@ export function LocalModelLibrary({
         setDownload({ ...status, job_id: jobId });
         if (status.status === "completed") {
           setInventory(await listModels(controller.signal));
+          syncProviderInventory();
         } else if (status.status !== "failed") {
           timer = setTimeout(() => void poll(), 1200);
         }
@@ -145,7 +180,10 @@ export function LocalModelLibrary({
     }
   };
 
-  const refresh = async () => setInventory(await listModels());
+  const refresh = async () => {
+    setInventory(await listModels());
+    syncProviderInventory();
+  };
   const visibleModels = inventory?.models.filter((model) =>
     `${model.display_name} ${model.key}`.toLowerCase().includes(filter.trim().toLowerCase()),
   );
@@ -316,6 +354,7 @@ export function LocalModelLibrary({
                 <LocalModelDetails
                   key={selected.key}
                   model={selected}
+                  ramBytes={inventory?.ramBytes}
                   request={requestModels}
                   busy={busy !== ""}
                   run={run}

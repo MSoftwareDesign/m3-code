@@ -608,6 +608,15 @@ export function applyServerSettingsPatch(
     ...(patch.fallbackModelSelection !== undefined
       ? { fallbackModelSelection: patch.fallbackModelSelection }
       : {}),
+    ...(patch.usageLimitFallbackChain !== undefined
+      ? { usageLimitFallbackChain: patch.usageLimitFallbackChain }
+      : {}),
+    ...(patch.usageLimitProviderOrder !== undefined
+      ? { usageLimitProviderOrder: patch.usageLimitProviderOrder }
+      : {}),
+    ...(patch.usageLimitDisabledProviders !== undefined
+      ? { usageLimitDisabledProviders: patch.usageLimitDisabledProviders }
+      : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
       : {}),

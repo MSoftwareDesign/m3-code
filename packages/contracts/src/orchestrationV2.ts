@@ -526,6 +526,17 @@ export const OrchestrationV2LimitRecoveryUpdate = Schema.Struct({
 );
 export type OrchestrationV2LimitRecoveryUpdate = typeof OrchestrationV2LimitRecoveryUpdate.Type;
 
+export const OrchestrationV2UsageLimitFallbackTiers = Schema.Struct({
+  quick: ModelSelection,
+  standard: ModelSelection,
+  complex: ModelSelection,
+});
+export const OrchestrationV2UsageLimitFallback = Schema.Struct({
+  from: ProviderInstanceId,
+  target: Schema.Union([ModelSelection, OrchestrationV2UsageLimitFallbackTiers, Schema.Literal("automatic")]),
+});
+export type OrchestrationV2UsageLimitFallback = typeof OrchestrationV2UsageLimitFallback.Type;
+
 /**
  * `openedAt` is the latest open time for recency sorting.
  * `score` is an open count that halves every two weeks, as of `scoredAt ?? openedAt`.
@@ -628,6 +639,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   snoozedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   lastSnoozeWakeAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecovery)),
+  usageLimitFallback: Schema.optional(Schema.NullOr(OrchestrationV2UsageLimitFallback)),
   guestShare: Schema.optional(Schema.NullOr(ThreadGuestShare)),
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
@@ -3890,6 +3902,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Reject unless no message or run has landed on this thread. */
     expectedEmpty: Schema.optional(Schema.Boolean),
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
+    usageLimitFallback: Schema.optional(Schema.NullOr(OrchestrationV2UsageLimitFallback)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   }),
@@ -4033,6 +4046,7 @@ export const OrchestrationV2Command = Schema.Union([
     restartContinuationOfRunId: Schema.optional(RunId),
     usageLimitContinuationOfRunId: Schema.optional(RunId),
     manualContinuationOfRunId: Schema.optional(RunId),
+    usageLimitFallback: Schema.optional(Schema.Literal(true)),
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),

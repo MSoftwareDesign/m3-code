@@ -73,6 +73,7 @@ const removedEnvironmentKeys = new Set([
   "AGY_ACP_ENABLE_OAUTH",
   "GEMINI_HOME",
   "AGY_ACP_FORCE_FILE_STORAGE",
+  "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
   "AGY_CLI_DISABLE_AUTO_UPDATE",
   "BROWSER",
   "PYTHONUNBUFFERED",
@@ -230,6 +231,9 @@ function antigravityEnvironment(
       : {}),
     GEMINI_HOME: profile.geminiHome,
     AGY_ACP_FORCE_FILE_STORAGE: "1",
+    // agy 1.6+ honors AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true to keep each profile's OAuth token
+    // in a file instead of overwriting the single shared OS Keychain entry.
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true",
     // agy's troubleshooting docs specify "true"; the interactive CLI keeps self-updating with "1".
     AGY_CLI_DISABLE_AUTO_UPDATE: "true",
     BROWSER: profile.browserCommand,
@@ -291,6 +295,7 @@ export function antigravityUsageEnvironment(
     // honors the hint, else the keyring entry every profile shares.
     SSH_CONNECTION: baseEnv.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0",
     AGY_ACP_FORCE_FILE_STORAGE: "1",
+    AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true",
     AGY_CLI_DISABLE_AUTO_UPDATE: "true",
   };
 }

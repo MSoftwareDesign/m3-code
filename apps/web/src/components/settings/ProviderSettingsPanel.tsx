@@ -99,6 +99,7 @@ import { ScrollArea } from "../ui/scroll-area";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { AddProviderInstanceDialog } from "./AddProviderInstanceDialog";
+import { PeekabooPermissionsSection } from "./PeekabooPermissionsSection";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ExpandableText } from "./ExpandableText";
 import { IntervalSecondsField } from "./IntervalSecondsField";
@@ -861,7 +862,7 @@ export function EnvironmentProviderSettings({
       toastManager.add({
         type: "error",
         title: gt`Could not update provider instance`,
-        description: gt`This environment does not support this setting. Update T3 Code on it.`,
+        description: gt`This environment does not support this setting. Update M3 Code on it.`,
       });
       return false;
     }
@@ -1250,6 +1251,8 @@ export function EnvironmentProviderSettings({
         />
         <CompactIdleThreadsRow />
       </SettingsSection>
+
+      <PeekabooPermissionsSection configs={settings?.mcpServers ?? {}} />
 
       {isAddInstanceDialogOpen && !readOnly ? (
         <AddProviderInstanceDialog

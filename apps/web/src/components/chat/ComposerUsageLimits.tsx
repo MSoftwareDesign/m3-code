@@ -195,6 +195,7 @@ function UsageLimitsBannerBody({
               ) : null}
               {resetCreditInput && account.limits.resetCredits ? (
                 <ResetCredits
+                  key={account.id}
                   environmentId={environmentId}
                   input={resetCreditInput}
                   credits={account.limits.resetCredits}

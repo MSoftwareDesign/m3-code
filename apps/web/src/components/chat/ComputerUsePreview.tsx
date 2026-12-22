@@ -10,22 +10,26 @@ import { useState } from "react";
 
 import { useTurnItemDetail } from "../../state/queries";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
+import { computerObservationLabel } from "./computerObservation.logic";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 
 export function ComputerUsePreview({
   environmentId,
   observation,
+  previousObservation,
   onImageExpand,
 }: {
   environmentId: EnvironmentId;
   observation: ThreadStructureVisibleTurnItem;
+  previousObservation?: ThreadStructureVisibleTurnItem | undefined;
   onImageExpand: (image: ExpandedImagePreview) => void;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(true);
   const { item, sourceThreadId, sourceItemId } = observation;
+  const needsDetail = item.type === "dynamic_tool" && item.outputOmitted === true;
   const detail = useTurnItemDetail(
-    expanded && item.type === "dynamic_tool" && item.outputOmitted === true
+    expanded && needsDetail
       ? {
           environmentId,
           threadId: sourceThreadId,
@@ -36,7 +40,23 @@ export function ComputerUsePreview({
   );
   const images =
     expanded && item.type === "dynamic_tool" ? turnItemOutputImages(detail.data?.item ?? item) : [];
-  const label = item.toolSource?.name ?? gt`Computer Use`;
+  const previous = images.length === 0 ? previousObservation : undefined;
+  const previousDetail = useTurnItemDetail(
+    expanded && previous?.item.type === "dynamic_tool" && previous.item.outputOmitted === true
+      ? {
+          environmentId,
+          threadId: previous.sourceThreadId,
+          itemId: previous.sourceItemId,
+          revision: turnItemDetailRevision(previous.item),
+        }
+      : null,
+  );
+  const previousImages =
+    expanded && previous?.item.type === "dynamic_tool"
+      ? turnItemOutputImages(previousDetail.data?.item ?? previous.item)
+      : [];
+  const displayedImages = images.length > 0 ? images : previousImages;
+  const label = computerObservationLabel(item, gt`Computer Use`);
 
   return (
     <section
@@ -60,27 +80,28 @@ export function ComputerUsePreview({
         />
       </button>
       {expanded ? (
-        <div className="max-h-52 overflow-y-auto border-t border-border/60 px-3 py-2">
-          {images.length > 0 ? (
-            images.map((resource) => (
-              <ChatMarkdownAssetImage
-                key={resource.index}
-                environmentId={environmentId}
-                resource={resource}
-                alt={gt`Screen viewed by the agent`}
-                maxHeightRem={11}
-                onImageExpand={onImageExpand}
-              />
-            ))
-          ) : (
+        <div className="max-h-52 space-y-2 overflow-y-auto border-t border-border/60 px-3 py-2">
+          {images.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              {detail.isPending || item.status === "running" ? (
-                <T>Waiting for the observation…</T>
+              {needsDetail && detail.isPending ? (
+                <T>Loading the latest observation…</T>
+              ) : previousImages.length > 0 ? (
+                <T>Last screenshot. The latest tool call returned no image.</T>
               ) : (
-                <T>This observation did not include a screenshot.</T>
+                <T>No screenshot from the latest tool call.</T>
               )}
             </p>
-          )}
+          ) : null}
+          {displayedImages.map((resource) => (
+            <ChatMarkdownAssetImage
+              key={resource.index}
+              environmentId={environmentId}
+              resource={resource}
+              alt={images.length > 0 ? gt`Screen viewed by the agent` : gt`Last screenshot`}
+              maxHeightRem={11}
+              onImageExpand={onImageExpand}
+            />
+          ))}
         </div>
       ) : null}
     </section>

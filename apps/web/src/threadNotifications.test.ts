@@ -59,3 +59,28 @@ describe("playNotificationSound", () => {
     expect(audio.started).toBe(2);
   });
 });
+
+it("keeps the attention preference separate and falls back to the original alert", async () => {
+  const data = new Map<string, string>();
+  vi.stubGlobal("window", { localStorage: {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+  } });
+  const sounds = await import("./threadNotifications");
+  expect(sounds.getAttentionSound()).toBe("default");
+  sounds.setEffectiveCompletionSound("chime");
+  sounds.setAttentionSound("ping");
+  vi.resetModules();
+  const restored = await import("./threadNotifications");
+  expect(restored.getAttentionSound()).toBe("ping");
+  expect(restored.getEffectiveCompletionSound()).toBe("chime");
+  data.set("m3.attentionSound.v1", "invalid");
+  expect(restored.getAttentionSound()).toBe("default");
+});
+
+it("honors the mute check for both kinds of alert", async () => {
+  const sounds = await loadUnlocked();
+  await sounds.playNotificationSound("input", () => false, "ping");
+  await sounds.playNotificationSound("completion", () => false, "glass");
+  expect(audio.started).toBe(0);
+});

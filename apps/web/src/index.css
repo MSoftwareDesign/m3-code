@@ -2940,3 +2940,23 @@ code {
     box-shadow: inset 0 -2px 0 var(--primary);
   }
 }
+
+@keyframes m3-local-progress {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.m3-local-progress-bar {
+  animation: m3-local-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3-local-progress-bar {
+    animation: none;
+    transform: translateX(50%);
+  }
+}

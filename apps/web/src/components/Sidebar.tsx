@@ -91,6 +91,12 @@ import {
 import { Gemini, OpenAI } from "./Icons";
 import { openPersonalChat } from "./chat/personalChat";
 import {
+  moveThreadToTrash,
+  restoreThreadFromTrash,
+  useAllTrashedThreadKeys,
+} from "./chat/sideChatTrashStore";
+import { SidebarRecentlyDeletedShelf } from "./sidebar/SidebarRecentlyDeletedShelf";
+import {
   memo,
   useEffect,
   useLayoutEffect,
@@ -207,6 +213,7 @@ import {
   joinMenuGroups,
   isThreadTriageAction,
   threadActionRequiresOperate,
+  type ThreadActionMenuId,
 } from "./threadActionMenu.logic";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
@@ -451,6 +458,13 @@ const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 const INSTANT_FOLDER_LABEL_KEY = "m3:instant-folder";
 const FOLDER_LABELS_STORAGE_KEY = "m3:sidebar:folder-labels";
 const FOLDER_LABELS_SCHEMA = Schema.Record(Schema.String, Schema.String);
+type FixedThreadShortcutAction = "thread-shortcut" | `thread-shortcut:${string}`;
+
+function isFixedThreadShortcutAction(
+  action: ThreadActionMenuId | FixedThreadShortcutAction,
+): action is FixedThreadShortcutAction {
+  return action === "thread-shortcut" || action.startsWith("thread-shortcut:");
+}
 const ARCHIVE_EXPANDED_STORAGE_KEY = "m3:sidebar:archive-folders-expanded";
 const ARCHIVE_EXPANDED_SCHEMA = Schema.Record(Schema.String, Schema.Boolean);
 const ARCHIVE_PREVIEW_COUNT = 25;
@@ -1172,6 +1186,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     markThreadUnread,
     archiveThread,
     deleteThread,
+    deleteOrTrashThread,
   } = useThreadActions();
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -1293,73 +1308,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }[]
     | null
   >(null);
-  const applyFolderSort = useStableCallback((mode: SidebarManualSortMode) => {
-    const folders = projectFoldersRef.current;
-    if (folders) {
-      const sorted = orderFoldersWithPinnedScratch({
-        groups: folders.map((entry) => entry.group),
-        mode,
-        preferredOrder: folders
-          .filter((entry) => !entry.group.isScratch)
-          .map((entry) => entry.group.projectKey),
-        getLabel: (group) =>
-          folderLabelsByKey[group.projectKey] ??
-          importedLayoutForProject(group)?.name ??
-          group.displayName,
-        getActivityMs: (group) => {
-          const match = folders.find((entry) => entry.group.projectKey === group.projectKey);
-          let latest = 0;
-          for (const thread of match?.allThreads ?? []) {
-            const ms = Date.parse(
-              thread.latestUserAuthoredMessageAt ?? thread.updatedAt ?? thread.createdAt,
-            );
-            if (Number.isFinite(ms) && ms > latest) latest = ms;
-          }
-          return latest;
-        },
-      });
-      setFolderOrder(sorted.filter((group) => !group.isScratch).map((group) => group.projectKey));
-    }
-    setFolderSortMode(mode);
-  });
   const applySingleFolderThreadSort = useStableCallback(
     (folderKey: string, mode: SidebarManualSortMode) => {
-      const folder = projectFoldersRef.current?.find(
-        (entry) => entry.group.projectKey === folderKey,
-      );
-      if (folder) {
-        const sorted = orderFolderThreads({
-          threads: folder.allThreads,
-          mode,
-          preferredKeys: folder.allThreads.map(threadShellKey),
-          getKey: threadShellKey,
-        });
-        setFolderThreadOrder((current) => ({
-          ...current,
-          [folderKey]: sorted.map(threadShellKey),
-        }));
-      }
       setFolderThreadSort((current) => ({ ...current, [folderKey]: mode }));
     },
   );
   const applyAllFoldersThreadSort = useStableCallback((mode: SidebarManualSortMode) => {
     const folders = projectFoldersRef.current;
     if (!folders) return;
-    const nextOrder: Record<string, readonly string[]> = { ...folderThreadOrder };
-    const nextSort: Record<string, SidebarManualSortMode> = { ...folderThreadSort };
-    for (const folder of folders) {
-      const key = folder.group.projectKey;
-      const sorted = orderFolderThreads({
-        threads: folder.allThreads,
-        mode,
-        preferredKeys: folder.allThreads.map(threadShellKey),
-        getKey: threadShellKey,
-      });
-      nextOrder[key] = sorted.map(threadShellKey);
-      nextSort[key] = mode;
-    }
-    setFolderThreadOrder(nextOrder);
-    setFolderThreadSort(nextSort);
+    setFolderThreadSort((current) => ({
+      ...current,
+      ...Object.fromEntries(folders.map(({ group }) => [group.projectKey, mode])),
+    }));
   });
   const commitInFolderThreadReorder = useStableCallback(
     (folderKey: string, nextKeys: readonly string[]) => {
@@ -1520,7 +1480,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
-  const threads = useQuietThreadShells(isSearchingThreads);
+  const trashedThreadKeys = useAllTrashedThreadKeys();
+  const rawThreads = useQuietThreadShells(isSearchingThreads);
+  const threads =
+    trashedThreadKeys.size === 0
+      ? rawThreads
+      : rawThreads.filter((thread) => !trashedThreadKeys.has(threadShellKey(thread)));
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
@@ -1743,16 +1708,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             applySingleFolderThreadSort(group.projectKey, "manual");
             return;
           case "sort-folders-az":
-            applyFolderSort("az");
+            setFolderSortMode("az");
             return;
           case "sort-folders-za":
-            applyFolderSort("za");
+            setFolderSortMode("za");
             return;
           case "sort-folders-newest":
-            applyFolderSort("newest");
+            setFolderSortMode("newest");
             return;
           case "sort-folders-manual":
-            applyFolderSort("manual");
+            setFolderSortMode("manual");
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -1968,12 +1933,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const listedDraftIds = isSearchingThreads ? EMPTY_DRAFT_IDS : draftIds;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
   const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
+  const [fixedThreadJumps, setFixedThreadJumps] = useLocalStorage(
+    "m3:sidebar:fixed-thread-jumps",
+    EMPTY_STRING_RECORD,
+    FOLDER_LABELS_SCHEMA,
+  );
+  const fixedKeys = new Set(Object.values(fixedThreadJumps));
+  const unassignedRows = orderedRowKeys.filter((key) => !fixedKeys.has(key));
+  const jumpRowKeys = Array.from(
+    { length: 9 },
+    (_, index) => fixedThreadJumps[String(index + 1)] ?? unassignedRows.shift(),
+  );
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
-    for (const [index, rowKey] of orderedRowKeys.entries()) {
+    for (const [index, rowKey] of jumpRowKeys.entries()) {
+      if (rowKey === undefined) continue;
       const jumpCommand = threadJumpCommandForIndex(index);
       if (!jumpCommand) break;
       const label = shortcutLabelForCommand(keybindings, jumpCommand);
@@ -3043,6 +3020,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           activationY: dragActivationY ?? null,
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
+    // Dragging a chat horizontally out past the sidebar pops it into its own window.
+    if (threadPopoutsSupported && threadPopoutWindowsEnabled && event.delta.x > 120) {
+      const draggedKey = String(event.active.id);
+      const draggedThread = threadByKey.get(draggedKey);
+      if (draggedThread) {
+        const sidebarEl =
+          document.querySelector<HTMLElement>('[data-slot="sidebar-inner"]') ??
+          document.querySelector<HTMLElement>('[data-slot="sidebar"]');
+        const activator = event.activatorEvent;
+        const startX =
+          activator && "clientX" in activator && typeof activator.clientX === "number"
+            ? activator.clientX
+            : null;
+        const releaseX = startX === null ? null : startX + event.delta.x;
+        const sidebarRight = sidebarEl?.getBoundingClientRect().right ?? null;
+        if (
+          (releaseX !== null && sidebarRight !== null && releaseX > sidebarRight + 40) ||
+          (event.over == null && (event.collisions?.length ?? 0) === 0 && event.delta.x > 180)
+        ) {
+          popOutThread(scopeThreadRef(draggedThread.environmentId, draggedThread.id));
+          return;
+        }
+      }
+    }
     if (projectFolders !== null) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
@@ -3515,24 +3516,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (clicked.value !== "delete") return;
-      if (confirmThreadDelete) {
-        const confirmed = await settlePromise(() =>
-          api.dialogs.confirm(
-            [
-              gt`${plural(
-                { count },
-                {
-                  one: part`Delete ${{ count }} thread?`,
-                  other: part`Delete ${{ count }} threads?`,
-                },
-              )}`,
-              gt`This permanently clears conversation history for these threads.`,
-            ].join("\n"),
-            { variant: "destructive" },
-          ),
-        );
-        if (confirmed._tag === "Failure" || !confirmed.value) return;
-      }
       if (
         !checkThreadOperations(
           threadKeys.flatMap((threadKey) => {
@@ -3542,18 +3525,78 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         )
       )
         return;
-      const { deletedThreadKeys, firstFailure } = await deleteSelectedThreadEntries({
-        entries: threadKeys.map((threadKey) => ({ threadKey })),
-        delete: async ({ threadKey }, deletedThreadKeys) => {
-          const thread = threadByKeyRef.current.get(threadKey);
-          if (!thread) return null;
-          return deleteThread(scopeThreadRef(thread.environmentId, thread.id), {
-            deletedThreadKeys,
+      const toTrash: Array<{
+        environmentId: EnvironmentId;
+        parentThreadId: ThreadId | null;
+        threadId: ThreadId;
+        title: string;
+        threadKey: string;
+      }> = [];
+      const toDeleteNow: string[] = [];
+      for (const threadKey of threadKeys) {
+        const thread = threadByKeyRef.current.get(threadKey);
+        if (!thread) continue;
+        if (thread.latestUserMessageAt !== null) {
+          toTrash.push({
+            environmentId: thread.environmentId,
+            parentThreadId:
+              thread.lineage.sideChat === true ? (thread.lineage.parentThreadId ?? null) : null,
+            threadId: thread.id,
+            title: thread.title,
+            threadKey,
           });
-        },
-      });
+        } else {
+          toDeleteNow.push(threadKey);
+        }
+      }
+      for (const entry of toTrash) {
+        moveThreadToTrash({
+          environmentId: entry.environmentId,
+          parentThreadId: entry.parentThreadId,
+          threadId: entry.threadId,
+          title: entry.title,
+        });
+        closeThreadPopout(scopeThreadRef(entry.environmentId, entry.threadId));
+      }
+      if (toTrash.length > 0) {
+        toastManager.add({
+          type: "info",
+          title:
+            toTrash.length === 1
+              ? gt`Moved to Recently deleted`
+              : gt`Moved ${{ count: toTrash.length }} threads to Recently deleted`,
+          description:
+            toTrash.length === 1
+              ? gt`"${{ title: toTrash[0]!.title }}" will be kept for 30 days.`
+              : gt`Kept for 30 days before permanent deletion.`,
+          actionProps: {
+            children: gt`Undo`,
+            onClick: () => {
+              for (const entry of toTrash) {
+                restoreThreadFromTrash(entry.environmentId, entry.threadId);
+              }
+            },
+          },
+        });
+      }
+      const deletedThreadKeys = new Set<string>(toTrash.map((entry) => entry.threadKey));
+      let firstFailure: unknown = null;
+      if (toDeleteNow.length > 0) {
+        const res = await deleteSelectedThreadEntries({
+          entries: toDeleteNow.map((threadKey) => ({ threadKey })),
+          delete: async ({ threadKey }, deletedSoFar) => {
+            const thread = threadByKeyRef.current.get(threadKey);
+            if (!thread) return null;
+            return deleteThread(scopeThreadRef(thread.environmentId, thread.id), {
+              deletedThreadKeys: deletedSoFar,
+            });
+          },
+        });
+        for (const key of res.deletedThreadKeys) deletedThreadKeys.add(key);
+        firstFailure = res.firstFailure;
+      }
       if (firstFailure !== null) {
-        const firstError = squashAtomCommandFailure(firstFailure);
+        const firstError = squashAtomCommandFailure(firstFailure as Parameters<typeof squashAtomCommandFailure>[0]);
         toastManager.add(
           stackedThreadToast({
             type: "error",
@@ -3666,53 +3709,91 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
-          api.contextMenu.show(
-            buildSidebarThreadMenuItems({
-              canOperate: readEnvironmentScope(
-                threadRef.environmentId,
-                AuthOrchestrationOperateScope,
-              ),
-              canTriage: threadTriagePermitted(threadRef.environmentId),
-              ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
-                ? { grouped: !!thread.group }
-                : {}),
-              branch: thread.branch ?? null,
-              isPinned,
-              isSettled,
-              isSnoozed,
-              canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-              isRegeneratingTitle,
-              isRunning: !threadRuntimeCanArchive(thread.runtime),
-              hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
-              canShareWithGuest: appAtomRegistry.get(
-                canShareWithGuestAtom(threadRef.environmentId),
-              ),
-              canMoveWorkspace: canMoveThreadWorkspace(thread),
-              canContinueElsewhere:
-                threadCanStartHandoff(thread.handoff) &&
-                readCanMoveThreads(threadRef.environmentId),
-              canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-              canRename: !fromSearch,
-              // With Labs off, an open window still offers its way back.
-              canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
-              isPoppedOut: wasPoppedOut,
-              ...(threadKey === routeThreadKey
-                ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
-                : {}),
-              supports: {
-                settlement: configLoaded,
-                snooze: configLoaded,
-                pinning: configLoaded,
-                titleRegeneration: configLoaded,
+          api.contextMenu.show<ThreadActionMenuId | FixedThreadShortcutAction>(
+            [
+              ...buildSidebarThreadMenuItems({
+                canOperate: readEnvironmentScope(
+                  threadRef.environmentId,
+                  AuthOrchestrationOperateScope,
+                ),
+                canTriage: threadTriagePermitted(threadRef.environmentId),
+                ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
+                  ? { grouped: !!thread.group }
+                  : {}),
+                branch: thread.branch ?? null,
+                isPinned,
+                isSettled,
+                isSnoozed,
+                canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+                isRegeneratingTitle,
+                isRunning: !threadRuntimeCanArchive(thread.runtime),
+                hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+                canShareWithGuest: appAtomRegistry.get(
+                  canShareWithGuestAtom(threadRef.environmentId),
+                ),
+                canMoveWorkspace: canMoveThreadWorkspace(thread),
+                canContinueElsewhere:
+                  threadCanStartHandoff(thread.handoff) &&
+                  readCanMoveThreads(threadRef.environmentId),
+                canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                canRename: !fromSearch,
+                // With Labs off, an open window still offers its way back.
+                canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+                isPoppedOut: wasPoppedOut,
+                ...(threadKey === routeThreadKey
+                  ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
+                  : {}),
+                supports: {
+                  settlement: configLoaded,
+                  snooze: configLoaded,
+                  pinning: configLoaded,
+                  titleRegeneration: configLoaded,
+                },
+                snoozePresets,
+                confirmsDelete: confirmThreadDelete,
+              }),
+              {
+                id: "thread-shortcut",
+                label: gt`Assign thread shortcut`,
+                separatorBefore: true,
+                children: [
+                  ...Array.from({ length: 9 }, (_, index) => {
+                    const slot = String(index + 1);
+                    const command = threadJumpCommandForIndex(index);
+                    const assignedKey = fixedThreadJumps[slot];
+                    const assigned = assignedKey
+                      ? threadByKeyRef.current.get(assignedKey)
+                      : undefined;
+                    return {
+                      id: `thread-shortcut:${slot}` as const,
+                      label: (command && shortcutLabelForCommand(keybindings, command)) ?? slot,
+                      ...(assigned && assignedKey !== threadKey ? { detail: assigned.title } : {}),
+                      checked: assignedKey === threadKey,
+                    };
+                  }),
+                  {
+                    id: "thread-shortcut:clear" as const,
+                    label: gt`Remove fixed shortcut`,
+                    disabled: !fixedKeys.has(threadKey),
+                  },
+                ],
               },
-              snoozePresets,
-              confirmsDelete: confirmThreadDelete,
-            }),
+            ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (isFixedThreadShortcutAction(clicked.value)) {
+          if (clicked.value === "thread-shortcut") return;
+          const slot = clicked.value.slice("thread-shortcut:".length);
+          const next = Object.fromEntries(
+            Object.entries(fixedThreadJumps).filter(([, key]) => key !== threadKey),
+          );
+          if (slot !== "clear") next[slot] = threadKey;
+          setFixedThreadJumps(next);
+          return;
+        }
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
@@ -3858,19 +3939,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(
-                  [
-                    gt`Delete thread "${{ title: thread.title }}"?`,
-                    gt`This permanently clears conversation history for this thread.`,
-                  ].join("\n"),
-                  { variant: "destructive" },
-                ),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            const result = await deleteThread(threadRef);
+            const result = await deleteOrTrashThread(threadRef);
             if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
               toastManager.add(
@@ -3913,7 +3982,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
-        const targetThread = threadByKey.get(targetRowKey);
+        const targetThread =
+          threadByKey.get(targetRowKey) ??
+          (fixedKeys.has(targetRowKey)
+            ? searchableThreads.find((thread) => threadShellKey(thread) === targetRowKey)
+            : undefined);
         if (targetDraftId === undefined && !targetThread) return false;
         event.preventDefault();
         event.stopPropagation();
@@ -3939,7 +4012,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (jumpIndex === null) return;
-      navigateToRowKey(orderedRowKeys[jumpIndex] ?? null);
+      navigateToRowKey(jumpRowKeys[jumpIndex] ?? null);
     };
     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);
     const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
@@ -3951,12 +4024,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   }, [
     draftIdByRowKey,
+    fixedKeys,
+    jumpRowKeys,
     keybindings,
     navigateToDraft,
     navigateToThread,
     orderedRowKeys,
     routeRowKey,
     routeThreadRef,
+    searchableThreads,
     threadByKey,
   ]);
 
@@ -4098,9 +4174,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     className="size-3.5 shrink-0 text-sidebar-muted-foreground group-hover/instant-row:text-sidebar-foreground"
                     aria-hidden="true"
                   />
-                  <span className="min-w-0 flex-1 truncate">
-                    <T>Chat</T>
-                  </span>
+                  <span className="min-w-0 flex-1 truncate">Chat</span>
                   <ExternalLinkIcon
                     aria-hidden
                     className="size-3 shrink-0 text-sidebar-muted-foreground opacity-0 transition-opacity group-hover/instant-row:opacity-100 group-focus-visible/instant-row:opacity-100"
@@ -4118,9 +4192,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     className="size-3.5 shrink-0 text-sidebar-muted-foreground group-hover/instant-row:text-sidebar-foreground"
                     aria-hidden="true"
                   />
-                  <span className="min-w-0 flex-1 truncate">
-                    <T>Gem</T>
-                  </span>
+                  <span className="min-w-0 flex-1 truncate">Gem</span>
                   <ExternalLinkIcon
                     aria-hidden
                     className="size-3 shrink-0 text-sidebar-muted-foreground opacity-0 transition-opacity group-hover/instant-row:opacity-100 group-focus-visible/instant-row:opacity-100"
@@ -4163,7 +4235,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ["oldest", gt`Oldest activity`],
                           ] as const
                         ).map(([mode, label]) => (
-                          <MenuItem key={mode} onClick={() => applyFolderSort(mode)}>
+                          <MenuItem key={mode} onClick={() => setFolderSortMode(mode)}>
                             <CheckIcon
                               className={cn(
                                 "size-3.5 shrink-0",
@@ -5113,6 +5185,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      <SidebarRecentlyDeletedShelf />
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

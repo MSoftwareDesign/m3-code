@@ -561,6 +561,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
   };
 
   const serverSettings = ServerSettings.ServerSettingsService.of({
+    claimAutomaticCodexReset: () => Effect.die("Unexpected reset credit claim"),
     start: Effect.void,
     ready: Effect.void,
     getSettings: Ref.update(settingsReadCount, (count) => count + 1).pipe(

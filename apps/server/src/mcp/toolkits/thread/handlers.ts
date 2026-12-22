@@ -13,6 +13,10 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
+import {
+  latestRootProviderFailure,
+  usageLimitBlockedRun,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -303,7 +307,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
   ),
   t3_thread_configure: McpToolAccess.either(
-    (input) => input.modelSelection === undefined,
+    (input) =>
+      input.modelSelection === undefined &&
+      input.resumeAtReset === undefined &&
+      input.limitFallback === undefined,
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const {
@@ -312,6 +319,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         return {
           threadId: thread.id,
           modelSelection: thread.modelSelection,
+          ...(thread.usageLimitFallback === undefined
+            ? {}
+            : { usageLimitFallback: thread.usageLimitFallback }),
           runtimeMode: thread.runtimeMode,
           interactionMode: thread.interactionMode,
         };
@@ -319,6 +329,75 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     ),
     writesThread((input) =>
       Effect.gen(function* () {
+        const changes = [input.modelSelection, input.resumeAtReset, input.limitFallback];
+        if (changes.filter((change) => change !== undefined).length > 1) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "Send configuration changes in separate calls.",
+          });
+        }
+        if (input.limitFallback !== undefined) {
+          const { projection, threads } = yield* readThread(input.threadId);
+          const { thread } = projection;
+          const target = input.limitFallback;
+          if (target !== null && target !== "automatic") {
+            const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+            const callerRuntimeMode = (yield* readCaller()).limits.runtimeMode;
+            const choices = "instanceId" in target ? [target] : Object.values(target);
+            for (const choice of choices) {
+              const provider = providers.find((entry) => entry.instanceId === choice.instanceId);
+              if (
+                choice.instanceId === thread.providerInstanceId ||
+                !provider?.enabled ||
+                !provider.models.some(({ slug }) => slug === choice.model)
+              ) {
+                return yield* new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: "Choose listed models from providers other than the current one.",
+                });
+              }
+              yield* refuseAgentModePick({
+                callerRuntimeMode,
+                picked: choice.options,
+                descriptors: providerOptionDescriptors(provider),
+                held: undefined,
+              });
+            }
+          }
+          const result = yield* threads.dispatch({
+            type: "thread.metadata.update",
+            commandId: yield* newCommandId(),
+            threadId: thread.id,
+            usageLimitFallback: target === null ? null : { from: thread.providerInstanceId, target },
+          }).pipe(Effect.mapError(dispatchFailure));
+          return { sequence: result.sequence };
+        }
+        if (input.resumeAtReset !== undefined) {
+          const { threads, projection } = yield* readThread(input.threadId, ["runs", "turnItems"], {
+            turnItemTypes: ["error"],
+          });
+          const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
+          const failure = latestRootProviderFailure(run, projection.turnItems);
+          if (!run || failure?.class !== "usage_limit" || !failure.resetAt) {
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "This thread has no active usage limit with a known reset time.",
+            });
+          }
+          const result = yield* threads
+            .dispatch({
+              type: "thread.metadata.update",
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              limitRecovery: {
+                runId: run.id,
+                resetAt: failure.resetAt,
+                autoResume: input.resumeAtReset,
+              },
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          return { sequence: result.sequence };
+        }
         const modelSelection = yield* required(input.modelSelection, "modelSelection");
         const {
           threads,

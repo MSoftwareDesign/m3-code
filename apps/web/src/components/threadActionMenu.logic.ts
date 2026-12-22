@@ -495,7 +495,7 @@ export function buildSidebarThreadMenuItems(
               id: "popout" as const,
               label: state.isPoppedOut
                 ? resolve(msg("Return to main window"))
-                : resolve(msg("Pop out into window")),
+                : resolve(msg("Open in new window")),
             },
           ]
         : []),
@@ -553,7 +553,7 @@ export function buildThreadActionMenuItems(
       ? [
           {
             id: "popout" as const,
-            label: resolve(msg("Pop out into window")),
+            label: resolve(msg("Open in new window")),
             icon: "square-arrow-out-up-right",
           },
         ]

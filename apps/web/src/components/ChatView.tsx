@@ -1,6 +1,18 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
+import { MessagesSquare } from "lucide-react";
+import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { SideChatBanner } from "./chat/SideChatBanner";
+import {
+  buildParentContextRefreshText,
+  markSideChatSynced,
+  queuePendingSideChatContext,
+  readPendingSideChatContext,
+  usePendingSideChatContext,
+  useSideChatSyncStatus,
+} from "./chat/sideChatSync.logic";
+import { Button } from "./ui/button";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -46,6 +58,9 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+import { ResetCredits } from "./usage/UsageLimits";
+import { dynamicToolSurface } from "@t3tools/shared/toolActivity";
+import { turnItemOutputImages } from "@t3tools/client-runtime/work-log/item-detail";
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
@@ -262,7 +277,8 @@ import {
   type SideChatParentPanel,
 } from "~/lib/sideChatPane";
 import { useOwnerWindow } from "~/lib/ownerWindow";
-import { useThreadPopoutStore } from "~/threadPopoutStore";
+import { closeThreadPopout, useThreadPopoutStore } from "~/threadPopoutStore";
+import { popOutThread } from "~/threadPopoutActions";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
@@ -297,6 +313,7 @@ import {
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
   composerTargetKey,
+  readComposerDraftPrompt,
   useComposerDraftStore,
   DraftId,
 } from "../composerDraftStore";
@@ -407,6 +424,7 @@ import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/Compos
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ThreadDetailsUsage } from "./chat/ThreadDetailsUsage";
 import { ComputerUsePreview } from "./chat/ComputerUsePreview";
+import { isComputerObservationItem } from "./chat/computerObservation.logic";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
@@ -1128,6 +1146,15 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeThreadRef(activeThread.environmentId, activeThread.lineage.parentThreadId)
       : null;
   const sideChatParent = useQuietThreadShell(sideChatParentRef);
+  const sideChatParentProjection = useQuietThreadProjection(sideChatParentRef);
+  const sideChatSync = useSideChatSyncStatus(
+    sideChatParentRef ? routeThreadRef : null,
+    activeThread?.createdAt,
+    sideChatParent,
+  );
+  const pendingSideChatContext = usePendingSideChatContext(
+    sideChatParentRef ? routeThreadRef : null,
+  );
   const parentThreadLink = (() => {
     if (sideChatParentRef !== null) {
       const title = sideChatParent?.title ?? gt`Parent thread`;
@@ -1328,9 +1355,7 @@ export default function ChatView(props: ChatViewProps) {
   const storedRightPanelState = useRightPanelStore((state) =>
     selectThreadRightPanelState(state.byThreadKey, activeThreadRef),
   );
-  const rightPanelState = poppedOut
-    ? withoutConversationSurfaces(storedRightPanelState)
-    : storedRightPanelState;
+  const rightPanelState = storedRightPanelState;
   const shouldUsePlanSidebarSheet = prefersPlanSidebarSheet && rightPanelState.maximized !== true;
   const activeRightPanelSurface = rightPanelState.isOpen
     ? (rightPanelState.surfaces.find((surface) => surface.id === rightPanelState.activeSurfaceId) ??
@@ -1369,10 +1394,7 @@ export default function ChatView(props: ChatViewProps) {
     shouldUsePlanSidebarSheet && rightPanelPresent && rightPanelOpen;
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
   // What the panel draws, which outlives `rightPanelState` while the panel animates closed.
-  const renderedRightPanelState =
-    rightPanelPresence.value !== null && poppedOut
-      ? withoutConversationSurfaces(rightPanelPresence.value)
-      : rightPanelPresence.value;
+  const renderedRightPanelState = rightPanelPresence.value;
   const renderedRightPanelSurfaces = renderedRightPanelState?.surfaces ?? [];
   const renderedRightPanelSurface =
     renderedRightPanelSurfaces.find(
@@ -1807,18 +1829,19 @@ export default function ChatView(props: ChatViewProps) {
     isCompacting,
     runlessWorkStartedAt,
   });
+  const allComputerObservations = serverVisibleTurnItems.filter(({ item }) =>
+    isComputerObservationItem(item),
+  );
   const computerObservations =
     isWorking && activeActivityRun !== null
-      ? serverVisibleTurnItems.filter(
-          ({ item }) =>
-            item.type === "dynamic_tool" &&
-            item.toolSurface === "computer" &&
-            item.runId === activeActivityRun.runId,
-        )
+      ? allComputerObservations.filter(({ item }) => item.runId === activeActivityRun.runId)
       : [];
-  const latestComputerObservation =
-    computerObservations.findLast(({ item }) => item.status === "completed") ??
-    computerObservations.at(-1);
+  const latestComputerObservation = computerObservations.at(-1);
+  const hasScreenshotOutput = (observation: (typeof allComputerObservations)[number]) =>
+    observation !== latestComputerObservation &&
+    observation.item.type === "dynamic_tool" &&
+    (observation.item.outputOmitted || turnItemOutputImages(observation.item).length > 0);
+  const previousComputerScreenshot = computerObservations.findLast(hasScreenshotOutput);
   const activeContextWindow = deriveLatestContextWindowSnapshot(
     serverVisibleTurnItems ?? [],
     activeThreadLiveTokenUsage,
@@ -3077,18 +3100,65 @@ export default function ChatView(props: ChatViewProps) {
     );
     return item ? [item] : [];
   });
+  const limitedProviderId = serverProjection?.runs.find(
+    (run) => run.id === limitRecoveryRun?.runId,
+  )?.providerInstanceId;
+  const limitedProvider = providerStatuses.find(
+    (provider) => provider.instanceId === limitedProviderId,
+  );
+  const resetCredits = limitedProvider?.usageLimits?.resetCredits;
+  const resetAt = serverRuntime?.usageLimitResetAt ?? null;
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
     limitRecoveryRun !== null && activeThreadShell !== null
       ? {
           runId: limitRecoveryRun.runId,
           errorCode: serverRuntime?.lastErrorCode ?? null,
-          resetAt: serverRuntime?.usageLimitResetAt ?? null,
+          resetAt,
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",
           requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
           recovery: activeThreadShell.limitRecovery ?? null,
           snoozedUntil: activeThreadShell.snoozedUntil,
           timestampFormat,
+          resetCreditAction:
+            canOperateThread &&
+            limitedProvider &&
+            limitedProviderId === serverRuntime?.providerInstanceId &&
+            activeThreadShell.settledOverride !== "settled" &&
+            pendingApprovals.length === 0 &&
+            pendingUserInputs.length === 0 &&
+            resetAt !== null &&
+            resetCredits &&
+            resetCredits.availableCount > 0 ? (
+              <ResetCredits
+                key={limitRecoveryRun.runId}
+                environmentId={environmentId}
+                input={{ instanceId: limitedProvider.instanceId }}
+                credits={resetCredits}
+                now={Date.parse(activeThreadShell.updatedAt)}
+                explicitConfirmation
+                onReset={async () => {
+                  const result = await startThreadTurn({
+                    environmentId,
+                    input: {
+                      threadId: activeThreadShell.id,
+                      manualContinuationOfRunId: limitRecoveryRun.runId,
+                      message: {
+                        messageId: newMessageId(),
+                        role: "user",
+                        text: "",
+                        attachments: [],
+                      },
+                      createdAt: new Date().toISOString(),
+                      runtimeMode: activeThreadShell.runtimeMode,
+                      interactionMode: DEFAULT_INTERACTION_MODE,
+                      dispatchMode: "start",
+                    },
+                  });
+                  if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+                }}
+              />
+            ) : null,
           onChange: async (limitRecovery) => {
             const result = await updateThreadMetadata({
               environmentId,
@@ -3386,8 +3456,6 @@ export default function ChatView(props: ChatViewProps) {
   // Side chats do not nest or start from subagents, and older servers would fork a listed thread.
   const sideChatsOffered =
     !embedded &&
-    // A pop-out shows one conversation.
-    !poppedOut &&
     canOperateThread &&
     activeThread?.lineage.sideChat !== true &&
     !isSubagentThread &&
@@ -3419,18 +3487,16 @@ export default function ChatView(props: ChatViewProps) {
         : serverConfig === null
           ? gt`Side chats are not ready yet. Try again in a moment.`
           : serverConfig.environment.capabilities.sideChats !== true
-            ? gt`Update this environment's T3 Code server to use side chats.`
-            : poppedOut
-              ? gt`Return to the main window to start a side chat.`
-              : sideChatsOffered && !isServerThread
-                ? gt`Side chats start after the first message.`
-                : sideChat.available &&
-                    orchestrationV2WorktreePending(
-                      activeThread?.worktreePath ?? null,
-                      serverProjection?.runs ?? [],
-                    )
-                  ? gt`Available once the thread's worktree is set up.`
-                  : null;
+            ? gt`Update this environment's M3 Code server to use side chats.`
+            : sideChatsOffered && !isServerThread
+              ? gt`Side chats start after the first message.`
+              : sideChat.available &&
+                  orchestrationV2WorktreePending(
+                    activeThread?.worktreePath ?? null,
+                    serverProjection?.runs ?? [],
+                  )
+                ? gt`Available once the thread's worktree is set up.`
+                : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
   // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
   const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
@@ -3907,6 +3973,9 @@ export default function ChatView(props: ChatViewProps) {
     hostRef: scopeThreadRef(environmentId, threadId),
     openToolDiff: onOpenToolDiffStable,
     runShellCommand: runSideChatShellCommandStable,
+    ...(sideChat.available && !sideChatDisabledReason
+      ? { openFromLatestContext: sideChat.openFromLatestContext }
+      : {}),
   };
 
   if (!activeThread) {
@@ -4087,15 +4156,114 @@ export default function ChatView(props: ChatViewProps) {
               parentThreadLink={headerParentThreadLink}
               onOpenThread={onOpenRelatedThreadStable}
               rightPanelOpen={inlineRightPanelOwnsTitleBar}
+              isSideChat={activeThread?.lineage.sideChat === true}
               // A pop-out is pinned to its thread, so its project is a label there.
               {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
               {...(activeDraftLogicalProjectKey
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              trailingAction={
+                sideChat.available && !sideChatDisabledReason ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="no-drag shrink-0"
+                    title={gt`Ask a side question while this thread keeps working.`}
+                    onClick={openSideChatStable}
+                  >
+                    <MessagesSquare aria-hidden />
+                    {gt`New side chat`}
+                  </Button>
+                ) : null
+              }
             />
           </header>
         )}
+        {sideChatParentRef && activeThreadRef ? (
+          <SideChatBanner
+            title={activeThread?.title ?? gt`Side chat`}
+            parentTitle={sideChatParent?.title ?? gt`Parent thread`}
+            parentRef={sideChatParentRef}
+            sync={sideChatSync}
+            pendingContext={pendingSideChatContext}
+            canRename={canOperateThread}
+            embedded={Boolean(embedded)}
+            poppedOut={poppedOut}
+            onOpenParent={() => {
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(sideChatParentRef),
+              });
+            }}
+            onRename={async (nextTitle) => {
+              const result = await updateThreadMetadata({
+                environmentId: activeThreadRef.environmentId,
+                input: { threadId: activeThreadRef.threadId, title: nextTitle },
+              });
+              if (result._tag === "Failure") {
+                toastManager.add({
+                  type: "error",
+                  title: gt`Could not rename side chat`,
+                });
+              }
+            }}
+            onRefreshContext={() => {
+              const parentTitle = sideChatParent?.title ?? gt`Parent thread`;
+              const existingPending = readPendingSideChatContext(activeThreadRef);
+              const baselineSinceMs = existingPending?.sinceMs ?? sideChatSync.lastSyncedMs;
+              const parentMessages = (sideChatParentProjection?.projection.messages ?? []).map(
+                (entry) => ({
+                  role: entry.role,
+                  text: entry.text,
+                  createdAt: String(entry.createdAt),
+                }),
+              );
+              const refresh = buildParentContextRefreshText({
+                parentTitle,
+                parentMessages,
+                sinceMs: baselineSinceMs,
+              });
+              useComposerDraftStore
+                .getState()
+                .addThreadContexts(
+                  composerDraftTarget,
+                  [threadContextRecord(sideChatParentRef, parentTitle)],
+                  { appendReference: false },
+                );
+              const syncedUpToMs = Math.max(
+                sideChatSync.parentActivityMs ?? 0,
+                refresh.latestParentMessageMs ?? 0,
+                Date.now(),
+              );
+              queuePendingSideChatContext(activeThreadRef, {
+                parentTitle,
+                contextText: refresh.text,
+                includedCount: refresh.includedCount,
+                syncedUpToMs,
+                refreshedAtMs: Date.now(),
+                sinceMs: baselineSinceMs,
+              });
+              markSideChatSynced(activeThreadRef, syncedUpToMs);
+              focusComposerStable();
+              toastManager.add({
+                type: "success",
+                title:
+                  refresh.includedCount > 0
+                    ? gt`Context queued (${{ count: refresh.includedCount }})`
+                    : gt`Context synced`,
+                description: gt`Sent silently with your next message — your draft stays clean.`,
+              });
+            }}
+            onPopOut={() => popOutThread(activeThreadRef)}
+            onDockBack={() => {
+              closeThreadPopout(activeThreadRef);
+              useRightPanelStore
+                .getState()
+                .openThread(sideChatParentRef, activeThreadRef.threadId);
+            }}
+          />
+        ) : null}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
@@ -4328,6 +4496,7 @@ export default function ChatView(props: ChatViewProps) {
                         key={activeActivityRun?.runId}
                         environmentId={environmentId}
                         observation={latestComputerObservation}
+                        previousObservation={previousComputerScreenshot}
                         onImageExpand={onExpandTimelineImageStable}
                       />
                     ) : null}
@@ -4367,6 +4536,7 @@ export default function ChatView(props: ChatViewProps) {
                               <div className="max-h-28 overflow-y-auto">
                                 <ThreadDetailsUsage
                                   glass
+                                  localLoading={isWorking}
                                   onOpenUsage={
                                     usageLimitsOffered && usageLimitsKey !== null
                                       ? openResetCredits

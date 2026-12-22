@@ -6,6 +6,11 @@ import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/co
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
+  consumePendingSideChatContextByKey,
+  readPendingSideChatContextByKey,
+  wrapSideChatContextSync,
+} from "./sideChatSync.logic";
+import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
   shouldDockDraftHeroForSubmission,
@@ -1657,6 +1662,12 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      const pendingSideChatSync = !isLocalDraftThread
+        ? readPendingSideChatContextByKey(routeThreadKey)
+        : null;
+      const wireMessageText = pendingSideChatSync
+        ? wrapSideChatContextSync(outgoingMessageText, pendingSideChatSync)
+        : outgoingMessageText;
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1666,7 +1677,7 @@ export function useComposerSend(input: ComposerSendInput) {
             role: "user",
             attachments: turnAttachmentsResult.value,
             ...withMessageContext({
-              text: outgoingMessageText,
+              text: wireMessageText,
               context: buildOutgoingMessageContext(
                 boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
               ),
@@ -1728,6 +1739,9 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
+        if (pendingSideChatSync !== null) {
+          consumePendingSideChatContextByKey(routeThreadKey, pendingSideChatSync.refreshedAtMs);
+        }
         clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);

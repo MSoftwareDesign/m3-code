@@ -1,0 +1,194 @@
+import { type EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { useCallback, useEffect, useState } from "react";
+
+import { cn } from "../../lib/utils";
+import { serverEnvironment } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { Button } from "../ui/button";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { localModelLibraryConfigured, requestModels, type LocalModel } from "./LocalModelLibrary";
+import { summarizeLocalRuntime, type LocalRuntimeSnapshot } from "./localModelRuntime.logic";
+
+interface InventoryPayload {
+  readonly models: readonly LocalModel[];
+  readonly ramBytes?: number;
+}
+
+const POLL_IDLE_MS = 15_000;
+const POLL_LOADING_MS = 1_500;
+const OPENCODE_LM_STUDIO_ID = ProviderInstanceId.make("opencode_lm_studio");
+
+function MiniProgressBar({ tone }: { readonly tone: "loading" | "unloading" }) {
+  return (
+    <span
+      role="progressbar"
+      aria-label={tone === "loading" ? "Loading local model" : "Unloading local model"}
+      className="relative inline-flex h-[3px] w-14 shrink-0 overflow-hidden rounded-full bg-foreground/10"
+    >
+      <span
+        className={cn(
+          "m3-local-progress-bar h-full w-1/2 rounded-full",
+          tone === "loading" ? "bg-emerald-500/85" : "bg-amber-500/85",
+        )}
+      />
+    </span>
+  );
+}
+
+export function LocalRuntimeRow({
+  environmentId,
+  model,
+  glass,
+  loading = false,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly model: string | null;
+  readonly glass: boolean;
+  readonly loading?: boolean;
+}) {
+  const gt = useGT();
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const configured = localModelLibraryConfigured();
+  const [snapshot, setSnapshot] = useState<LocalRuntimeSnapshot | null>(null);
+  const [unloading, setUnloading] = useState(false);
+
+  const isLoadingModel = !unloading && loading && snapshot !== null && snapshot.state !== "loaded";
+  const pollIntervalMs = isLoadingModel ? POLL_LOADING_MS : POLL_IDLE_MS;
+
+  const pollOnce = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!configured) return;
+      try {
+        const data = await requestModels<InventoryPayload>("", undefined, signal);
+        if (signal?.aborted) return;
+        setSnapshot(
+          summarizeLocalRuntime({
+            reachable: true,
+            models: data.models ?? [],
+            ramBytes: data.ramBytes,
+            selectedModel: model,
+          }),
+        );
+      } catch {
+        if (signal?.aborted) return;
+        setSnapshot(
+          summarizeLocalRuntime({
+            reachable: false,
+            models: [],
+            selectedModel: model,
+          }),
+        );
+      }
+    },
+    [configured, model],
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- poll local LM Studio runtime only while visible
+  useEffect(() => {
+    if (!configured) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = () => {
+      if (controller.signal.aborted || document.visibilityState !== "visible") return;
+      void pollOnce(controller.signal).finally(() => {
+        if (!controller.signal.aborted && document.visibilityState === "visible") {
+          timer = setTimeout(tick, pollIntervalMs);
+        }
+      });
+    };
+    const onVisibility = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (document.visibilityState === "visible") tick();
+    };
+    tick();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      controller.abort();
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [configured, pollIntervalMs, pollOnce]);
+
+  if (!configured || !snapshot) return null;
+
+  const handleUnload = async () => {
+    if (!snapshot.loadedInstanceId || unloading) return;
+    setUnloading(true);
+    try {
+      await requestModels("/unload", { instance_id: snapshot.loadedInstanceId });
+      await pollOnce();
+      void refreshProviders({
+        environmentId,
+        input: { instanceId: OPENCODE_LM_STUDIO_ID, fresh: true },
+      });
+    } finally {
+      setUnloading(false);
+    }
+  };
+
+  const transitionTone = unloading ? "unloading" : isLoadingModel ? "loading" : null;
+  const dotClass =
+    transitionTone === "unloading"
+      ? "animate-pulse bg-amber-500"
+      : transitionTone === "loading"
+        ? "animate-pulse bg-emerald-500"
+        : snapshot.state === "loaded"
+          ? "bg-emerald-500"
+          : snapshot.state === "other_loaded"
+            ? "bg-amber-500"
+            : "bg-muted-foreground/50";
+
+  const displayLabel = unloading
+    ? gt`Unloading…`
+    : isLoadingModel
+      ? gt`Loading model…`
+      : snapshot.value;
+
+  return (
+    <div
+      className={cn(
+        "col-span-3 flex items-center justify-between gap-2 text-xs",
+        glass ? "py-0.5" : "py-1",
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <span>{gt`Local`}</span>
+              <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden />
+              <span className="truncate font-medium text-foreground/90">{displayLabel}</span>
+              {transitionTone ? <MiniProgressBar tone={transitionTone} /> : null}
+            </div>
+          }
+        />
+        <TooltipPopup side="top" className="max-w-xs space-y-0.5 text-xs">
+          {unloading ? (
+            <div>{gt`Releasing model memory from LM Studio…`}</div>
+          ) : isLoadingModel ? (
+            <div>{gt`Starting LM Studio and loading the selected model into memory…`}</div>
+          ) : (
+            snapshot.details.map((line) => <div key={line}>{line}</div>)
+          )}
+        </TooltipPopup>
+      </Tooltip>
+      {snapshot.loadedInstanceId && !unloading ? (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="h-5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+          disabled={unloading}
+          onClick={() => void handleUnload()}
+        >
+          {gt`Unload`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

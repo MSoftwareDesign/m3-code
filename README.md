@@ -23,22 +23,19 @@ are excluded from releases.
 
 ## Maintaining M3
 
-Run these commands from a clean checkout of the `m3` branch:
+The first signed release requires a one-time installation from GitHub Releases for anyone using an ad-hoc preview. After that, use Check for Updates in M3. Keep the bundle identifier and signing team stable.
 
-```sh
-git remote add upstream https://github.com/pingdotgg/t3code.git  # once
-git fetch upstream main --tags
-git merge upstream/main
-```
+Before publishing, configure these Actions secrets in the MSoftwareDesign/m3-code repository.
 
-Review the merge, resolve conflicts, and run the relevant tests before pushing. Keep
-upstream publishing and deployment workflows out of the M3 branch. Review the full
-diff for private data, especially the archive index, which must remain `[]` in the
-shared repository.
+- M3_DEVELOPER_ID_P12 — base64 of a password-protected Developer ID Application certificate export including its private key
+- M3_DEVELOPER_ID_PASSWORD — export password
+- M3_NOTARY_API_KEY — base64 App Store Connect team API private key
+- M3_NOTARY_KEY_ID and M3_NOTARY_ISSUER — the corresponding key ID and issuer ID
 
-From GitHub Actions, run **Publish M3 Code for macOS** on `m3` with a new numeric
-version. The workflow builds the desktop shell, server, and web frontend together,
-publishes the DMG with its SHA-256 checksum, and advances the Homebrew cask.
-Upstream tags are independent of M3 release tags. Use a fresh M3 version for each release.
+Keep keys outside the checkout. Restrict write access to trusted maintainers. Protect branch m3 and review workflow changes before granting access to signing secrets.
+
+Push a higher numeric version in M3_VERSION on branch m3 to build, sign, notarize and publish the DMG, update ZIP, latest-mac.yml, checksums and Homebrew cask. A source-only push does not publish. For a dry run, use Publish M3 Code for macOS in Actions with publish disabled. Never copy a personal profile, .env file or populated archive index into this checkout.
+
+Verify the first two signed releases on a separate Mac by installing the first DMG, checking for updates, restarting into the second release and verifying chat history and settings.
 
 The source code is available under the [MIT License](LICENSE).

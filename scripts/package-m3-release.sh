@@ -7,6 +7,14 @@ version=${3:?release version required}
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 
+node --input-type=module - "$repo_root/apps/web/src/data/chatGptArchiveFolders.json" <<'JS'
+import { readFileSync } from "node:fs";
+const archive = JSON.parse(readFileSync(process.argv[2], "utf8"));
+if (!Array.isArray(archive) || archive.length !== 0) {
+  throw new Error("The public installer requires an empty personal archive fixture.");
+}
+JS
+
 app="$build_dir/mac-arm64-unpacked/M3 Code.app"
 if [[ ! -d "$app" ]]; then
   app="$build_dir/mac-arm64/M3 Code.app"

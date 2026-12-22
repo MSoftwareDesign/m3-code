@@ -26,6 +26,11 @@ import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import {
+  SIDE_CHAT_ACCENT_OPTIONS,
+  type SideChatAccentColor,
+} from "../chat/sideChatAccent";
+import { cn } from "~/lib/utils";
 import { ThemeLibrary } from "./ThemeSettings";
 import {
   SettingResetButton,
@@ -266,6 +271,54 @@ export function AppearanceSettingsPanel() {
                 type="range"
                 value={settings.glassOpacity}
               />
+            </div>
+          }
+        />
+
+        <SettingsRow
+          {...searchableSetting("side-chat-color")}
+          description={gt`Accent color for side chat headers, titles, and banners. Choose "Match theme" to follow the active theme automatically.`}
+          resetAction={
+            settings.sideChatAccentColor !== DEFAULT_UNIFIED_SETTINGS.sideChatAccentColor ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset side chat color to default`}
+                onClick={() =>
+                  updateSettings({
+                    sideChatAccentColor: DEFAULT_UNIFIED_SETTINGS.sideChatAccentColor,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="flex flex-wrap items-center justify-end gap-1.5" role="radiogroup" aria-label={gt`Side chat color`}>
+              {SIDE_CHAT_ACCENT_OPTIONS.map((option) => {
+                const selected = settings.sideChatAccentColor === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    title={option.label}
+                    onClick={() =>
+                      updateSettings({ sideChatAccentColor: option.id as SideChatAccentColor })
+                    }
+                    className={cn(
+                      "inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer",
+                      selected
+                        ? "border-foreground/40 bg-muted text-foreground"
+                        : "border-border/60 bg-background/40 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn("size-2.5 shrink-0 rounded-full", option.swatchClass)}
+                    />
+                    <span>{option.label}</span>
+                  </button>
+                );
+              })}
             </div>
           }
         />

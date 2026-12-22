@@ -1,11 +1,94 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
+import { useSyncExternalStore } from "react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
 
 type NotificationMode = ClientSettings["notificationMode"];
+export type CompletionSound = ClientSettings["completionSound"];
+
+const COMPLETION_SOUND_STORAGE_KEY = "m3.completionSound.v1";
+const ATTENTION_KEY = "m3.attentionSound.v1";
+const VALID_COMPLETION_SOUNDS: ReadonlySet<string> = new Set([
+  "glass",
+  "ping",
+  "chime",
+  "subtle",
+  "default",
+]);
+const completionSoundListeners = new Set<() => void>();
+
+function readStoredCompletionSound(key = COMPLETION_SOUND_STORAGE_KEY): CompletionSound | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw && VALID_COMPLETION_SOUNDS.has(raw) ? (raw as CompletionSound) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getEffectiveCompletionSound(fallback: CompletionSound = "glass"): CompletionSound {
+  return readStoredCompletionSound() ?? fallback;
+}
+
+export function setEffectiveCompletionSound(sound: CompletionSound, key = COMPLETION_SOUND_STORAGE_KEY): void {
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(key, sound);
+    } catch {
+      // Ignore storage errors (e.g. private mode).
+    }
+  }
+  for (const listener of completionSoundListeners) listener();
+}
+
+function subscribeCompletionSound(listener: () => void): () => void {
+  completionSoundListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === COMPLETION_SOUND_STORAGE_KEY || event.key === ATTENTION_KEY || event.key === null) listener();
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+  }
+  return () => {
+    completionSoundListeners.delete(listener);
+    if (typeof window !== "undefined") {
+      window.removeEventListener("storage", onStorage);
+    }
+  };
+}
+
+export function useCompletionSound(fallback: CompletionSound = "glass"): CompletionSound {
+  return useSyncExternalStore(
+    subscribeCompletionSound,
+    () => getEffectiveCompletionSound(fallback),
+    () => fallback,
+  );
+}
+
+export function getAttentionSound(): CompletionSound {
+  return readStoredCompletionSound(ATTENTION_KEY) ?? "default";
+}
+
+export function useAttentionSound() {
+  return useSyncExternalStore(subscribeCompletionSound, getAttentionSound, () => "default" as const);
+}
+
+export function setAttentionSound(sound: CompletionSound) {
+  setEffectiveCompletionSound(sound, ATTENTION_KEY);
+}
+
+export const COMPLETION_SOUND_LABELS = {
+  glass: msg("Glass (macOS style)"),
+  ping: msg("Ping"),
+  chime: msg("Chime"),
+  subtle: msg("Subtle tap"),
+  default: msg("Default (M3)"),
+} satisfies Record<CompletionSound, string | Msg>;
+
 export const NOTIFICATION_MODE_LABELS = {
   off: msg({ context: "notification setting, no notifications or sound" })`Off`,
   notifications: msg("Notifications only"),
@@ -115,12 +198,121 @@ export function unlockNotificationAudio() {
   }
 }
 
+/** Plays a gentle, macOS-inspired synthesized completion chime via Web Audio. */
+function playSynthesizedCompletionSound(context: AudioContext, sound: Exclude<CompletionSound, "default">) {
+  const now = context.currentTime;
+  const playTone = (opts: {
+    readonly frequency: number;
+    readonly endFrequency?: number;
+    readonly startOffset: number;
+    readonly duration: number;
+    readonly peakGain: number;
+    readonly type?: OscillatorType;
+  }) => {
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.type = opts.type ?? "sine";
+    const start = now + opts.startOffset;
+    osc.frequency.setValueAtTime(opts.frequency, start);
+    if (opts.endFrequency !== undefined) {
+      osc.frequency.exponentialRampToValueAtTime(opts.endFrequency, start + opts.duration);
+    }
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.linearRampToValueAtTime(opts.peakGain, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + opts.duration);
+    osc.connect(gain);
+    gain.connect(context.destination);
+    osc.start(start);
+    osc.stop(start + opts.duration + 0.02);
+  };
+
+  if (sound === "glass") {
+    playTone({ frequency: 1318.5, startOffset: 0, duration: 0.4, peakGain: 0.28, type: "sine" });
+    playTone({ frequency: 2637, startOffset: 0, duration: 0.26, peakGain: 0.1, type: "sine" });
+    playTone({ frequency: 1760, startOffset: 0.065, duration: 0.52, peakGain: 0.24, type: "sine" });
+    return 0.6;
+  }
+  if (sound === "ping") {
+    playTone({ frequency: 1046.5, startOffset: 0, duration: 0.36, peakGain: 0.32, type: "sine" });
+    playTone({ frequency: 2093, startOffset: 0, duration: 0.2, peakGain: 0.09, type: "sine" });
+    return 0.38;
+  }
+  if (sound === "chime") {
+    playTone({ frequency: 523.25, startOffset: 0, duration: 0.3, peakGain: 0.24, type: "sine" });
+    playTone({ frequency: 659.25, startOffset: 0.09, duration: 0.34, peakGain: 0.24, type: "sine" });
+    playTone({ frequency: 783.99, startOffset: 0.18, duration: 0.55, peakGain: 0.28, type: "sine" });
+    return 0.75;
+  }
+  // subtle warm marimba-like tap
+  playTone({
+    frequency: 620,
+    endFrequency: 440,
+    startOffset: 0,
+    duration: 0.18,
+    peakGain: 0.28,
+    type: "triangle",
+  });
+  return 0.2;
+}
+
+function playFallbackAudioElement(url: string): void {
+  if (typeof Audio === "undefined") return;
+  try {
+    const audio = new Audio(url);
+    audio.volume = 0.85;
+    void audio.play().catch(() => undefined);
+  } catch {
+    // Ignore autoplay or unsupported audio errors.
+  }
+}
+
+export async function previewCompletionSound(sound: CompletionSound, kind: "completion" | "input" = "completion") {
+  unlockNotificationAudio();
+  if (!audioContext) {
+    if (sound === "default") playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
+    return;
+  }
+  if (audioContext.state !== "running") {
+    try {
+      await audioContext.resume();
+    } catch {
+      if (sound === "default") playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
+      return;
+    }
+  }
+  await playNotificationSound(kind, () => true, sound);
+}
+
 export async function playNotificationSound(
   kind: "completion" | "input",
   shouldPlay: () => boolean,
+  completionSound: CompletionSound = "default",
 ) {
-  if (!audioContext || audioContext.state !== "running") return;
+  if (!audioContext) unlockNotificationAudio();
+  if (!audioContext) {
+    if (shouldPlay()) playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
+    return;
+  }
+  if (audioContext.state === "suspended") {
+    try {
+      await audioContext.resume();
+    } catch {
+      if (shouldPlay()) playFallbackAudioElement(kind === "completion" ? completionUrl : inputUrl);
+      return;
+    }
+  }
+  if (audioContext.state !== "running") {
+    if (shouldPlay()) playFallbackAudioElement(kind === "completion" ? completionUrl : inputUrl);
+    return;
+  }
   const context = audioContext;
+  if (completionSound !== "default") {
+    const slot = `${kind}:synth:${completionSound}`;
+    if (!shouldPlay() || context.currentTime < (playingUntil.get(slot) ?? 0)) return;
+    const duration = playSynthesizedCompletionSound(context, completionSound);
+    playingUntil.set(slot, context.currentTime + duration);
+    return;
+  }
   const url = kind === "completion" ? completionUrl : inputUrl;
   try {
     const decoded = await loadNotificationBuffer(context, url);
@@ -133,6 +325,14 @@ export async function playNotificationSound(
     source.start();
     playingUntil.set(url, context.currentTime + decoded.duration);
   } catch {
-    // A failed load is retried on the next alert.
+    if (shouldPlay() && kind === "input") {
+      playFallbackAudioElement(inputUrl);
+    } else if (shouldPlay()) {
+      const slot = "synth:glass";
+      if (context.currentTime >= (playingUntil.get(slot) ?? 0)) {
+        const duration = playSynthesizedCompletionSound(context, "glass");
+        playingUntil.set(slot, context.currentTime + duration);
+      }
+    }
   }
 }

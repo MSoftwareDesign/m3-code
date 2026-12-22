@@ -7,6 +7,7 @@ import {
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import {
+  antigravityWindowAppliesToModel,
   collectLimitAccounts,
   collectLimitPools,
   collectProviderUsageLimits,
@@ -41,12 +42,21 @@ export function resolveThreadDetailsLimits(
   const fallbackWindows = fallbackOwn
     ? sortUsageWindows(provider.driver, fallbackOwn.windows)
     : undefined;
-  const own =
+  const instanceLimits =
     report?.accounts.find((entry) => entry.instanceId === provider.instanceId)?.limits ??
     (fallbackOwn && fallbackWindows !== fallbackOwn.windows
       ? { ...fallbackOwn, windows: fallbackWindows! }
       : fallbackOwn);
-  if (!own) return null;
+  if (!instanceLimits) return null;
+  const own =
+    provider.driver === "antigravity" && model !== null
+      ? {
+          ...instanceLimits,
+          windows: instanceLimits.windows.filter((window) =>
+            antigravityWindowAppliesToModel(provider, window, model),
+          ),
+        }
+      : instanceLimits;
   const hubs = instanceHubs(provider, sources);
   if (limitsNotice(own) === null || hubs.length === 0) return { kind: "instance", limits: own };
   // An instance sent to a hub reads no limits of its own; its hub pools the accounts it spends.

@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import modelPipelineSource from "../../../../../docs/examples/m3-model-pipeline.ts?raw";
 import { normalizeLineBreaks, type FileContents } from "@pierre/diffs";
 import { Editor, type EditorFactory, type EditorOptions, type Marker } from "@pierre/diffs/edit";
 import { EditProvider, File, Virtualizer } from "@pierre/diffs/react";
@@ -32,6 +33,7 @@ import {
   staleAfterSave,
 } from "./WorkflowDefinitionEditor.logic";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
+import { ModelPipelineForm } from "./ModelPipelineForm";
 
 type DefinitionEditor = Editor<"file", undefined, undefined>;
 const createEditor: EditorFactory<undefined, undefined> = (editorType, options, editStateKey) =>
@@ -418,6 +420,8 @@ export default function WorkflowDefinitionEditor({
     );
   }
   const { directory, single, files, problems, revision } = query.data;
+  const pipelineFile = "m3-model-pipeline.ts";
+  const pipelineExists = files.some((candidate) => candidate.name === pipelineFile);
   const open = (next: string | null) => {
     setRefusal(null);
     onOpen(next);
@@ -496,7 +500,9 @@ export default function WorkflowDefinitionEditor({
             source={shown?.source ?? ""}
             revision={revision}
             onDisk={shown?.problems ?? []}
-            {...(shown === null ? { draft: NEW_FILE } : {})}
+            {...(shown === null
+              ? { draft: file === pipelineFile ? modelPipelineSource : NEW_FILE }
+              : {})}
             offline={away !== null}
             onDelete={single || shown === null ? undefined : () => removeFile(file)}
             onClose={() => onOpen(null)}
@@ -522,6 +528,11 @@ export default function WorkflowDefinitionEditor({
                 defines workflows. A change to one is picked up without a restart.
               </T>
             </p>
+            {!single && canChange && naming === null ? (
+              <Button size="sm" variant="outline" onClick={() => open(pipelineFile)}>
+                {pipelineExists ? <T>Open model pipeline</T> : <T>New model pipeline</T>}
+              </Button>
+            ) : null}
             {single || !canChange ? null : naming === null ? (
               <Button size="sm" variant="outline" onClick={() => setNaming("")}>
                 <PlusIcon />
@@ -552,6 +563,7 @@ export default function WorkflowDefinitionEditor({
               </form>
             )}
           </div>
+          {pipelineExists && away === null ? <ModelPipelineForm environmentId={environmentId} /> : null}
           {files.length === 0 ? (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
               <T>

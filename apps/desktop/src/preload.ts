@@ -109,6 +109,7 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  getLocalModelsConnection: () => ipcRenderer.invoke(IpcChannels.M3_LOCAL_MODELS_CHANNEL),
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
   restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),
@@ -287,6 +288,15 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
+  checkPeekabooStatus: () =>
+    ipcRenderer.invoke(IpcChannels.CHECK_PEEKABOO_STATUS_CHANNEL, undefined),
+  systemSleep: (action) => ipcRenderer.invoke(IpcChannels.SYSTEM_SLEEP_CHANNEL, action),
+  hasInternalBattery: () =>
+    ipcRenderer.invoke(IpcChannels.HAS_INTERNAL_BATTERY_CHANNEL, undefined),
+  captureLiveScreenPreview: () =>
+    ipcRenderer.invoke(IpcChannels.CAPTURE_LIVE_SCREEN_PREVIEW_CHANNEL, undefined),
+  getLiveScreenPreviewSource: () =>
+    ipcRenderer.invoke(IpcChannels.GET_LIVE_SCREEN_PREVIEW_SOURCE_CHANNEL, undefined),
   appleSpeech: {
     supportedLocales: () =>
       ipcRenderer.invoke(IpcChannels.APPLE_SPEECH_AVAILABLE_CHANNEL, undefined),

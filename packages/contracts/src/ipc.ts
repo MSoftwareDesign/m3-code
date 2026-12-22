@@ -1120,10 +1120,56 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
-export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
+export const SystemSettingsPaneSchema = Schema.Literals([
+  "full-disk-access",
+  "screen-recording",
+  "accessibility",
+]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
+export const PeekabooPermissionStatusSchema = Schema.Struct({
+  name: Schema.String,
+  isRequired: Schema.Boolean,
+  isGranted: Schema.Boolean,
+  grantInstructions: Schema.optionalKey(Schema.String),
+});
+export type PeekabooPermissionStatus = typeof PeekabooPermissionStatusSchema.Type;
+
+export const PeekabooHealthStatusSchema = Schema.Struct({
+  available: Schema.Boolean,
+  binaryPath: Schema.String,
+  bridgeConnected: Schema.Boolean,
+  socketName: Schema.optionalKey(Schema.String),
+  permissions: Schema.Array(PeekabooPermissionStatusSchema),
+  error: Schema.optionalKey(Schema.String),
+});
+export type PeekabooHealthStatus = typeof PeekabooHealthStatusSchema.Type;
+
+export const LiveScreenPreviewResultSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  dataUrl: Schema.optionalKey(Schema.String),
+  capturedAt: Schema.optionalKey(Schema.Number),
+  source: Schema.optionalKey(Schema.Literals(["desktop", "peekaboo"])),
+  reason: Schema.optionalKey(
+    Schema.Literals(["unsupported", "permission_required", "unavailable", "error"]),
+  ),
+  error: Schema.optionalKey(Schema.String),
+});
+export type LiveScreenPreviewResult = typeof LiveScreenPreviewResultSchema.Type;
+
+export const LiveScreenPreviewSourceSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  sourceId: Schema.optionalKey(Schema.String),
+  name: Schema.optionalKey(Schema.String),
+  reason: Schema.optionalKey(
+    Schema.Literals(["unsupported", "permission_required", "unavailable", "error"]),
+  ),
+  error: Schema.optionalKey(Schema.String),
+});
+export type LiveScreenPreviewSource = typeof LiveScreenPreviewSourceSchema.Type;
+
 export interface DesktopBridge {
+  getLocalModelsConnection?: () => Promise<{ port: number; token: string } | null>;
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   chooseCustomFrontend?: () => Promise<void>;
@@ -1243,6 +1289,11 @@ export interface DesktopBridge {
   writeClipboardPng: (png: Uint8Array) => Promise<void>;
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
+  checkPeekabooStatus?: () => Promise<PeekabooHealthStatus>;
+  systemSleep?: (action: "read" | "prevent" | "restore") => Promise<boolean | null>;
+  hasInternalBattery?: () => Promise<boolean>;
+  captureLiveScreenPreview?: () => Promise<LiveScreenPreviewResult>;
+  getLiveScreenPreviewSource?: () => Promise<LiveScreenPreviewSource>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
   /**
    * Pastes the clipboard in the focused page of the main window, or of the thread pop-out

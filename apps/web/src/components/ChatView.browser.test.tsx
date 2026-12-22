@@ -542,8 +542,8 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     await userEvent.keyboard("{Enter}");
     await expect.element(image).not.toBeInTheDocument();
   };
-  // The tab opens once the start finished; until then `/side` refuses another side chat.
-  const sideChatTabs = page.getByRole("button", { name: "Side chat", exact: true });
+  // The tab opens once the start finished; M3 auto-numbers consecutive side chats.
+  const sideChatTabs = page.getByRole("button", { name: /^Side chat \d+$/ });
   const sentMessage = async (fields: Record<string, unknown>, openTabs: number) => {
     await vi.waitFor(() =>
       expect(dispatchedCommands()).toContainEqual(
@@ -599,7 +599,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
   );
 });
 
-it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
+it("/side in a thread pop-out opens a split-pane side chat inside the pop-out window", async () => {
   const thread = threadWithHistory("side-popout", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
@@ -628,14 +628,18 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
   });
   send.click();
 
-  // The text once went to the thread as an ordinary message.
-  await vi.waitFor(() =>
-    expect(`${document.body.textContent}${popout.body.textContent}`).toContain(
-      "Side chat not started",
-    ),
-  );
-  expect(dispatchedCommands().map((sent) => sent.type)).not.toContain("message.dispatch");
-  expect(readComposerDraftPrompt(threadRef)).toBe(prompt);
+  await vi.waitFor(() => {
+    expect(popout.body.textContent).toContain("Side chat 1");
+    expect(popout.body.textContent).toContain(`From ${thread.title}`);
+    expect(popout.body.textContent).toContain("Synced");
+    expect(popout.body.textContent).toContain("Refresh context");
+    expect(popout.querySelector('button[aria-label="Pop out"]')).not.toBeNull();
+    expect(popout.body.textContent).not.toContain("New from latest");
+    expect(popout.body.textContent).not.toContain("New chat with latest context");
+  });
+  expect(dispatchedCommands().map((sent) => sent.type)).toContain("thread.fork");
+  expect(dispatchedCommands().map((sent) => sent.type)).toContain("message.dispatch");
+  expect(popout.body.textContent).not.toContain("Too many re-renders");
 });
 
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {

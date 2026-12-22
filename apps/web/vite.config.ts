@@ -381,8 +381,20 @@ function bootstrapTitlePlugin(): Plugin {
         hostedAppChannel: configuredHostedAppChannel,
         development,
       });
-      const title = formatAppDisplayName({ baseName: "M3 Code", stageLabel });
-      return html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      const brandedDesktop = process.env.VITE_M3_LOCAL_UPDATER === "1";
+      const title = brandedDesktop
+        ? "M3 Code"
+        : formatAppDisplayName({ baseName: "T3 Code", stageLabel });
+      const titled = html.replace(/<title>[^<]*<\/title>/, `<title>${title}</title>`);
+      return brandedDesktop
+        ? titled
+            .replaceAll('href="/apple-touch-icon.png"', 'href="/m3-app-icon.png"')
+            .replace(
+              'src="/apple-touch-icon.png" alt="T3 Code"',
+              'src="/m3-app-icon.png" alt="M3 Code"',
+            )
+            .replace('aria-label="T3 Code splash screen"', 'aria-label="M3 Code splash screen"')
+        : titled;
     },
   };
 }

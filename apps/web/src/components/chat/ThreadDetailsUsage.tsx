@@ -36,6 +36,8 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
+import { LocalRuntimeRow } from "./LocalRuntimeRow";
+import { isLocalProviderOrModel } from "./localModelRuntime.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   compactGlassWindowLabel,
@@ -93,10 +95,12 @@ export function ThreadDetailsUsage({
   providers,
   sources,
   glass = false,
+  localLoading = false,
   onOpenUsage,
 }: Omit<ThreadDetailsUsageInput, "contextWindow"> & {
   readonly environmentId: EnvironmentId;
   readonly glass?: boolean;
+  readonly localLoading?: boolean;
   readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -105,6 +109,22 @@ export function ThreadDetailsUsage({
   const now = Date.parse(`${nowMinute}:00Z`);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
+  const activeProvider =
+    providerInstanceId === null
+      ? undefined
+      : providers.find((entry) => entry.instanceId === providerInstanceId);
+  const hasSiblingInstance =
+    activeProvider !== undefined &&
+    providers.filter((entry) => entry.driver === activeProvider.driver && entry.enabled).length > 1;
+  const activeAccountLabel =
+    hasSiblingInstance && activeProvider !== undefined
+      ? [
+          activeProvider.displayName?.trim() || activeProvider.instanceId,
+          activeProvider.auth.email?.trim() || null,
+        ]
+          .filter((part): part is string => part !== null)
+          .join(" · ")
+      : undefined;
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -141,7 +161,6 @@ export function ThreadDetailsUsage({
   const targetInstanceId =
     resolved?.kind === "pool" ? undefined : (providerInstanceId ?? undefined);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedules quota probes while the composer is visible
   useEffect(() => {
     if (!refreshEnabled || providerInstanceId === null) return;
     const trackerKey = `${environmentId}:${targetInstanceId ?? "*"}`;
@@ -235,6 +254,32 @@ export function ThreadDetailsUsage({
 
   if (!resolved && quotas.length === 0) return null;
 
+  const isUnsupportedLocal =
+    isLocalProviderOrModel(providerInstanceId, model) &&
+    resolved?.kind === "instance" &&
+    resolved.limits.unavailable?.reason === "unsupported" &&
+    quotas.length === 0;
+
+  if (isUnsupportedLocal) {
+    return (
+      <ThreadDetailsSection
+        headingId={headingId}
+        title={gt`Local runtime`}
+        showHeading={false}
+        data-thread-details-compact-rows
+      >
+        <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
+          <LocalRuntimeRow
+            environmentId={environmentId}
+            model={model}
+            glass={glass}
+            loading={localLoading}
+          />
+        </div>
+      </ThreadDetailsSection>
+    );
+  }
+
   return (
     <ThreadDetailsSection
       headingId={headingId}
@@ -265,6 +310,7 @@ export function ThreadDetailsUsage({
             <InstanceRows
               limits={resolved.limits}
               now={now}
+              accountLabel={activeAccountLabel}
               glass={glass}
               onOpenUsage={onOpenUsage}
             />
@@ -288,10 +334,12 @@ export function ThreadDetailsUsage({
 function InstanceRows({
   limits,
   now,
+  accountLabel,
   glass,
   onOpenUsage,
 }: {
   readonly limits: ServerProviderUsageLimits;
+  readonly accountLabel?: string | undefined;
   readonly glass: boolean;
   readonly onOpenUsage?: (() => void) | undefined;
   readonly now: number;
@@ -315,7 +363,14 @@ function InstanceRows({
     );
   }
   return limits.windows.map((window) => (
-    <LimitRow key={window.id} window={window} now={now} glass={glass} onOpenUsage={onOpenUsage} />
+    <LimitRow
+      key={window.id}
+      window={window}
+      now={now}
+      accountLabel={accountLabel}
+      glass={glass}
+      onOpenUsage={onOpenUsage}
+    />
   ));
 }
 
@@ -450,12 +505,12 @@ function LimitRow({
 }: {
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
-  readonly accountLabel?: string;
+  readonly accountLabel?: string | undefined;
   readonly glass: boolean;
   readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const preferUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const showUsed = !glass && preferUsed;
+  const showUsed = preferUsed;
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
@@ -519,7 +574,7 @@ function PoolRow({
   readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const preferUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
-  const showUsed = !glass && preferUsed;
+  const showUsed = preferUsed;
   const gt = useGT();
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);

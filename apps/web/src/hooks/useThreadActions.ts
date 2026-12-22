@@ -67,6 +67,11 @@ import { removeThreadDetailsExpanded } from "../threadDetailsExpandedStore";
 import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
+import { closeThreadPopout } from "../threadPopoutStore";
+import {
+  moveThreadToTrash,
+  restoreThreadFromTrash,
+} from "../components/chat/sideChatTrashStore";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
@@ -1201,10 +1206,72 @@ export function useThreadActions() {
     return deleteThread(target);
   };
 
+  const deleteOrTrashThread = async (target: ScopedThreadRef) => {
+    const permissionFailure = threadOperationFailure(target);
+    if (permissionFailure) return permissionFailure;
+    const liveResolved = resolveThreadTarget(target);
+    if (liveResolved && liveResolved.thread.latestUserMessageAt !== null) {
+      const { thread, threadRef } = liveResolved;
+      const parentThreadId =
+        thread.lineage.sideChat === true ? (thread.lineage.parentThreadId ?? null) : null;
+      moveThreadToTrash({
+        environmentId: threadRef.environmentId,
+        parentThreadId,
+        threadId: threadRef.threadId,
+        title: thread.title,
+      });
+      closeThreadPopout(threadRef);
+      const currentRouteThreadRef = getCurrentRouteThreadRef();
+      if (
+        currentRouteThreadRef?.threadId === threadRef.threadId &&
+        currentRouteThreadRef.environmentId === threadRef.environmentId
+      ) {
+        const threads = readEnvironmentThreadRefs(threadRef.environmentId).flatMap((ref) => {
+          const shell = readThreadShell(ref);
+          return shell === null ? [] : [shell];
+        });
+        const fallbackThreadId = getFallbackThreadIdAfterDelete({
+          threads,
+          deletedThreadId: threadRef.threadId,
+          deletedThreadIds: new Set<ThreadId>([threadRef.threadId]),
+          sortOrder: sidebarThreadSortOrder,
+          now: new Date().toISOString(),
+          delegatedUnderParent: readDelegatedUnderParent(),
+        });
+        const fallbackThread = fallbackThreadId
+          ? readThreadShell(scopeThreadRef(threadRef.environmentId, fallbackThreadId))
+          : null;
+        await navigateAfterThreadDeletion(() =>
+          fallbackThread
+            ? router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(
+                  scopeThreadRef(fallbackThread.environmentId, fallbackThread.id),
+                ),
+                replace: true,
+              })
+            : router.navigate({ to: "/", replace: true }),
+        );
+      }
+      toastManager.add({
+        type: "info",
+        title: m(msg("Moved to Recently deleted")),
+        description: m(msg`"${{ title: thread.title }}" will be kept for 30 days.`),
+        actionProps: {
+          children: m(msg("Undo")),
+          onClick: () => restoreThreadFromTrash(threadRef.environmentId, threadRef.threadId),
+        },
+      });
+      return AsyncResult.success(undefined);
+    }
+    return deleteThread(target);
+  };
+
   return {
     archiveThread,
     unarchiveThread,
     deleteThread,
+    deleteOrTrashThread,
     confirmAndDeleteThread,
     settleThread,
     unsettleThread,

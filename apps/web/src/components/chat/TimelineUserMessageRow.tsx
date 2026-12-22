@@ -1,4 +1,5 @@
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
+import { stripSideChatContextSync } from "./sideChatSync.logic";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
@@ -616,7 +617,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const canOpenSender =
     senderRef !== null &&
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
-  const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
+  const strippedContextSync = stripSideChatContextSync(userMessage.text);
+  const resolvedContext = resolveUserMessageContext({
+    ...row.message,
+    text: strippedContextSync.text,
+  });
   const body = splitUserMessageFileQuotes(resolvedContext.text, resolvedContext.records);
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
@@ -1041,6 +1046,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <T>
             Sent by <Var>{APP_BASE_NAME}</Var>
           </T>
+        </p>
+      ) : null}
+      {strippedContextSync.syncedParentTitle !== null ? (
+        <p className="me-1 inline-flex items-center gap-1.5 text-2xs text-muted-foreground/80">
+          <span aria-hidden className="size-1.5 rotate-45 rounded-[1px] bg-sky-400/80" />
+          <span>{gt`Context synced from ${strippedContextSync.syncedParentTitle}`}</span>
         </p>
       ) : null}
       {/* The row's heading already names the guest for screen readers. */}

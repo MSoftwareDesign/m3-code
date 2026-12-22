@@ -5,7 +5,7 @@ import { newMessageId } from "~/lib/utils";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { Button } from "../ui/button";
 import { LocalChatSource } from "./localChatSource";
-import { requestModels, type LocalModel } from "./LocalModelLibrary";
+import { fetchLocalModels, requestModels, type LocalModel } from "./LocalModelLibrary";
 
 const ChatLine = Schema.Struct({
   id: Schema.String,
@@ -23,19 +23,15 @@ async function streamLocalReply(
   signal: AbortSignal,
   onText: (chunk: string) => void,
 ) {
-  const response = await fetch("http://127.0.0.1:12345/models/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-T3-Local-Models": import.meta.env.VITE_T3_LOCAL_MODEL_KEY ?? "",
-    },
-    body: JSON.stringify({
+  const response = await fetchLocalModels(
+    "/chat",
+    {
       model,
       ...(preset ? { preset } : {}),
       messages: messages.map(({ role, content }) => ({ role, content })),
-    }),
+    },
     signal,
-  });
+  );
   if (!response.ok) {
     const error = (await response.json()).error;
     throw new Error(
@@ -172,7 +168,7 @@ function LocalConversation({
           ? [
               {
                 ...first,
-                content: `Brief from the current T3 chat. These are excerpts for context only.\n${brief}\n\nCurrent local conversation:\n${first.content}`,
+                content: `Brief from the current M3chat. These are excerpts for context only.\n${brief}\n\nCurrent local conversation:\n${first.content}`,
               },
               ...rest,
             ]
@@ -270,7 +266,7 @@ function LocalConversation({
       ) : null}
       {source?.brief ? (
         <p className="text-xs text-muted-foreground">
-          <T>Includes a short brief from this T3 chat.</T>
+          <T>Includes a short brief from this M3chat.</T>
         </p>
       ) : null}
       {history.length || answer ? (

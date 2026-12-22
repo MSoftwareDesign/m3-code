@@ -19,6 +19,7 @@ import {
   ForwardCompatibleNullable,
   CliArgsString,
   ForwardCompatibleOptional,
+  IsoDateTime,
   OmittedWhenNull,
   ProjectId,
   ThreadId,
@@ -117,6 +118,25 @@ const DEFAULT_SIDEBAR_AUTO_SETTLE_AFTER_DAYS: SidebarAutoSettleAfterDays = 7;
 
 export const MAX_SNOOZE_PRESET_MINUTES = 30 * 24 * 60;
 export const MAX_SNOOZE_PRESETS = 8;
+export const UsageLimitFallbackMode = Schema.Literals(["dynamic", "chain", "wait"]);
+export type UsageLimitFallbackMode = typeof UsageLimitFallbackMode.Type;
+
+export const UsageLimitLocalMaxComplexity = Schema.Literals(["quick", "standard", "any"]);
+export type UsageLimitLocalMaxComplexity = typeof UsageLimitLocalMaxComplexity.Type;
+
+export const AutomaticCodexResetWhen = Schema.Literals(["no_backup", "always_first"]);
+export type AutomaticCodexResetWhen = typeof AutomaticCodexResetWhen.Type;
+
+export const AutomaticCodexResetDurationHours = Schema.Literals([1, 4, 12, 24, 72]);
+export type AutomaticCodexResetDurationHours = typeof AutomaticCodexResetDurationHours.Type;
+
+export const AutomaticCodexResetCount = Schema.Number.check(
+  Schema.isInt(),
+  Schema.isGreaterThanOrEqualTo(0),
+  Schema.isLessThanOrEqualTo(10),
+);
+export type AutomaticCodexResetCount = typeof AutomaticCodexResetCount.Type;
+
 export const SnoozePresetDay = Schema.Literals([
   "today",
   "tomorrow",
@@ -162,7 +182,7 @@ export const GlassOpacity = Schema.Int.check(
   }),
 );
 export type GlassOpacity = typeof GlassOpacity.Type;
-const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
+const DEFAULT_GLASS_OPACITY: GlassOpacity = 40;
 
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
@@ -294,6 +314,9 @@ export const NotificationMode = Schema.Literals([
 ]);
 export type NotificationMode = typeof NotificationMode.Type;
 
+export const CompletionSound = Schema.Literals(["glass", "ping", "chime", "subtle", "default"]);
+export type CompletionSound = typeof CompletionSound.Type;
+
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);
 export type QuitConfirmationMode = typeof QuitConfirmationMode.Type;
 const DEFAULT_QUIT_CONFIRMATION_MODE: QuitConfirmationMode = "hold";
@@ -366,6 +389,16 @@ export const LoadBalancingWeights = Schema.Record(
 
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
+export const SideChatAccentColor = Schema.Literals([
+  "theme",
+  "orange",
+  "blue",
+  "teal",
+  "violet",
+  "rose",
+]);
+export type SideChatAccentColor = typeof SideChatAccentColor.Type;
+
 export const ChatWidth = Schema.Literals(["comfortable", "wide", "full"]);
 export type ChatWidth = typeof ChatWidth.Type;
 
@@ -434,9 +467,18 @@ export const ClientSettingsSchema = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
+  completionSound: CompletionSound.pipe(
+    Schema.withDecodingDefault(Effect.succeed("glass" as const)),
+  ),
+  playSoundOnCurrentChatComplete: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   inAppNotificationsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffColorScheme: DiffColorScheme.pipe(
-    Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
+    Schema.withDecodingDefault(Effect.succeed("blue-orange" as const)),
+  ),
+  sideChatAccentColor: SideChatAccentColor.pipe(
+    Schema.withDecodingDefault(Effect.succeed("theme" as const)),
   ),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
@@ -502,6 +544,7 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   confirmThreadArchive: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   confirmTerminalClose: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  confirmSideChatClose: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadDelete: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   confirmThreadUnpin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -568,9 +611,7 @@ export const ClientSettingsSchema = Schema.Struct({
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-  threadPopoutWindowsEnabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
+  threadPopoutWindowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   toolCallVisibility: ToolCallVisibility.pipe(
     Schema.withDecodingDefault(Effect.succeed("showAll" as const)),
   ),
@@ -634,7 +675,7 @@ export const ClientSettingsSchema = Schema.Struct({
   speechCorrectionWord: SpeechCorrectionCue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   // A locale code or "system". Open string so new locales and downgrades need no migration.
   language: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed("en"))),
-  snapShotEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  snapShotEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotIncludeAccessibility: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -1560,6 +1601,35 @@ export const ServerSettings = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   snoozeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoResumeLimitedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  usageLimitFallbackMode: UsageLimitFallbackMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("dynamic")),
+  ),
+  usageLimitFallbackChain: Schema.Array(ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  usageLimitProviderOrder: Schema.Array(ProviderInstanceId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  usageLimitDisabledProviders: Schema.Array(ProviderInstanceId).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  usageLimitPreferSameProviderAccount: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  usageLimitAllowLocalFallback: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  usageLimitLocalMaxComplexity: UsageLimitLocalMaxComplexity.pipe(
+    Schema.withDecodingDefault(Effect.succeed("standard")),
+  ),
+  automaticCodexResetUntil: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
+  automaticCodexResetRemaining: Schema.optionalKey(Schema.NullOr(AutomaticCodexResetCount)),
+  automaticCodexResetWhen: AutomaticCodexResetWhen.pipe(
+    Schema.withDecodingDefault(Effect.succeed("no_backup")),
+  ),
+  automaticCodexResetDurationHours: AutomaticCodexResetDurationHours.pipe(
+    Schema.withDecodingDefault(Effect.succeed(12)),
+  ),
   snoozePresets: SnoozePresetSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SNOOZE_PRESETS)),
   ),
@@ -2294,6 +2364,17 @@ export const ServerSettingsPatch = Schema.Struct({
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
+  usageLimitFallbackMode: Schema.optionalKey(UsageLimitFallbackMode),
+  usageLimitFallbackChain: Schema.optionalKey(Schema.Array(ModelSelection)),
+  usageLimitProviderOrder: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
+  usageLimitDisabledProviders: Schema.optionalKey(Schema.Array(ProviderInstanceId)),
+  usageLimitPreferSameProviderAccount: Schema.optionalKey(Schema.Boolean),
+  usageLimitAllowLocalFallback: Schema.optionalKey(Schema.Boolean),
+  usageLimitLocalMaxComplexity: Schema.optionalKey(UsageLimitLocalMaxComplexity),
+  automaticCodexResetUntil: Schema.optionalKey(Schema.NullOr(IsoDateTime)),
+  automaticCodexResetRemaining: Schema.optionalKey(Schema.NullOr(AutomaticCodexResetCount)),
+  automaticCodexResetWhen: Schema.optionalKey(AutomaticCodexResetWhen),
+  automaticCodexResetDurationHours: Schema.optionalKey(AutomaticCodexResetDurationHours),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -2421,6 +2502,10 @@ export function requiredScopesForServerSettingsPatch(
     } else if (
       key === "providers" ||
       key === "providerInstances" ||
+      key === "automaticCodexResetUntil" ||
+      key === "automaticCodexResetRemaining" ||
+      key === "automaticCodexResetWhen" ||
+      key === "automaticCodexResetDurationHours" ||
       key === "usageLimitSources" ||
       key === "textGenerators" ||
       key === "secretProviders" ||
@@ -2472,8 +2557,11 @@ export function requiredScopesForProjectMutation(
 
 export const ClientSettingsPatch = Schema.Struct({
   notificationMode: Schema.optionalKey(NotificationMode),
+  completionSound: Schema.optionalKey(CompletionSound),
+  playSoundOnCurrentChatComplete: Schema.optionalKey(Schema.Boolean),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
+  sideChatAccentColor: Schema.optionalKey(SideChatAccentColor),
   chatWidth: Schema.optionalKey(ChatWidth),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),
   usageLimitsShowUsed: Schema.optionalKey(Schema.Boolean),
@@ -2497,6 +2585,7 @@ export const ClientSettingsPatch = Schema.Struct({
   confirmQuit: Schema.optionalKey(QuitConfirmationMode),
   confirmThreadArchive: Schema.optionalKey(Schema.Boolean),
   confirmTerminalClose: Schema.optionalKey(Schema.Boolean),
+  confirmSideChatClose: Schema.optionalKey(Schema.Boolean),
   confirmThreadDelete: Schema.optionalKey(Schema.Boolean),
   confirmThreadUnpin: Schema.optionalKey(Schema.Boolean),
   diffFilesCollapsed: Schema.optionalKey(Schema.Boolean),

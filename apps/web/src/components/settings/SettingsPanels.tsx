@@ -52,6 +52,7 @@ import {
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
+import { openM3SetupTutorial } from "../onboarding/M3SetupTutorial";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { isElectron } from "../../env";
@@ -73,6 +74,7 @@ import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
+import { UsageLimitRecoverySettings } from "./UsageLimitRecoverySettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { managedTelemetryOffMessage, usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import {
@@ -179,6 +181,8 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 };
 
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
+const T3_RELEASE_NOTES_URL = "https://github.com/pingdotgg/t3code/releases/latest";
+
 function AboutVersionSection() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -197,6 +201,7 @@ function AboutVersionSection() {
   const checkProviderUpdates = useCheckProviderUpdates();
 
   const hasDesktopBridge = typeof window !== "undefined" && Boolean(window.desktopBridge);
+  const usesM3Updater = hasDesktopBridge && import.meta.env.VITE_M3_LOCAL_UPDATER === "1";
   const selectedUpdateChannel = updateState?.channel ?? "latest";
   // The desktop updates this machine, whose policy the primary environment reports.
   const primaryPolicy = usePrimaryManagedPolicy();
@@ -228,6 +233,12 @@ function AboutVersionSection() {
     ).length;
 
   const handleButtonClick = async () => {
+    if (usesM3Updater) {
+      if (!updatesDenial) {
+        window.open(`${T3_RELEASE_NOTES_URL}#m3-check-for-updates`, "_blank", "noopener");
+      }
+      return;
+    }
     const bridge = window.desktopBridge;
     if (!bridge) return;
 
@@ -330,13 +341,14 @@ function AboutVersionSection() {
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
   const disabledReason = getDesktopUpdateDisabledReason(updateState, updatesDenial, messages);
   const buttonTooltip =
-    action === "none" && disabledReason !== null
+    usesM3Updater || (action === "none" && disabledReason !== null)
       ? null
       : updateState
         ? getDesktopUpdateButtonTooltip(updateState, messages)
         : null;
-  const buttonDisabled =
-    action === "none"
+  const buttonDisabled = usesM3Updater
+    ? Boolean(updatesDenial)
+    : action === "none"
       ? !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
@@ -348,17 +360,33 @@ function AboutVersionSection() {
     ...(appOffTrack ? {} : { "up-to-date": gt`Up to Date` }),
   };
   const buttonLabel =
-    actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? gt`Check for Updates`;
-  const description =
-    action === "download" || action === "install"
-      ? gt`Update available.`
-      : (disabledReason ?? gt`Current version of the application.`);
+    (!usesM3Updater && (actionLabel[action] ?? statusLabel[updateState?.status ?? ""])) ||
+    gt`Check for Updates`;
+  const description = usesM3Updater ? (
+    <>
+      <T>This installation checks official T3 releases through the M3 updater.</T>{" "}
+      <a
+        href={T3_RELEASE_NOTES_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="underline underline-offset-2 hover:text-foreground"
+      >
+        <T>Latest release notes</T>
+      </a>
+    </>
+  ) : action === "download" || action === "install" ? (
+    gt`Update available.`
+  ) : (
+    (disabledReason ?? gt`Current version of the application.`)
+  );
 
   return (
     <>
       <SettingsRow
         id={setting("app-version").id}
-        title={<AboutVersionTitle />}
+        title={
+          <AboutVersionTitle version={usesM3Updater ? updateState?.currentVersion : undefined} />
+        }
         description={description}
         managed={updatesDenial}
         control={
@@ -418,6 +446,8 @@ function AboutVersionSection() {
                   <T>Review</T>
                 </Button>
               </>
+            ) : usesM3Updater ? (
+              gt`Switches connected machines whose databases the target release supports.`
             ) : (
               gt`Switches this app and every connected machine whose database the target release supports.`
             )
@@ -663,6 +693,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose
       ? [gt`Terminal close confirmation`]
       : []),
+    ...(settings.confirmSideChatClose !== DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose
+      ? [gt`Side chat close confirmation`]
+      : []),
     ...(settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete
       ? [gt`Delete confirmation`]
       : []),
@@ -781,6 +814,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
       confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
+      confirmSideChatClose: DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose,
       confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
@@ -1073,7 +1107,9 @@ export function GeneralSettingsPanel() {
         />
         <SettingsRow
           {...setting("delete-confirmation")}
-          description={<T>Ask before deleting a thread and its chat history.</T>}
+          description={
+            <T>Ask before permanently deleting a thread or side chat from Recently deleted.</T>
+          }
           resetAction={
             settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete ? (
               <SettingResetButton
@@ -1121,6 +1157,33 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...setting("side-chat-close-confirmation")}
+          description={
+            <T>Warn before closing a side chat tab or panel when the close (X) button is pressed.</T>
+          }
+          resetAction={
+            settings.confirmSideChatClose !== DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset side chat close confirmation to default`}
+                onClick={() =>
+                  updateSettings({
+                    confirmSideChatClose: DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.confirmSideChatClose}
+              onCheckedChange={(checked) =>
+                updateSettings({ confirmSideChatClose: Boolean(checked) })
+              }
+              aria-label={gt`Warn before closing side chat`}
+            />
+          }
+        />
         {isElectron ? (
           <SettingsRow
             {...setting("quit-confirmation")}
@@ -1164,6 +1227,23 @@ export function GeneralSettingsPanel() {
             }
           />
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection id="m3-setup-tutorial-section" title={gt`Setup tutorial`}>
+        <SettingsRow
+          {...setting("m3-setup-tutorial")}
+          title={gt`M3 Code setup guide`}
+          description={gt`Walk through permissions, AI providers, offline local AI, and key settings again.`}
+          control={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={openM3SetupTutorial}
+            >
+              <T>Run tutorial again</T>
+            </Button>
+          }
+        />
       </SettingsSection>
 
       <SettingsSection id="display" title={gt`Display`}>
@@ -2127,7 +2207,7 @@ export function ThreadsSettingsPanel() {
         <SettingsRow
           serverScoped
           {...setting("auto-resume-limited-threads")}
-          description={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
+          description={gt`Automatically continue chats when they hit a usage limit using the behavior below. Turn off to leave usage-limited chats paused until you resume them.`}
           settingKeys={["autoResumeLimitedThreads"]}
           control={
             <ScopedSwitch
@@ -2138,6 +2218,12 @@ export function ThreadsSettingsPanel() {
               }
               aria-label={gt`Resume after usage limits`}
             />
+          }
+        />
+        <UsageLimitRecoverySettings
+          serverProviders={serverProviders}
+          showCodexResetControls={
+            !isProjectScope && Boolean(environmentId) && connectedEnvironments.length === 1
           }
         />
         <SettingsRow
@@ -2635,7 +2721,7 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+              ? gt`How we handle your data, including the pseudonymous product usage data M3 Code collects.`
               : gt`How we handle your data. ${{ telemetryOff }}`
           }
           control={
@@ -2650,7 +2736,7 @@ export function AboutSettingsPanel() {
         />
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}
+          description={gt`Notices for dependencies, assets, and optional tools used by M3 Code.`}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

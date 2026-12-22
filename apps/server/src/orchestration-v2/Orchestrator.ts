@@ -248,7 +248,11 @@ import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
-import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import {
+  effectiveUsageLimitFallback,
+  fallbackTargetForTurn,
+  limitRecoveryCommand,
+} from "./usageLimitRecovery.ts";
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -5720,6 +5724,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
+            ...(command.usageLimitFallback === undefined
+              ? {}
+              : { usageLimitFallback: command.usageLimitFallback }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
             Date.parse(limitRecovery.resetAt) > DateTime.toEpochMillis(now)
@@ -8112,10 +8119,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
+    if (command.usageLimitFallback === true && command.manualContinuationOfRunId === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "A provider fallback requires a usage-limited run.",
+      });
+    }
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
       const limited = latestRootProviderFailure(source ?? null, projection.turnItems);
+      const fallbackSettings =
+        command.usageLimitFallback === true
+          ? yield* serverSettings.getSettings.pipe(Effect.orDie)
+          : undefined;
+      const fallback =
+        command.usageLimitFallback === true
+          ? effectiveUsageLimitFallback(
+              projection.thread,
+              source,
+              fallbackSettings!.autoResumeLimitedThreads,
+              fallbackSettings!.usageLimitFallbackMode,
+            )
+          : undefined;
+      const explicitTarget = fallback && fallbackTargetForTurn(fallback, source?.modelSelection);
+      const invalidFallback =
+        command.usageLimitFallback === true &&
+        (limited?.class !== "usage_limit" ||
+          fallback == null ||
+          projection.thread.settledOverride === "settled" ||
+          projection.thread.providerInstanceId !== fallback.from ||
+          source?.providerInstanceId !== fallback.from ||
+          (yield* stopReachedRun(command, command.threadId, source.id)) ||
+          command.modelSelection === undefined ||
+          command.modelSelection.instanceId === fallback.from ||
+          (fallback.target === "automatic"
+            ? (command.modelSelection.options?.length ?? 0) > 0
+            : !explicitTarget || !modelSelectionsEqual(explicitTarget, command.modelSelection)) ||
+          (projection.thread.snoozedUntil != null &&
+            DateTime.toEpochMillis(projection.thread.snoozedUntil) >
+              DateTime.toEpochMillis(yield* DateTime.now)));
       if (
+        invalidFallback ||
         command.dispatchMode.type !== "start_immediately" ||
         source === undefined ||
         (source.status !== "interrupted" &&
@@ -8706,7 +8751,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : {
             source: { kind: "system" as const },
             outcome: "updated" as const,
-            summary: "Resumed thread",
+            summary:
+              command.createdBy === "agent" &&
+              command.creationSource === "server" &&
+              (command.usageLimitFallback === true ||
+                command.commandId === `automatic-codex-reset:${command.threadId}:${command.manualContinuationOfRunId}`)
+                ? command.text
+                : "Resumed thread",
           };
     const dispatchText =
       command.manualContinuationOfRunId !== undefined

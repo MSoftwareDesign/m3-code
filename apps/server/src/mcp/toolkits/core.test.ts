@@ -566,6 +566,16 @@ it.effect("a read-only client reads threads and is refused every write before it
       modelSelection: { instanceId: "codex", model: "gpt-5" },
     });
     expect(declaredFailure(configure)).toMatchObject({ code: "capability_denied" });
+    const resume = yield* call("t3_thread_configure", {
+      threadId: "other-project-thread",
+      resumeAtReset: true,
+    });
+    expect(declaredFailure(resume)).toMatchObject({ code: "capability_denied" });
+    const fallback = yield* call("t3_thread_configure", {
+      threadId: "other-project-thread",
+      limitFallback: { instanceId: "gemini", model: "test-model" },
+    });
+    expect(declaredFailure(fallback)).toMatchObject({ code: "capability_denied" });
     expect(dispatched).toEqual([]);
   }).pipe(
     Effect.provide(

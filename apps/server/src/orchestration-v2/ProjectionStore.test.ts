@@ -8985,6 +8985,90 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         payload_json: string;
       }>`SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}`;
       const limitThread = (yield* store.getThreadProjection(threadId)).thread;
+      const fallback = {
+        from: providerInstanceId,
+        target: { instanceId: ProviderInstanceId.make("fallback"), model: "backup-model" },
+      };
+      yield* store.apply({
+        id: EventId.make("event:limit-shell:provider-fallback"),
+        type: "thread.metadata-updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...limitThread, usageLimitFallback: fallback },
+      });
+      const fallbackCandidates = { now, autoResume: false, snooze: false };
+      assert.isUndefined(
+        (yield* store.getLimitRecoveryCandidates(fallbackCandidates)).find((row) => row.id === threadId),
+      );
+      assert.deepEqual(
+        (yield* store.getLimitRecoveryCandidates({
+          ...fallbackCandidates,
+          includeProviderFallback: true,
+        })).find((row) => row.id === threadId)?.usageLimitFallback,
+        fallback,
+      );
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
+      const automaticCandidates = {
+        ...fallbackCandidates,
+        autoResume: true,
+        includeProviderFallback: true,
+      };
+      const readFallback = (autoResume: boolean) =>
+        store.getLimitRecoveryCandidates({ ...automaticCandidates, autoResume }).pipe(
+          Effect.map((rows) => rows.find((row) => row.id === threadId)?.usageLimitFallback),
+        );
+      assert.deepEqual(yield* readFallback(true), { from: providerInstanceId, target: "automatic" });
+      assert.isUndefined(yield* readFallback(false));
+      const retryId = RunId.make("run:limit-shell:automatic-retry");
+      const retryNode = NodeId.make("node:limit-shell:automatic-retry");
+      yield* store.apply({
+        id: EventId.make("event:limit-shell:automatic-retry"),
+        type: "run.created",
+        threadId,
+        runId: retryId,
+        nodeId: retryNode,
+        driver,
+        providerInstanceId,
+        occurredAt: now,
+        payload: {
+          ...original,
+          id: retryId,
+          rootNodeId: retryNode,
+          status: "failed",
+          completedAt: DateTime.add(now, { seconds: 1 }),
+          ordinal: original.ordinal + 1,
+          manualContinuationOfRunId: original.id,
+          userMessageId: MessageId.make(`limit-fallback:${threadId}:${original.id}`),
+          modelSelection: { instanceId: providerInstanceId, model: "retry-model" },
+        },
+      });
+      yield* store.apply({
+        id: EventId.make("event:limit-shell:retry-error"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...limitItem,
+          id: TurnItemId.make("item:limit-shell:retry-error"),
+          runId: retryId,
+          nodeId: retryNode,
+        },
+      });
+      const retried = (yield* store.getLimitRecoveryCandidates(automaticCandidates))
+        .find((row) => row.id === threadId);
+      assert.deepEqual(retried?.priorHandoffLimits, [
+        { instanceId: providerInstanceId, resetAt: "2099-01-01T00:00:00.000Z" },
+      ]);
+      assert.deepEqual(retried?.blockedModelSelection, original.modelSelection);
+      yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE run_id = ${retryId}`;
+      yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${retryId}`;
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = json_set(payload_json, '$.usageLimitFallback', NULL)
+        WHERE thread_id = ${threadId}`;
+      assert.isUndefined(yield* readFallback(true));
+      yield* sql`UPDATE orchestration_v2_projection_threads
+        SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       for (const archivedAt of [now, null]) {
         yield* store.apply({
           id: EventId.make(`event:limit-shell:archived:${archivedAt !== null}`),

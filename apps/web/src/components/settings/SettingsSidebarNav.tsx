@@ -54,6 +54,11 @@ import {
   SidebarInput,
 } from "../ui/sidebar";
 import { scrollToSettingsTarget } from "./settingsLayout";
+import {
+  readSettingsSearchQuery,
+  writeLastSettingsPath,
+  writeSettingsSearchQuery,
+} from "./settingsMemoryStore";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
   searchSettings,
@@ -149,7 +154,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const compactSearchButtonRef = useRef<HTMLButtonElement>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => readSettingsSearchQuery());
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const isNarrow = useMediaQuery("(width < 48rem)");
@@ -210,6 +215,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers the active settings section so reopening Settings resumes here
+  useEffect(() => {
+    writeLastSettingsPath(pathname);
+  }, [pathname]);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- focuses the search input DOM node after the compact search opens
   useEffect(() => {
     if (compactSearchOpen) searchInputRef.current?.focus();
@@ -227,6 +237,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const clearSearch = () => {
     setQuery("");
+    writeSettingsSearchQuery("");
     setScrollActiveResult(true);
     setActiveResultIndex(0);
   };
@@ -346,7 +357,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 type="text"
                 value={query}
                 onChange={(event) => {
-                  setQuery(event.currentTarget.value);
+                  const next = event.currentTarget.value;
+                  setQuery(next);
+                  writeSettingsSearchQuery(next);
                   setScrollActiveResult(true);
                   setActiveResultIndex(0);
                 }}

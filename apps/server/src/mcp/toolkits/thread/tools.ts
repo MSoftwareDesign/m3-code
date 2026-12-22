@@ -16,6 +16,7 @@ import {
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
   OrchestrationV2DispatchCommandResult,
+  OrchestrationV2UsageLimitFallback,
   ThreadGroup,
   ThreadId,
   RunId,
@@ -169,17 +170,32 @@ const PendingRequestTool = Tool.make("t3_pending_request", {
 const threadConfiguration = Schema.Struct({
   threadId: ThreadId,
   modelSelection: ModelSelection,
+  usageLimitFallback: Schema.optional(Schema.NullOr(OrchestrationV2UsageLimitFallback)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
 });
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,
   description:
-    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`.",
+    "Read a thread's configuration. Set its model with `modelSelection`, or use `resumeAtReset` for natural reset recovery. When asked to automatically switch agents at a usage limit, set `limitFallback: 'automatic'` without asking the user to pick models. You can also set an exact backup or quick, standard, and complex models. Set null to clear. Send one change at a time. Omit `threadId` for this thread. Permission modes stay.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
+    resumeAtReset: Schema.optional(Schema.Boolean),
+    limitFallback: Schema.optional(
+      Schema.NullOr(
+        Schema.Union([
+          OrchestratorMcpModelSelection,
+          Schema.Literal("automatic"),
+          Schema.Struct({
+            quick: OrchestratorMcpModelSelection,
+            standard: OrchestratorMcpModelSelection,
+            complex: OrchestratorMcpModelSelection,
+          }),
+        ]),
+      ),
+    ),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],

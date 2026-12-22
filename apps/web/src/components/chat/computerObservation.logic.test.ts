@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vite-plus/test";
+import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
+
+import {
+  computerObservationLabel,
+  isComputerObservationItem,
+  isPeekabooCommand,
+} from "./computerObservation.logic";
+
+function asItem(item: Record<string, unknown>): ThreadStructureVisibleTurnItem["item"] {
+  return item as unknown as ThreadStructureVisibleTurnItem["item"];
+}
+
+describe("isPeekabooCommand", () => {
+  it("matches real Peekaboo GUI commands", () => {
+    expect(isPeekabooCommand('"$PEEKABOO" see --app "System Settings" --json')).toBe(true);
+    expect(
+      isPeekabooCommand("/Users/example/.local/opt/peekaboo/current/peekaboo click --at 10,20"),
+    ).toBe(true);
+    expect(isPeekabooCommand("peekaboo scroll --direction down")).toBe(true);
+  });
+
+  it("ignores unrelated shell commands that only mention peekaboo", () => {
+    expect(isPeekabooCommand("grep -rn peekaboo apps/web/src")).toBe(false);
+    expect(isPeekabooCommand("rm -f /tmp/peekaboo-siri.png")).toBe(false);
+    expect(isPeekabooCommand("ls -la ~/Library/Application\\ Support/Peekaboo/")).toBe(false);
+  });
+});
+
+describe("isComputerObservationItem", () => {
+  it("matches Codex computer use calls", () => {
+    expect(
+      isComputerObservationItem(
+        asItem({
+          type: "dynamic_tool",
+          toolName: "cua_repl.js",
+          toolSurface: "computer",
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("matches Peekaboo MCP tools", () => {
+    expect(
+      isComputerObservationItem(
+        asItem({
+          type: "dynamic_tool",
+          toolName: "mcp__peekaboo__see",
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("matches Peekaboo CLI command_execution items and labels them Peekaboo", () => {
+    const item = asItem({
+      type: "command_execution",
+      input: '"$PEEKABOO" click --app "Mail" --window-id 123',
+    });
+    expect(isComputerObservationItem(item)).toBe(true);
+    expect(computerObservationLabel(item, "Computer Use")).toBe("Peekaboo");
+  });
+});

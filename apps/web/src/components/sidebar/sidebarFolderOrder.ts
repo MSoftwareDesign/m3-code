@@ -195,8 +195,12 @@ export function orderFoldersWithPinnedScratch<
   readonly getLabel: (group: TGroup) => string;
   readonly getActivityMs: (group: TGroup) => number;
 }): TGroup[] {
-  const scratch = input.groups.filter((group) => group.isScratch === true);
-  const regular = input.groups.filter((group) => group.isScratch !== true);
+  const isPinnedNoProject = (group: TGroup) =>
+    group.isScratch === true ||
+    input.getLabel(group).trim().toLowerCase() === "no project" ||
+    group.displayName.trim().toLowerCase() === "no project";
+  const scratch = input.groups.filter(isPinnedNoProject);
+  const regular = input.groups.filter((group) => !isPinnedNoProject(group));
 
   if (input.mode === "az" || input.mode === "za") {
     const dir = input.mode === "az" ? 1 : -1;

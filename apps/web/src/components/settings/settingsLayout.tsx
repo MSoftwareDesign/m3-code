@@ -20,6 +20,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
+import { useSettingsScrollMemory } from "./settingsMemoryStore";
 import {
   isProjectScopedSettingKey,
   listProjectOverrides,
@@ -729,11 +730,13 @@ export function SettingsPageContainer({
   searchTargetFallbacks?: Readonly<Record<string, string | undefined>>;
 }) {
   const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
   const hash = useLocation({ select: (location) => location.hash });
   const highlightTarget = useLocation({
     select: (location) => location.state.settingsTargetHighlight !== false,
   });
   const targetId = hash.replace(/^#/, "") || null;
+  const { scrollRef, onScroll } = useSettingsScrollMemory(pathname, targetId !== null);
   const clearTargetHash = () => {
     void navigate({
       hash: "",
@@ -751,6 +754,8 @@ export function SettingsPageContainer({
       onTargetHandled={clearTargetHash}
     >
       <div
+        ref={scrollRef}
+        onScroll={onScroll}
         className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
         data-settings-page-scroll
       >

@@ -117,6 +117,28 @@ function shown(
 }
 
 describe("resolveThreadDetailsLimits", () => {
+  it.each([
+    ["gemini-4-carbon", "gemini-5h"],
+    ["claude-opus-5-5", "3p-5h"],
+  ])("shows only the Antigravity quota pool for %s", (model, expectedWindow) => {
+    const base = limitsAt(25).windows[0]!;
+    const provider = {
+      ...claudeInstance({
+        checkedAt,
+        windows: [
+          { ...base, id: "gemini-5h", label: "Gemini Models · 5 hours" },
+          { ...base, id: "3p-5h", label: "Third-party Models · 5 hours" },
+        ],
+      }),
+      driver: ProviderDriverKind.make("antigravity"),
+    };
+    const result = resolveThreadDetailsLimits(instanceId, model, [provider], [], now);
+
+    expect(
+      result?.kind === "instance" && result.limits.windows.map((window) => window.id),
+    ).toEqual([expectedWindow]);
+  });
+
   it("pools only the accounts the hub routes the model to, even of another driver", () => {
     const sources = [
       hub("Hub", [

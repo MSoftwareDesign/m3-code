@@ -68,8 +68,19 @@ describe("DesktopEnvironment", () => {
       );
       const production = yield* makeEnvironment();
 
-      assert.equal(development.stateDir, "/Users/alice/.t3/dev");
-      assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.m3-code/dev");
+      assert.equal(production.stateDir, "/Users/alice/.m3-code/userdata");
+    }),
+  );
+
+  it.effect("requires an explicit data directory before using an isolated Chromium profile", () =>
+    Effect.gen(function* () {
+      const profile = { M3CODE_TEST_PROFILE_ROOT: "/tmp/m3-profile" };
+      const normal = yield* makeEnvironment({}, profile);
+      const isolated = yield* makeEnvironment({}, { ...profile, T3CODE_HOME: "/tmp/m3-state" });
+      assert.equal(normal.appDataDirectory, "/Users/alice/Library/Application Support");
+      assert.equal(isolated.appDataDirectory, "/tmp/m3-profile");
+      assert.equal(isolated.stateDir, "/tmp/m3-state/userdata");
     }),
   );
 });

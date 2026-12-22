@@ -26,6 +26,8 @@ import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
 import { environmentThreadShells } from "../state/threads";
 import {
+  getEffectiveCompletionSound,
+  getAttentionSound,
   hasDesktopNotifications,
   hasNotificationSound,
   playNotificationSound,
@@ -189,8 +191,14 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
+    const {
+      notificationMode: mode,
+      inAppNotificationsEnabled,
+      completionSound: schemaCompletionSound,
+    } = getClientSettings();
+    const completionSound = getEffectiveCompletionSound(schemaCompletionSound);
     const active = activeThread();
+    const threadRef = { environmentId, threadId: thread.id };
     const title =
       kind === "completion"
         ? m(msg("Thread completed"))
@@ -204,11 +212,12 @@ export function startThreadNotifications(
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
-        hasNotificationSound(getClientSettings().notificationMode),
+      void playNotificationSound(
+        kind,
+        () => hasNotificationSound(getClientSettings().notificationMode),
+        kind === "input" ? getAttentionSound() : completionSound,
       );
     }
-    const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
     if (
@@ -450,12 +459,15 @@ export function startThreadNotifications(
   };
 
   // Listeners that only exist for some notification modes, rebuilt when the mode changes.
-  let appliedMode: ClientSettings["notificationMode"] | null = null;
+  let appliedSoundKey: string | null = null;
   let stopModeListeners = () => {};
   const applyMode = () => {
-    const nextMode = getClientSettings().notificationMode;
-    if (nextMode === appliedMode) return;
-    appliedMode = nextMode;
+    const settings = getClientSettings();
+    const nextMode = settings.notificationMode;
+    const wantsAudio = hasNotificationSound(nextMode);
+    const nextKey = `${nextMode}:${wantsAudio}`;
+    if (nextKey === appliedSoundKey) return;
+    appliedSoundKey = nextKey;
     stopModeListeners();
     clearPending();
     const stops: Array<() => void> = [];
@@ -468,7 +480,7 @@ export function startThreadNotifications(
         clearPending();
       });
     }
-    if (hasNotificationSound(nextMode)) {
+    if (wantsAudio) {
       // Electron's default autoplay policy needs no gesture, unlike browsers.
       if (window.desktopBridge) unlockNotificationAudio();
       document.addEventListener("pointerdown", unlockNotificationAudio);

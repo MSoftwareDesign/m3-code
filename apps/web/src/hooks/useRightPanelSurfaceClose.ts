@@ -6,12 +6,14 @@ import {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { getTerminalLabel } from "@t3tools/shared/terminalLabelsCopy";
+import { msg } from "gt-react";
 import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.logic";
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
 import { m } from "../i18n/messages";
 import { useOwnerWindow } from "~/lib/ownerWindow";
+import { confirmSideChatClose, type SideChatCloseTarget } from "../lib/sideChatCloseConfirm";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { focusPanelTerminalAfterClose } from "../lib/terminalFocus";
 import { readLocalApi } from "../localApi";
@@ -140,21 +142,52 @@ export function useRightPanelSurfaceClose(input: {
   };
   const labelFor = (terminalId: string) =>
     terminalLabelsById.get(terminalId) ?? getTerminalLabel(terminalId, m);
+  const sideChatTargetsFor = (
+    ref: ScopedThreadRef,
+    toClose: readonly RightPanelSurface[],
+  ): SideChatCloseTarget[] =>
+    toClose.flatMap((surface) => {
+      if (surface.kind !== "thread") return [];
+      const shell = readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId));
+      if (shell?.lineage.sideChat !== true) return [];
+      return [
+        {
+          title: shell.title?.trim() || m(msg("Side chat")),
+          isUnused: shell.latestUserMessageAt === null,
+        },
+      ];
+    });
+  const confirmSideChatsThenClose = (
+    ref: ScopedThreadRef,
+    toClose: readonly RightPanelSurface[],
+    onConfirmed: () => void,
+  ) => {
+    const [firstSideChat, ...restSideChats] = sideChatTargetsFor(ref, toClose);
+    if (firstSideChat === undefined) {
+      onConfirmed();
+      return;
+    }
+    void confirmSideChatClose([firstSideChat, ...restSideChats], view).then((confirmed) => {
+      if (confirmed) onConfirmed();
+    });
+  };
   const closeSurfaces = (toClose: readonly RightPanelSurface[]) => {
     if (!threadRef) return;
     closeAfterAgentBrowserConfirmation(toClose, () => {
-      const labels = readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
-        ? toClose.flatMap((surface) =>
-            surface.kind === "terminal" ? surface.terminalIds.map(labelFor) : [],
-          )
-        : [];
-      const [first, ...rest] = labels;
-      if (first === undefined) {
-        finishClose(toClose);
-        return;
-      }
-      void confirmTerminalClose([first, ...rest], view).then((confirmed) => {
-        if (confirmed) finishClose(toClose);
+      confirmSideChatsThenClose(threadRef, toClose, () => {
+        const labels = readEnvironmentScope(threadRef.environmentId, AuthTerminalOperateScope)
+          ? toClose.flatMap((surface) =>
+              surface.kind === "terminal" ? surface.terminalIds.map(labelFor) : [],
+            )
+          : [];
+        const [first, ...rest] = labels;
+        if (first === undefined) {
+          finishClose(toClose);
+          return;
+        }
+        void confirmTerminalClose([first, ...rest], view).then((confirmed) => {
+          if (confirmed) finishClose(toClose);
+        });
       });
     });
   };
@@ -163,6 +196,12 @@ export function useRightPanelSurfaceClose(input: {
     if (!threadRef) return;
     if (surface.kind === "preview") {
       closeSurfaces([surface]);
+      return;
+    }
+    if (surface.kind === "thread") {
+      confirmSideChatsThenClose(threadRef, [surface], () => {
+        finishClose([surface]);
+      });
       return;
     }
     if (

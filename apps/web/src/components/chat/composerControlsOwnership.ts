@@ -4,18 +4,15 @@
  * only shows while the mode differs from the default. The rule: composer.mode has one target.
  */
 export function resolveComposerControlsOwnership(input: {
-  /** Permissions hide while the mode is the default, or while the new-thread strip names it. */
+  /** Show compact icon when mode matches default (e.g. Full access) so switching stays 1 click away. */
   readonly matchesDefault: boolean;
   readonly collapsed: boolean;
   /** How many trailing blocks the width measurement moved into the overflow menu. */
   readonly measuredHiddenBlockCount: number;
 }) {
-  const accessDisplay = input.matchesDefault
-    ? ("hidden" as const)
-    : input.collapsed
-      ? ("icon" as const)
-      : ("label" as const);
-  const showModeBlock = accessDisplay !== "hidden";
+  const accessDisplay =
+    input.matchesDefault || input.collapsed ? ("icon" as const) : ("label" as const);
+  const showModeBlock = true;
   const modeHidden = showModeBlock && input.measuredHiddenBlockCount > 0;
   const hiddenBlockIds = modeHidden ? (["mode"] as const) : ([] as const);
   const overflowShowsPermissions = modeHidden;
@@ -26,6 +23,6 @@ export function resolveComposerControlsOwnership(input: {
     hiddenBlockIds,
     overflowShowsPermissions,
     /** Without a visible chip or an overflow menu holding it, the model picker answers composer.mode. */
-    pickerOwnsModeShortcut: !overflowShowsPermissions && (accessDisplay === "hidden" || modeHidden),
+    pickerOwnsModeShortcut: !overflowShowsPermissions && modeHidden,
   };
 }

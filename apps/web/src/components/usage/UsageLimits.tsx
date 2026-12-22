@@ -278,7 +278,7 @@ const OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, string> = {
   alreadyRedeemed: msg("That credit was already redeemed."),
 };
 
-export function useResetCredit(environmentId: EnvironmentId) {
+export function useResetCredit(environmentId: EnvironmentId, onReset?: () => Promise<void>) {
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
   const m = useMessages();
@@ -300,6 +300,13 @@ export function useResetCredit(environmentId: EnvironmentId) {
       const result = await consume({ environmentId, input: choice.input });
       if (result._tag === "Success") {
         setStatus(result.value.warning ?? m(OUTCOME_TEXT[result.value.outcome]));
+        if (result.value.outcome === "reset" && !result.value.warning && onReset) {
+          try {
+            await onReset();
+          } catch {
+            setStatus(m(msg("Reset applied. Resume the thread manually.")));
+          }
+        }
         return;
       }
       setStatus(resetCreditFailureText(result, m));
@@ -327,6 +334,7 @@ export function ResetCreditDialog({
   onConfirm,
   disabled = false,
   explicitConfirmation = false,
+  resumeAfterReset = false,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -334,6 +342,7 @@ export function ResetCreditDialog({
   readonly onConfirm: () => void;
   readonly disabled?: boolean;
   readonly explicitConfirmation?: boolean;
+  readonly resumeAfterReset?: boolean;
 }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
   return (
@@ -347,7 +356,10 @@ export function ResetCreditDialog({
               <T>Use a reset credit?</T>
             )}
           </AlertDialogTitle>
-          <AlertDialogDescription>{choice?.confirmDescription}</AlertDialogDescription>
+          <AlertDialogDescription>
+            {choice?.confirmDescription}
+            {resumeAfterReset ? <> <T>The thread will resume after the provider applies the reset.</T></> : null}
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose ref={cancelRef} render={<Button variant="outline" />}>
@@ -369,6 +381,7 @@ export function ResetCredits({
   now,
   showUnavailable = false,
   explicitConfirmation = false,
+  onReset,
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: ProviderConsumeResetCreditInput;
@@ -376,9 +389,10 @@ export function ResetCredits({
   readonly now: number;
   readonly showUnavailable?: boolean;
   readonly explicitConfirmation?: boolean;
+  readonly onReset?: () => Promise<void>;
 }) {
   const { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem } =
-    useResetCredit(environmentId);
+    useResetCredit(environmentId, onReset);
   const gt = useGT();
   const m = useMessages();
   if (credits.availableCount === 0 && status === null) {
@@ -400,7 +414,13 @@ export function ResetCredits({
               disabled={busy || !canManageProviders}
               onClick={() => confirm(choice)}
             >
-              {busy ? gt`Using…` : explicitConfirmation ? gt`Use reset` : choice.actionLabel}
+              {busy
+                ? gt`Using…`
+                : onReset
+                  ? gt`Use reset and resume`
+                  : explicitConfirmation
+                    ? gt`Use reset`
+                    : choice.actionLabel}
             </Button>
           ) : null}
         </div>
@@ -413,6 +433,7 @@ export function ResetCredits({
         onConfirm={() => void redeem()}
         disabled={!canManageProviders || busy}
         explicitConfirmation={explicitConfirmation}
+        resumeAfterReset={onReset !== undefined}
       />
     </div>
   );

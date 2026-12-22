@@ -4,7 +4,9 @@ import {
   type SideThreadOpenIntent,
 } from "@t3tools/client-runtime/side-thread";
 import type {
+  ModelSelection,
   OrchestrationV2ThreadShell,
+  RuntimeMode,
   ScopedThreadRef,
   SideThreadOpenTarget,
 } from "@t3tools/contracts";
@@ -34,6 +36,10 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
   readonly runShellCommand: (command: string) => void;
+  readonly openFromLatestContext?: (settings: {
+    readonly runtimeMode: RuntimeMode;
+    readonly modelSelection: ModelSelection | undefined;
+  }) => void;
 }
 
 /**

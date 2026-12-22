@@ -1,5 +1,12 @@
 import { assert, describe, it } from "@effect/vitest";
-import { RunId, ThreadId, type OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2DomainEvent,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -10,11 +17,52 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ProviderInstances from "../provider/ProviderInstanceRegistry.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
-import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
+import {
+  fallbackTargetForTurn,
+  limitFallbackCommand,
+  limitRecoveryCommand,
+} from "./usageLimitRecovery.ts";
+
+it.effect("claims a reset authorization once across concurrent sweeps", () =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const until = "2099-01-01T00:00:00.000Z";
+    yield* settings.updateSettings({ automaticCodexResetUntil: until });
+    assert.isFalse(yield* settings.claimAutomaticCodexReset("2098-01-01T00:00:00.000Z"));
+    const claims = yield* Effect.all(
+      [settings.claimAutomaticCodexReset(until), settings.claimAutomaticCodexReset(until)],
+      { concurrency: "unbounded" },
+    );
+    assert.deepEqual(claims.toSorted(), [false, true]);
+    assert.isNull((yield* settings.getSettings).automaticCodexResetUntil);
+  }).pipe(Effect.provide(ServerSettings.layerTest())),
+);
+
+it.effect("decrements multi-reset authorization remaining count until exhausted", () =>
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const until = "2099-01-01T00:00:00.000Z";
+    yield* settings.updateSettings({
+      automaticCodexResetUntil: until,
+      automaticCodexResetRemaining: 2,
+    });
+    assert.isTrue(yield* settings.claimAutomaticCodexReset(until));
+    let current = yield* settings.getSettings;
+    assert.equal(current.automaticCodexResetUntil, until);
+    assert.equal(current.automaticCodexResetRemaining, 1);
+    assert.isTrue(yield* settings.claimAutomaticCodexReset(until));
+    current = yield* settings.getSettings;
+    assert.isNull(current.automaticCodexResetUntil);
+    assert.isNull(current.automaticCodexResetRemaining);
+    assert.isFalse(yield* settings.claimAutomaticCodexReset(until));
+  }).pipe(Effect.provide(ServerSettings.layerTest())),
+);
 
 it.effect("idle sweeps skip SQL until the next wake time or a relevant event", () =>
   Effect.gen(function* () {
@@ -39,6 +87,8 @@ it.effect("idle sweeps skip SQL until the next wake time or a relevant event", (
               ),
           }),
           Layer.mock(ThreadManagement.ThreadManagementService)({}),
+          ProviderRegistry.layerEmpty,
+          Layer.mock(ProviderInstances.ProviderInstanceRegistry)({}),
           Layer.mock(Orchestrator.OrchestratorV2)({
             streamDomainEvents: Stream.fromQueue(events),
           }),
@@ -104,4 +154,450 @@ describe("limitRecoveryCommand arming", () => {
     const arm = limitRecoveryCommand(thread, true, nowMs);
     assert.equal(arm?.type, "thread.metadata.update");
   });
+});
+
+it("continues a recent blocked turn once with the authorized model, including when no reset time is known", () => {
+  const target = { instanceId: ProviderInstanceId.make("gemini"), model: "test-model" };
+  const thread = {
+    ...failedThread(HOUR_MS, -HOUR_MS),
+    usageLimitResetAt: null,
+    usageLimitFallback: { from: ProviderInstanceId.make("codex"), target },
+  };
+  const provider = {
+    instanceId: target.instanceId,
+    driver: ProviderDriverKind.make("antigravity"),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: new Date(nowMs).toISOString(),
+    models: [{ slug: target.model, name: target.model, isCustom: false, capabilities: null }],
+    slashCommands: [],
+    skills: [],
+  } satisfies ServerProvider;
+  const command = limitFallbackCommand(thread, [provider], nowMs);
+  assert(command?.type === "message.dispatch");
+  assert.equal(command.manualContinuationOfRunId, thread.latestRunId);
+  assert.isTrue(command.usageLimitFallback);
+  assert.deepEqual(command.modelSelection, target);
+  assert.deepEqual(limitFallbackCommand(thread, [provider], nowMs + 1), command);
+  assert.isNull(limitFallbackCommand(thread, [], nowMs));
+  assert.isNull(
+    limitFallbackCommand(thread, [{ ...provider, auth: { status: "unauthenticated" } }], nowMs),
+  );
+  assert.isNull(limitFallbackCommand({ ...thread, usageLimitFallback: null }, [provider], nowMs));
+
+  const source = {
+    ...provider,
+    instanceId: thread.usageLimitFallback.from,
+    driver: ProviderDriverKind.make("codex"),
+  };
+  const automatic = {
+    ...thread,
+    usageLimitFallback: { from: source.instanceId, target: "automatic" as const },
+  };
+  const backups = {
+    ...provider,
+    models: ["gemini-flash", "gemini-generic", "gemini-carbon"].map((slug) => ({
+      slug,
+      name: slug,
+      isCustom: false,
+      capabilities: null,
+    })),
+  };
+  for (const [effort, expected] of [
+    ["low", "gemini-flash"],
+    ["medium", "gemini-generic"],
+    ["high", "gemini-carbon"],
+  ] as const) {
+    const result = limitFallbackCommand(
+      {
+        ...automatic,
+        blockedModelSelection: {
+          instanceId: source.instanceId,
+          model: "source",
+          options: [{ id: "reasoningEffort", value: effort }],
+        },
+      },
+      [source, backups],
+      nowMs,
+    );
+    assert(result?.type === "message.dispatch");
+    assert.equal(result.modelSelection?.model, expected);
+  }
+  assert.isNull(limitFallbackCommand(automatic, [source], nowMs));
+  const local = {
+    ...provider,
+    instanceId: ProviderInstanceId.make("opencode_lm_studio"),
+    driver: ProviderDriverKind.make("opencode"),
+    models: [{ slug: "lmstudio/gemma", name: "Gemma", isCustom: false, capabilities: null }],
+  };
+  const secondFailure = {
+    ...automatic,
+    usageLimitFallback: { from: backups.instanceId, target: "automatic" as const },
+    priorHandoffLimits: [
+      { instanceId: source.instanceId, resetAt: new Date(nowMs + 60_000).toISOString() },
+    ],
+  };
+  const localHandoff = limitFallbackCommand(secondFailure, [source, backups, local], nowMs);
+  assert(localHandoff?.type === "message.dispatch");
+  assert.equal(localHandoff.modelSelection?.model, "lmstudio/gemma");
+  assert.include(localHandoff.text, "to Gemma");
+  const cloudHandoff = limitFallbackCommand(
+    secondFailure,
+    [source, backups, local],
+    nowMs + 60_000,
+  );
+  assert(cloudHandoff?.type === "message.dispatch");
+  assert.equal(cloudHandoff.modelSelection?.instanceId, source.instanceId);
+  assert.isNull(
+    limitFallbackCommand(
+      {
+        ...secondFailure,
+        blockedModelSelection: {
+          instanceId: source.instanceId,
+          model: "source",
+          options: [{ id: "reasoningEffort", value: "high" }],
+        },
+      },
+      [source, backups, local],
+      nowMs,
+    ),
+  );
+});
+
+it("selects from approved tiers using the blocked turn's effort", () => {
+  const from = ProviderInstanceId.make("codex");
+  const instanceId = ProviderInstanceId.make("gemini");
+  const target = {
+    quick: { instanceId, model: "quick" },
+    standard: { instanceId, model: "balanced" },
+    complex: { instanceId, model: "complex" },
+  };
+  const fallback = { from, target };
+  for (const [value, expected] of [
+    ["low", target.quick],
+    ["medium", target.standard],
+    ["high", target.complex],
+    ["ultra", target.complex],
+  ] as const) {
+    assert.deepEqual(
+      fallbackTargetForTurn(fallback, {
+        instanceId: from,
+        model: "source",
+        options: [{ id: "reasoningEffort", value }],
+      }),
+      expected,
+    );
+  }
+  assert.deepEqual(fallbackTargetForTurn(fallback, undefined), target.standard);
+});
+
+it("respects fallback mode (chain, wait) and allowLocalFallback preferences", () => {
+  const sourceId = ProviderInstanceId.make("codex");
+  const geminiId = ProviderInstanceId.make("antigravity");
+  const localId = ProviderInstanceId.make("opencode_lm_studio");
+  const baseProvider = {
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready" as const,
+    auth: { status: "authenticated" as const },
+    checkedAt: new Date(nowMs).toISOString(),
+    slashCommands: [],
+    skills: [],
+  };
+  const source: ServerProvider = {
+    ...baseProvider,
+    instanceId: sourceId,
+    driver: ProviderDriverKind.make("codex"),
+    models: [{ slug: "gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+  };
+  const gemini: ServerProvider = {
+    ...baseProvider,
+    instanceId: geminiId,
+    driver: ProviderDriverKind.make("antigravity"),
+    models: [
+      { slug: "gemini-helium", name: "Gemini Helium", isCustom: false, capabilities: null },
+      { slug: "gemini-hydrogen", name: "Gemini Hydrogen", isCustom: false, capabilities: null },
+    ],
+  };
+  const local: ServerProvider = {
+    ...baseProvider,
+    instanceId: localId,
+    driver: ProviderDriverKind.make("opencode"),
+    models: [{ slug: "lmstudio/gemma", name: "Gemma", isCustom: false, capabilities: null }],
+  };
+  const thread = {
+    ...failedThread(HOUR_MS, -HOUR_MS),
+    usageLimitResetAt: null,
+    usageLimitFallback: { from: sourceId, target: "automatic" as const },
+  };
+  // wait mode disables automatic switching
+  assert.isNull(limitFallbackCommand(thread, [source, gemini, local], nowMs, { mode: "wait" }));
+  // chain mode picks the first available model in order
+  const chainFirst = limitFallbackCommand(thread, [source, gemini, local], nowMs, {
+    mode: "chain",
+    chain: [
+      { instanceId: geminiId, model: "missing-model" },
+      { instanceId: localId, model: "lmstudio/gemma" },
+      { instanceId: geminiId, model: "gemini-hydrogen" },
+    ],
+    allowLocalFallback: true,
+  });
+  assert(chainFirst?.type === "message.dispatch");
+  assert.deepEqual(chainFirst.modelSelection, { instanceId: localId, model: "lmstudio/gemma" });
+  // disallowing local skips local entries in chain mode
+  const chainNoLocal = limitFallbackCommand(thread, [source, gemini, local], nowMs, {
+    mode: "chain",
+    chain: [
+      { instanceId: localId, model: "lmstudio/gemma" },
+      { instanceId: geminiId, model: "gemini-hydrogen" },
+    ],
+    allowLocalFallback: false,
+  });
+  assert(chainNoLocal?.type === "message.dispatch");
+  assert.deepEqual(chainNoLocal.modelSelection, {
+    instanceId: geminiId,
+    model: "gemini-hydrogen",
+  });
+  // chain mode returns null rather than switching to an unlisted model
+  assert.isNull(
+    limitFallbackCommand(thread, [source, gemini, local], nowMs, {
+      mode: "chain",
+      chain: [{ instanceId: localId, model: "lmstudio/gemma" }],
+      allowLocalFallback: false,
+    }),
+  );
+  // dynamic mode skips local when allowLocalFallback is false
+  assert.isNull(
+    limitFallbackCommand(thread, [source, local], nowMs, {
+      mode: "dynamic",
+      allowLocalFallback: false,
+    }),
+  );
+});
+
+it("prefers switching to a separate account of the same driver before another driver", () => {
+  const proId = ProviderInstanceId.make("antigravity_mgravity");
+  const personalId = ProviderInstanceId.make("antigravity");
+  const codexId = ProviderInstanceId.make("codex");
+  const baseProvider = {
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready" as const,
+    checkedAt: new Date(nowMs).toISOString(),
+    slashCommands: [],
+    skills: [],
+  };
+  const pro: ServerProvider = {
+    ...baseProvider,
+    instanceId: proId,
+    driver: ProviderDriverKind.make("antigravity"),
+    displayName: "Mgravity",
+    auth: { status: "authenticated", email: "pro@example.com" },
+    models: [
+      { slug: "gemini-carbon", name: "Gemini Carbon", isCustom: false, capabilities: null },
+    ],
+  };
+  const personal: ServerProvider = {
+    ...baseProvider,
+    instanceId: personalId,
+    driver: ProviderDriverKind.make("antigravity"),
+    displayName: "Antigravity",
+    auth: { status: "authenticated", email: "personal@example.com" },
+    models: [
+      { slug: "gemini-hydrogen", name: "Gemini Hydrogen", isCustom: false, capabilities: null },
+    ],
+  };
+  const codex: ServerProvider = {
+    ...baseProvider,
+    instanceId: codexId,
+    driver: ProviderDriverKind.make("codex"),
+    auth: { status: "authenticated", email: "personal@example.com" },
+    models: [{ slug: "gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+  };
+  const thread = {
+    ...failedThread(HOUR_MS, -HOUR_MS),
+    usageLimitResetAt: null,
+    usageLimitFallback: { from: proId, target: "automatic" as const },
+  };
+  // Distinct account on same driver is picked first.
+  const switched = limitFallbackCommand(thread, [pro, codex, personal], nowMs, {
+    mode: "dynamic",
+  });
+  assert(switched?.type === "message.dispatch");
+  assert.deepEqual(switched.modelSelection, { instanceId: personalId, model: "gemini-hydrogen" });
+
+  // Duplicate instance sharing the exact same email is skipped.
+  const duplicateLogin: ServerProvider = {
+    ...personal,
+    auth: { status: "authenticated", email: "PRO@example.com" },
+  };
+  const skippedSameAccount = limitFallbackCommand(thread, [pro, duplicateLogin, codex], nowMs, {
+    mode: "dynamic",
+  });
+  assert(skippedSameAccount?.type === "message.dispatch");
+  assert.deepEqual(skippedSameAccount.modelSelection, { instanceId: codexId, model: "gpt-5" });
+
+  // Chain mode with preferSameProviderAccount tries alternate account of X first, then ordered Y, then local Z only if complexity allows.
+  const localId = ProviderInstanceId.make("opencode_lm_studio");
+  const local: ServerProvider = {
+    ...baseProvider,
+    instanceId: localId,
+    driver: ProviderDriverKind.make("opencode"),
+    auth: { status: "authenticated" },
+    models: [{ slug: "lmstudio/gemma", name: "Gemma", isCustom: false, capabilities: null }],
+  };
+  const chainOrder = [
+    { instanceId: codexId, model: "gpt-5" },
+    { instanceId: localId, model: "lmstudio/gemma" },
+  ];
+  const chainSiblingFirst = limitFallbackCommand(thread, [pro, personal, codex, local], nowMs, {
+    mode: "chain",
+    chain: chainOrder,
+    preferSameProviderAccount: true,
+    allowLocalFallback: true,
+    localMaxComplexity: "quick",
+  });
+  assert(chainSiblingFirst?.type === "message.dispatch");
+  assert.deepEqual(chainSiblingFirst.modelSelection, {
+    instanceId: personalId,
+    model: "gemini-hydrogen",
+  });
+
+  // When alternate account & Y are skipped, local Z runs for quick tasks but waits for reset on standard/complex tasks.
+  const localOnlyChain = [{ instanceId: localId, model: "lmstudio/gemma" }];
+  const easyLocal = limitFallbackCommand(
+    {
+      ...thread,
+      blockedModelSelection: {
+        instanceId: proId,
+        model: "gemini-carbon",
+        options: [{ id: "thought_level", value: "low" }],
+      },
+    },
+    [pro, local],
+    nowMs,
+    {
+      mode: "chain",
+      chain: localOnlyChain,
+      preferSameProviderAccount: true,
+      allowLocalFallback: true,
+      localMaxComplexity: "quick",
+    },
+  );
+  assert(easyLocal?.type === "message.dispatch");
+  assert.deepEqual(easyLocal.modelSelection, { instanceId: localId, model: "lmstudio/gemma" });
+
+  assert.isNull(
+    limitFallbackCommand(
+      {
+        ...thread,
+        blockedModelSelection: {
+          instanceId: proId,
+          model: "gemini-carbon",
+          options: [{ id: "thought_level", value: "medium" }],
+        },
+      },
+      [pro, local],
+      nowMs,
+      {
+        mode: "chain",
+        chain: localOnlyChain,
+        preferSameProviderAccount: true,
+        allowLocalFallback: true,
+        localMaxComplexity: "quick",
+      },
+    ),
+  );
+});
+
+it("honors providerOrder and disabledProviders in dynamic and chain modes", () => {
+  const proId = ProviderInstanceId.make("antigravity_mgravity");
+  const personalId = ProviderInstanceId.make("antigravity");
+  const codexId = ProviderInstanceId.make("codex");
+  const claudeId = ProviderInstanceId.make("claudeAgent");
+  const baseProvider = {
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready" as const,
+    checkedAt: new Date(nowMs).toISOString(),
+    slashCommands: [],
+    skills: [],
+  };
+  const pro: ServerProvider = {
+    ...baseProvider,
+    instanceId: proId,
+    driver: ProviderDriverKind.make("antigravity"),
+    displayName: "Mgravity",
+    auth: { status: "authenticated", email: "pro@example.com" },
+    models: [
+      { slug: "gemini-carbon", name: "Gemini Carbon", isCustom: false, capabilities: null },
+    ],
+  };
+  const personal: ServerProvider = {
+    ...baseProvider,
+    instanceId: personalId,
+    driver: ProviderDriverKind.make("antigravity"),
+    displayName: "Antigravity",
+    auth: { status: "authenticated", email: "personal@example.com" },
+    models: [
+      { slug: "gemini-hydrogen", name: "Gemini Hydrogen", isCustom: false, capabilities: null },
+    ],
+  };
+  const codex: ServerProvider = {
+    ...baseProvider,
+    instanceId: codexId,
+    driver: ProviderDriverKind.make("codex"),
+    auth: { status: "authenticated", email: "personal@example.com" },
+    models: [{ slug: "gpt-5", name: "GPT-5", isCustom: false, capabilities: null }],
+  };
+  const claude: ServerProvider = {
+    ...baseProvider,
+    instanceId: claudeId,
+    driver: ProviderDriverKind.make("claudeAgent"),
+    auth: { status: "authenticated", email: "personal@example.com" },
+    models: [{ slug: "claude-sonnet", name: "Sonnet", isCustom: false, capabilities: null }],
+  };
+  const thread = {
+    ...failedThread(HOUR_MS, -HOUR_MS),
+    usageLimitResetAt: null,
+    usageLimitFallback: { from: proId, target: "automatic" as const },
+  };
+
+  // Explicit providerOrder puts Claude ahead of Codex when same-provider preference is off.
+  const ordered = limitFallbackCommand(thread, [pro, codex, claude], nowMs, {
+    mode: "dynamic",
+    preferSameProviderAccount: false,
+    providerOrder: [claudeId, codexId],
+  });
+  assert(ordered?.type === "message.dispatch");
+  assert.deepEqual(ordered.modelSelection, { instanceId: claudeId, model: "claude-sonnet" });
+
+  // Disabling the sibling account skips it and picks the next ordered provider.
+  const skippedSibling = limitFallbackCommand(thread, [pro, personal, codex, claude], nowMs, {
+    mode: "dynamic",
+    preferSameProviderAccount: true,
+    providerOrder: [personalId, codexId, claudeId],
+    disabledProviders: [personalId, codexId],
+  });
+  assert(skippedSibling?.type === "message.dispatch");
+  assert.deepEqual(skippedSibling.modelSelection, { instanceId: claudeId, model: "claude-sonnet" });
+
+  // Disabling a provider also skips it in chain mode.
+  const chainSkipped = limitFallbackCommand(thread, [pro, personal, codex, claude], nowMs, {
+    mode: "chain",
+    preferSameProviderAccount: true,
+    chain: [
+      { instanceId: codexId, model: "gpt-5" },
+      { instanceId: claudeId, model: "claude-sonnet" },
+    ],
+    disabledProviders: [personalId, codexId],
+  });
+  assert(chainSkipped?.type === "message.dispatch");
+  assert.deepEqual(chainSkipped.modelSelection, { instanceId: claudeId, model: "claude-sonnet" });
 });

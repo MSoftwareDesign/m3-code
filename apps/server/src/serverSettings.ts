@@ -372,6 +372,9 @@ export class ServerSettingsService extends Context.Service<
     readonly updateSettings: (
       patch: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly claimAutomaticCodexReset: (
+      until: string,
+    ) => Effect.Effect<boolean, ServerSettingsError>;
 
     readonly updateProviderInstance: (
       mutation: ProviderInstanceMutation,
@@ -442,6 +445,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
       ),
+    claimAutomaticCodexReset: (until) =>
+      Ref.modify(currentSettingsRef, (current) => applyAutomaticCodexResetClaim(current, until)),
     updateProviderInstance: (mutation, patch = {}) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
@@ -462,6 +467,24 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 });
 
 /** Test settings; `managedPolicy` only tells consumers a policy applies, it does not lock values. */
+function applyAutomaticCodexResetClaim(
+  current: ServerSettings,
+  until: string,
+): readonly [boolean, ServerSettings] {
+  if (current.automaticCodexResetUntil !== until) return [false, current];
+  const remaining = current.automaticCodexResetRemaining ?? 1;
+  if (remaining <= 0) {
+    return [
+      false,
+      { ...current, automaticCodexResetUntil: null, automaticCodexResetRemaining: null },
+    ];
+  }
+  const nextRemaining = remaining - 1;
+  return nextRemaining <= 0
+    ? [true, { ...current, automaticCodexResetUntil: null, automaticCodexResetRemaining: null }]
+    : [true, { ...current, automaticCodexResetRemaining: nextRemaining }];
+}
+
 export const layerTest = (
   overrides: DeepPartial<ServerSettings> = {},
   managedPolicy?: ManagedPolicySummary,
@@ -1753,6 +1776,16 @@ const make = Effect.gen(function* () {
           Effect.as(applyServerSettingsPatch(current, patch)),
         ),
       ),
+    claimAutomaticCodexReset: (until) =>
+      Effect.gen(function* () {
+        let claimed = false;
+        yield* updateAndPersistSettings({ automaticCodexResetUntil: null }, (current) => {
+          const [ok, next] = applyAutomaticCodexResetClaim(current, until);
+          claimed = ok;
+          return Effect.succeed(next);
+        });
+        return claimed;
+      }),
     updateProviderInstance: (mutation, patch = {}) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {

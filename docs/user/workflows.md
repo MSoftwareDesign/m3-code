@@ -8,6 +8,8 @@ Use a **scheduled task** for a single prompt on a timer or webhook; use a **work
 
 Turn on **Settings → Labs → Workflows** on the server that will run them (or set `"workflowsEnabled": true` in `~/.t3/userdata/settings.json` on headless servers). Existing runs pause while disabled and resume when re-enabled.
 
+For staged model and reasoning changes, open **Workflows → Definitions → New model pipeline** and save the template. Return to the definitions list and open **Run model pipeline**. Select a project, give each stage a brief, and choose its provider and thinking level. When you give a stage an alternate model, also select a model to choose between the two. Include LM Studio only when its model is configured as a provider for agent steps. Each stage has its own thread, model label, and structured handoff. You can also install the [pipeline definition](../examples/m3-model-pipeline.ts) and start it from the CLI.
+
 ## Create a workflow
 
 Place `.ts` files in `~/.t3/workflows/` (or the path in `T3CODE_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.

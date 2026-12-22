@@ -117,13 +117,42 @@ export function focusedClipboard(): Clipboard {
   return (focusedThreadPopout()?.window.navigator ?? navigator).clipboard;
 }
 
+function flashPopoutWindow(child: Window): void {
+  const doc = child.document;
+  if (!doc?.body) return;
+  const existing = doc.getElementById("m3-popout-highlight");
+  existing?.remove();
+  const overlay = doc.createElement("div");
+  overlay.id = "m3-popout-highlight";
+  overlay.setAttribute("aria-hidden", "true");
+  overlay.style.cssText = [
+    "position:fixed",
+    "inset:2px",
+    "border-radius:14px",
+    "border:4px solid #f97316",
+    "box-shadow:0 0 0 2px rgba(249,115,22,0.35), inset 0 0 24px rgba(249,115,22,0.18)",
+    "pointer-events:none",
+    "z-index:2147483647",
+    "opacity:1",
+    "transition:opacity 0.55s ease-out",
+  ].join(";");
+  doc.body.appendChild(overlay);
+  child.setTimeout(() => {
+    overlay.style.opacity = "0";
+    child.setTimeout(() => overlay.remove(), 600);
+  }, 850);
+}
+
 /**
  * Raises the thread's window, and says whether it has one. A page cannot raise an Electron window
  * by itself.
  */
 export function revealThreadPopout(threadRef: ScopedThreadRef): boolean {
   const popout = findThreadPopout(threadRef);
-  if (popout) void window.desktopBridge?.revealThreadPopout(popout.name);
+  if (popout) {
+    void window.desktopBridge?.revealThreadPopout(popout.name);
+    flashPopoutWindow(popout.window);
+  }
   return popout !== undefined;
 }
 

@@ -1,4 +1,6 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
+import { ensureLocalModelServer } from "./ensureLocalModelServer.ts";
+import { isLocalFallbackModel } from "./usageLimitRecovery.ts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -939,6 +941,17 @@ export const layer: Layer.Layer<
       }
       if (projection.thread.deletedAt != null || run.status !== "starting") {
         return;
+      }
+      if (isLocalFallbackModel(run.providerInstanceId, run.modelSelection.model)) {
+        yield* ensureLocalModelServer.pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.local-model-server.ensure-failed", {
+              threadId,
+              runId,
+              cause,
+            }),
+          ),
+        );
       }
       captureStartingRun(run);
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);

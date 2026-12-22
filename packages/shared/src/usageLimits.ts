@@ -24,6 +24,17 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+export function antigravityWindowAppliesToModel(
+  provider: Pick<ServerProvider, "models">,
+  window: Pick<ServerProviderUsageWindow, "id" | "label">,
+  model: string,
+): boolean {
+  const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+  const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+  const { rank } = antigravityWindowGroup(window);
+  return rank === 2 || family === undefined || (rank === 0) === (family === "gemini");
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -48,20 +59,8 @@ export function exhaustedUsageWindow(
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
-    case "antigravity": {
-      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          (pool === "gemini") === (family === "gemini")
-        );
-      });
-    }
+    case "antigravity":
+      return exhausted.find((window) => antigravityWindowAppliesToModel(provider, window, model));
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
       const hasPlanWindows = windows.some(
@@ -608,6 +607,7 @@ function antigravityWindowGroup(window: Pick<ServerProviderUsageWindow, "id" | "
   if (
     idPrefix === "3p" ||
     idPrefix?.startsWith("3p-") ||
+    labelGroup?.startsWith("third-party") ||
     labelGroup?.includes("claude") ||
     labelGroup?.includes("gpt")
   ) {

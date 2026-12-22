@@ -375,6 +375,12 @@ export const WorkflowAnswerInput = Schema.Struct({
 
 export const WorkflowRunResumeInput = Schema.Struct({ runId: Schema.String });
 
+export const WorkflowRunStartInput = Schema.Struct({
+  workflow: Schema.Literal("m3-model-pipeline"),
+  input: Schema.Json,
+  idempotencyKey: Schema.NonEmptyString,
+});
+
 export const WorkflowRunCancelInput = Schema.Struct({
   runId: Schema.String,
   reason: Schema.optional(Schema.String),

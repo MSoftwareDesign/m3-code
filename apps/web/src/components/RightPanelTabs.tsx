@@ -137,6 +137,9 @@ import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { textDirection } from "~/textDirection";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { popOutThread } from "~/threadPopoutActions";
+import { useSideChatAccent } from "./chat/sideChatAccent";
+import { useSideChatSyncStatus } from "./chat/sideChatSync.logic";
 
 export interface RightPanelTabsHandle {
   closeSelectedTabs: () => boolean;
@@ -223,7 +226,7 @@ function shouldOpenDefaultBrowserProfileFromMenuClick(pointerType: string | unde
 }
 
 const SURFACE_DISABLED_REASONS = {
-  browser: msg("Browser previews are only available in the T3 Code desktop app."),
+  browser: msg("Browser previews are only available in the M3 Code desktop app."),
   terminal: msg("Terminal surfaces are only available from a project thread."),
   files: msg("Files are only available when a project is open."),
   diff: msg("Diff is only available for server threads in Git repositories."),
@@ -263,6 +266,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
 
 type TabContextMenuAction =
   | "open-in-main-view"
+  | "open-in-new-window"
   | "keep-open"
   | "rename"
   | "copy-path"
@@ -271,7 +275,6 @@ type TabContextMenuAction =
   | "close"
   | "close-selected"
   | "close-others"
-  | "close-to-right"
   | "close-all";
 
 const TAB_SCROLL_EDGE_TOLERANCE = 1;
@@ -1012,6 +1015,7 @@ function SortableTabList(props: {
   selectedIds: readonly string[];
   onClearSelection: () => void;
   onMove: RightPanelTabsProps["onMoveSurfaces"];
+  environmentId: EnvironmentId | null;
   children: ReactNode;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -1024,14 +1028,25 @@ function SortableTabList(props: {
     };
   }, []);
   const surfaceIds = props.surfaces.map((surface) => surface.id);
-  const { onMove, selectedIds } = props;
+  const { onMove, selectedIds, environmentId } = props;
   const strategy = tabSortingStrategy(
     surfaceIds.findIndex((id) => id === selectedIds[0]),
     selectedIds.length,
   );
-  const handleDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!mounted.current || !over) return;
+  const handleDragEnd = ({ active, over, delta }: DragEndEvent) => {
+    if (!mounted.current) return;
     const activeId = String(active.id);
+    const activeSurface = props.surfaces.find((surface) => surface.id === activeId);
+    // Dragging a side-chat tab vertically away from the tab strip pops it into its own window.
+    if (
+      activeSurface?.kind === "thread" &&
+      environmentId !== null &&
+      Math.abs(delta.y) > 48
+    ) {
+      popOutThread(scopeThreadRef(environmentId, activeSurface.threadId));
+      return;
+    }
+    if (!over) return;
     const targetId = String(over.id);
     const movingIds = selectedIds.includes(activeId) ? selectedIds : [activeId];
     if (!movingIds.includes(targetId)) onMove?.(movingIds, targetId);
@@ -1050,6 +1065,34 @@ function SortableTabList(props: {
         {props.children}
       </SortableContext>
     </DndContext>
+  );
+}
+
+function SideChatTabSyncDot({
+  environmentId,
+  sideChatShell,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly sideChatShell: EnvironmentThreadShell;
+}) {
+  const gt = useGT();
+  const parentRef =
+    sideChatShell.lineage.parentThreadId !== null
+      ? scopeThreadRef(environmentId, sideChatShell.lineage.parentThreadId)
+      : null;
+  const parentShell = useQuietThreadShell(parentRef);
+  const sync = useSideChatSyncStatus(
+    scopeThreadRef(environmentId, sideChatShell.id),
+    sideChatShell.createdAt,
+    parentShell,
+  );
+  if (sync.status !== "parent-updated") return null;
+  return (
+    <span
+      title={gt`Parent thread updated since last sync`}
+      className="size-1.5 shrink-0 rounded-full bg-amber-500"
+      aria-label={gt`Parent updated`}
+    />
   );
 }
 
@@ -1093,6 +1136,7 @@ function RightPanelTab(
   },
 ) {
   const gt = useGT();
+  const sideChatAccent = useSideChatAccent();
   const messages = useMessages();
   const {
     surface,
@@ -1238,11 +1282,22 @@ function RightPanelTab(
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
               <span
-                className={cn("truncate", isPreviewFileSurface(surface) && "italic")}
+                className={cn(
+                  "truncate",
+                  isPreviewFileSurface(surface) && "italic",
+                  sideChatShell?.lineage.sideChat === true &&
+                    props.active && ["font-medium", sideChatAccent.tabText],
+                )}
                 dir={sideChatShell === null ? undefined : textDirection(title)}
               >
                 {title}
               </span>
+              {sideChatShell?.lineage.sideChat === true && props.environmentId !== null ? (
+                <SideChatTabSyncDot
+                  environmentId={props.environmentId}
+                  sideChatShell={sideChatShell}
+                />
+              ) : null}
             </button>
           }
           label={
@@ -1526,6 +1581,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if ((surface.kind === "thread" || surface.kind === "linked-thread") && props.onOpenInMainView) {
       items.push({ id: "open-in-main-view", label: gt`Open in main view` });
     }
+    if (surface.kind === "thread" && props.environmentId !== null) {
+      items.push({ id: "open-in-new-window", label: gt`Open in new window` });
+    }
     if (isPreviewFileSurface(surface) && props.onKeepFile) {
       items.push({ id: "keep-open", label: gt`Keep open` });
     }
@@ -1564,11 +1622,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         disabled: props.surfaces.length <= 1,
       },
       {
-        id: "close-to-right",
-        label: gt`Close to the right`,
-        disabled: surfaceIndex >= props.surfaces.length - 1,
-      },
-      {
         id: "close-all",
         label: gt`Close all`,
         disabled: props.surfaces.length === 0,
@@ -1584,6 +1637,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       case "open-in-main-view":
         if (surface.kind === "thread" || surface.kind === "linked-thread") {
           props.onOpenInMainView?.(surface);
+        }
+        break;
+      case "open-in-new-window":
+        if (surface.kind === "thread" && props.environmentId !== null) {
+          popOutThread(scopeThreadRef(props.environmentId, surface.threadId));
         }
         break;
       case "keep-open":
@@ -1620,9 +1678,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         break;
       case "close-others":
         props.onCloseOtherSurfaces(surface);
-        break;
-      case "close-to-right":
-        props.onCloseSurfacesToRight(surface);
         break;
       case "close-all":
         props.onCloseAllSurfaces();
@@ -1783,6 +1838,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                 selectedIds={selectedIds}
                 onClearSelection={clearSelection}
                 onMove={props.onMoveSurfaces}
+                environmentId={props.environmentId}
               >
                 {props.surfaces.map((surface) => {
                   const previewTabId = previewTabIdOf(surface, props.previewSessions);

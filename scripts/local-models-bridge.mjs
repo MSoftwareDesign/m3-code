@@ -5,18 +5,30 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 
 const origin = "t3code://app";
-const token = Buffer.from(NodeFS.readFileSync(process.argv[2], "utf8").trim());
+const token = Buffer.from(
+  process.env.M3_LOCAL_MODELS_TOKEN ?? NodeFS.readFileSync(process.argv[2], "utf8").trim(),
+);
+if (token.length < 32) throw new Error("Local model management requires an authentication token.");
 
 function authorized(value) {
   if (typeof value !== "string") return false;
   const provided = Buffer.from(value);
   return provided.length === token.length && NodeCrypto.timingSafeEqual(provided, token);
 }
-const managementPort = 12345;
+const managementPort = process.send ? 0 : 12345;
 const ramBytes = NodeOS.totalmem();
 const supportsMlx = NodeOS.type() === "Darwin" && NodeOS.machine() === "arm64";
+const safeContextCapForRam = (bytes) => {
+  const GiB = 1024 ** 3;
+  if (!Number.isFinite(bytes) || bytes < 16 * GiB) return 16_384;
+  if (bytes < 24 * GiB) return 32_768;
+  return 65_536;
+};
+const maxSafeContextLength = safeContextCapForRam(ramBytes);
 const lmStudio = "http://127.0.0.1:1234";
 const operations = new Set(["download", "load", "unload", "chat"]);
 const maxBodyBytes = 4096;
@@ -24,6 +36,34 @@ const maxBodyBytes = 4096;
 const presetsDirectory = NodePath.join(NodeOS.homedir(), ".lmstudio", "config-presets");
 const presetSuffix = ".preset.json";
 const maxPresetBytes = 131072;
+const run = promisify(execFile);
+const lms = NodePath.join(NodeOS.homedir(), ".lmstudio", "bin", "lms");
+let startingServer;
+let checkedServerAt = 0;
+
+async function ensureLocalServer() {
+  if (Date.now() - checkedServerAt < 5_000) return;
+  startingServer ??= (async () => {
+    try {
+      const response = await fetch(`${lmStudio}/api/v1/models`, {
+        signal: AbortSignal.timeout(1_500),
+        redirect: "error",
+      });
+      await response.body?.cancel();
+    } catch (error) {
+      if (error.cause?.code !== "ECONNREFUSED") throw error;
+      await NodeFS.promises.access(lms, NodeFS.constants.X_OK);
+      await run(lms, ["daemon", "up"], { timeout: 25_000 });
+      await run(lms, ["server", "start", "--bind", "127.0.0.1", "--port", "1234"], {
+        timeout: 15_000,
+      });
+    }
+    checkedServerAt = Date.now();
+  })().finally(() => {
+    startingServer = undefined;
+  });
+  await startingServer;
+}
 
 async function readChatPreset(id) {
   if (typeof id !== "string" || !id.endsWith(presetSuffix) || NodePath.basename(id) !== id) {
@@ -210,11 +250,11 @@ function respond(response, status, body) {
   response.end(JSON.stringify(body));
 }
 
-NodeHttp.createServer(async (request, response) => {
+const server = NodeHttp.createServer(async (request, response) => {
   const requestOrigin = request.headers.origin;
   if (
     (requestOrigin && requestOrigin !== origin && requestOrigin !== "null") ||
-    request.headers.host !== `127.0.0.1:${managementPort}`
+    request.headers.host !== `127.0.0.1:${server.address()?.port}`
   ) {
     respond(response, 403, { error: "This service is available from T3 desktop." });
     return;
@@ -323,6 +363,23 @@ NodeHttp.createServer(async (request, response) => {
           ...preset?.options,
           stream: true,
         });
+      } else if (operation === "load") {
+        const loadPayload = { model: value };
+        if (input.context_length !== undefined && input.context_length !== null) {
+          const ctx = Number(input.context_length);
+          if (!Number.isInteger(ctx) || ctx < 1024 || ctx > 262_144) {
+            throw new Error("Invalid context_length.");
+          }
+          loadPayload.context_length = Math.min(ctx, maxSafeContextLength);
+        }
+        if (input.ttl !== undefined && input.ttl !== null && input.ttl !== 0) {
+          const ttl = Number(input.ttl);
+          if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86_400) {
+            throw new Error("Invalid idle ttl (must be 60–86400 seconds).");
+          }
+          loadPayload.ttl = ttl;
+        }
+        body = JSON.stringify(loadPayload);
       } else {
         body = JSON.stringify({ [key]: value, quantization });
       }
@@ -389,6 +446,7 @@ NodeHttp.createServer(async (request, response) => {
       return;
     }
     const localPath = operation === "chat" ? "/v1/chat/completions" : `/api/v1${path}`;
+    await ensureLocalServer();
     const controller = new AbortController();
     if (operation === "chat") response.once("close", () => controller.abort());
     const upstream = await fetch(`${lmStudio}${localPath}`, {
@@ -421,4 +479,7 @@ NodeHttp.createServer(async (request, response) => {
           : "LM Studio did not respond on this Mac.",
     });
   }
-}).listen(managementPort, "127.0.0.1");
+}).listen(managementPort, "127.0.0.1", () => {
+  process.send?.({ port: server.address().port });
+});
+if (process.send) process.once("disconnect", () => process.exit(0));

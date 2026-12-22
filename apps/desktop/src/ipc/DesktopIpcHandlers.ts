@@ -59,6 +59,11 @@ import {
   restartAudioService,
   openSystemSettings,
   checkSystemPermission,
+  checkPeekabooStatus,
+  hasInternalBattery,
+  systemSleep,
+  captureLiveScreenPreview,
+  getLiveScreenPreviewSource,
   pasteAsText,
   probeRemoteEditors,
   revealWindow,
@@ -180,6 +185,11 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(cancelProviderAuthCallback);
   yield* ipc.handle(openSystemSettings);
   yield* ipc.handle(checkSystemPermission);
+  yield* ipc.handle(checkPeekabooStatus);
+  yield* ipc.handle(hasInternalBattery);
+  yield* ipc.handle(systemSleep);
+  yield* ipc.handle(captureLiveScreenPreview);
+  yield* ipc.handle(getLiveScreenPreviewSource);
   yield* ipc.handle(appleSpeechAvailable);
   yield* ipc.handle(appleSpeechPrepare);
   yield* ipc.handle(appleSpeechTranscribe);

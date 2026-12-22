@@ -3,10 +3,7 @@ name: Publish M3 Code for macOS
 on:
   push:
     branches: [m3]
-    paths:
-      - ".github/workflows/m3-release.yml"
-      - "scripts/*m3-release*"
-      - "apps/web/src/data/chatGptArchiveFolders.json"
+    paths: [M3_VERSION]
   workflow_dispatch:
     inputs:
       version:
@@ -15,6 +12,10 @@ on:
         required: true
       publish:
         description: "Publish the DMG and update the cask"
+        type: boolean
+        default: true
+      signed:
+        description: "Sign, notarize, and publish the M3 update feed"
         type: boolean
         default: true
 
@@ -37,11 +38,12 @@ jobs:
             apps/web/src/data/chatGptArchiveFolders.json
           sparse-checkout-cone-mode: false
       - run: |
-          bash -n scripts/package-m3-release.sh scripts/publish-m3-release.sh
+          bash -n scripts/package-m3-release.sh
+          bash -n scripts/publish-m3-release.sh
           test "$(jq -c . apps/web/src/data/chatGptArchiveFolders.json)" = "[]"
 
   release:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/m3'
+    if: github.ref == 'refs/heads/m3'
     needs: validate
     permissions:
       contents: write
@@ -61,10 +63,12 @@ jobs:
 
       - name: Validate release inputs
         env:
-          VERSION: ${{ inputs.version }}
+          MANUAL_VERSION: ${{ inputs.version }}
         run: |
+          VERSION="${MANUAL_VERSION:-$(cat M3_VERSION)}"
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(jq -c . apps/web/src/data/chatGptArchiveFolders.json)" = "[]"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           shasum -a 256 assets/prod/black-macos-1024.png
 
       - uses: ./.github/actions/setup-ci-deps
@@ -77,22 +81,52 @@ jobs:
           targets: aarch64-apple-darwin
 
       - name: Build standalone app
-        env:
-          VERSION: ${{ inputs.version }}
+        if: github.event_name == 'workflow_dispatch' && !inputs.signed
         run: |
           vp run dist:desktop:artifact --platform mac --arch arm64 --target dir \
             --build-version "$VERSION" --output-dir "$RUNNER_TEMP/m3-build"
 
       - name: Create preview installer
-        env:
-          VERSION: ${{ inputs.version }}
+        if: github.event_name == 'workflow_dispatch' && !inputs.signed
         run: |
           bash scripts/package-m3-release.sh "$RUNNER_TEMP/m3-build" "$RUNNER_TEMP/m3-release" "$VERSION"
 
+      - name: Build signed M3 installer and update feed
+        if: github.event_name == 'push' || inputs.signed
+        env:
+          CSC_LINK: ${{ secrets.M3_DEVELOPER_ID_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.M3_DEVELOPER_ID_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.M3_NOTARY_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.M3_NOTARY_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.M3_NOTARY_ISSUER }}
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: MSoftwareDesign/m3-code
+        run: |
+          set -euo pipefail
+          : "${CSC_LINK:?Missing Developer ID certificate}" "${CSC_KEY_PASSWORD:?Missing certificate password}"
+          : "${APPLE_API_KEY_BASE64:?Missing notary API key}" "${APPLE_API_KEY_ID:?Missing key ID}" "${APPLE_API_ISSUER:?Missing issuer}"
+          unset ELECTRON_BUILDER_DISABLE_CODE_SIGNING
+          export APPLE_API_KEY="$RUNNER_TEMP/m3-notary.p8"
+          umask 077
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
+          vp run dist:desktop:artifact --platform mac --arch arm64 --target dmg --signed \
+            --build-version "$VERSION" --output-dir "$RUNNER_TEMP/m3-build"
+          app="$RUNNER_TEMP/m3-build/mac-arm64/M3 Code.app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
+          grep -q 'MSoftwareDesign' "$app/Contents/Resources/app-update.yml"
+          grep -q 'm3-code' "$app/Contents/Resources/app-update.yml"
+          codesign --verify --deep --strict "$app"
+          xcrun stapler validate "$app"
+          mkdir -p "$RUNNER_TEMP/m3-release"
+          cd "$RUNNER_TEMP/m3-build"
+          cp "M3-Code-$VERSION-arm64.dmg" "M3-Code-$VERSION-arm64.zip" latest-mac.yml "$RUNNER_TEMP/m3-release/"
+          find . -maxdepth 1 -name "M3-Code-$VERSION-arm64.*.blockmap" -exec cp {} "$RUNNER_TEMP/m3-release/" \;
+          cd "$RUNNER_TEMP/m3-release"
+          shasum -a 256 "M3-Code-$VERSION-arm64.dmg" "M3-Code-$VERSION-arm64.zip" latest-mac.yml > SHA256SUMS
+
       - name: Publish release and update cask
-        if: inputs.publish
+        if: github.event_name == 'push' || (inputs.publish && inputs.signed)
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
         run: |
           bash scripts/publish-m3-release.sh "$RUNNER_TEMP/m3-release" "$VERSION"

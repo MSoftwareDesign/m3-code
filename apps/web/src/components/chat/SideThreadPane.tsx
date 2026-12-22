@@ -55,6 +55,9 @@ import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
+import { cn } from "~/lib/utils";
+import { moveSideChatToTrash, restoreSideChatFromTrash } from "./sideChatTrashStore";
+import { useSideChatAccent } from "./sideChatAccent";
 import { AgentElapsed } from "./AgentElapsed";
 import { BackgroundThreadContext } from "./backgroundThread";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
@@ -191,10 +194,13 @@ export default function SideThreadPane(props: {
     ownerParentId !== null && ownerParentId !== threadId
       ? scopeThreadRef(parentRef.environmentId, ownerParentId)
       : parentRef;
+  const ownerParentShell = useQuietThreadShell(ownerParentRef);
   const ownerParentProjection = useQuietThreadProjection(ownerParentRef)?.projection;
+  const ownerParentTitle = ownerParentShell?.title?.trim() || gt`Parent thread`;
   // A tab opens for side chats and subagents only, so an unloaded one is still one of them.
   const kind = sideThreadKindOf(threadMeta) ?? "subagent";
   const isSideChat = kind === "side-chat";
+  const sideChatAccent = useSideChatAccent();
   const canOperate = useEnvironmentScope(parentRef.environmentId, AuthOrchestrationOperateScope);
   const canOperateWorkflow = useAtomValue(
     orchestrationEnvironment.stopWorkflow.permissionAtom(parentRef.environmentId),
@@ -220,6 +226,25 @@ export default function SideThreadPane(props: {
 
   const deleteSideChat = async () => {
     if (!canOperate || shell === null || deleting) return;
+    if (shell.latestUserMessageAt !== null) {
+      moveSideChatToTrash({
+        environmentId: parentRef.environmentId,
+        parentThreadId: ownerParentRef.threadId,
+        threadId,
+        title: shell.title,
+      });
+      useRightPanelStore.getState().closeSurface(parentRef, surface.id);
+      toastManager.add({
+        type: "info",
+        title: gt`Moved to Recently deleted`,
+        description: gt`"${{ title: shell.title }}" will be kept for 30 days.`,
+        actionProps: {
+          children: gt`Undo`,
+          onClick: () => restoreSideChatFromTrash(parentRef.environmentId, threadId),
+        },
+      });
+      return;
+    }
     if (confirmThreadDelete) {
       const api = readLocalApi();
       if (!api) return;
@@ -348,8 +373,11 @@ export default function SideThreadPane(props: {
     >
       {isSideChat ? (
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-border pr-1 pl-3">
-          <h2 className="min-w-0 flex-1 truncate text-xs font-medium" dir={textDirection(title)}>
-            {title}
+          <h2
+            className={cn("min-w-0 flex-1 truncate text-xs font-semibold", sideChatAccent.text)}
+            dir={textDirection(ownerParentTitle)}
+          >
+            {gt`From`} {ownerParentTitle}
           </h2>
           <SharedTooltipTrigger
             render={

@@ -10,6 +10,8 @@ import {
 } from "react";
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
+import { popOutThread } from "../threadPopoutActions";
+
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
@@ -372,6 +374,19 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     window.addEventListener("keydown", onKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
       if (action === "sidebar.toggle") toggleSidebar();
+      if (action === "window.new") {
+        const match = /^\/([^/]+)\/([^/]+)$/.exec(router.state.location.pathname);
+        if (match?.[1] && match?.[2]) {
+          popOutThread({
+            environmentId: decodeURIComponent(match[1]!) as Parameters<
+              typeof popOutThread
+            >[0]["environmentId"],
+            threadId: decodeURIComponent(match[2]!) as Parameters<
+              typeof popOutThread
+            >[0]["threadId"],
+          });
+        }
+      }
     });
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);

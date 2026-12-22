@@ -1,3 +1,4 @@
+import { sleepScript } from "./sleepGuard";
 import {
   ContextMenuItemSchema,
   ContextMenuSource,
@@ -8,14 +9,26 @@ import {
   DesktopThemeSchema,
   EDITORS,
   EditorId,
+  LiveScreenPreviewResultSchema,
+  LiveScreenPreviewSourceSchema,
+  PeekabooHealthStatusSchema,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   REMOTE_CAPABLE_EDITOR_IDS,
   SystemSettingsPaneSchema,
   type DesktopEnvironmentBootstrap,
+  type LiveScreenPreviewResult,
+  type LiveScreenPreviewSource,
+  type PeekabooHealthStatus,
   type PickedThemeFile,
 } from "@t3tools/contracts";
+import { execFile as nodeExecFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { readFile, unlink } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { PROJECT_FAVICON_EXTENSIONS } from "@t3tools/shared/projectFavicon";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -547,7 +560,7 @@ export const openSystemSettings = DesktopIpc.makeIpcMethod({
     if (environment.platform !== "darwin") return false;
     const owner = Electron.BrowserWindow.getFocusedWindow();
     const opened = yield* shell.openSystemSettings(pane);
-    if (opened && environment.isPackaged) {
+    if (opened && environment.isPackaged && pane === "full-disk-access") {
       const permissions = yield* MacPermissions.MacPermissions;
       const isGranted = yield* safariPermissionCheck;
       yield* permissions.showHelper(pane, owner, isGranted);
@@ -740,11 +753,89 @@ export const checkSystemPermission = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL,
   payload: SystemSettingsPaneSchema,
   result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.window.checkSystemPermission")(function* () {
+  handler: Effect.fn("desktop.ipc.window.checkSystemPermission")(function* (pane) {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     if (environment.platform !== "darwin") return false;
+    if (pane !== "full-disk-access") return false;
     const check = yield* safariPermissionCheck;
     return yield* Effect.promise(check);
+  }),
+});
+
+const runPeekabooExec = promisify(nodeExecFile);
+
+export const checkPeekabooStatus = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CHECK_PEEKABOO_STATUS_CHANNEL,
+  payload: Schema.Void,
+  result: PeekabooHealthStatusSchema,
+  handler: Effect.fn("desktop.ipc.window.checkPeekabooStatus")(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const binaryPath = join(homedir(), ".local", "opt", "peekaboo", "current", "peekaboo");
+    if (environment.platform !== "darwin") {
+      return {
+        available: false,
+        binaryPath,
+        bridgeConnected: false,
+        permissions: [],
+        error: "Peekaboo is only available on macOS.",
+      } satisfies PeekabooHealthStatus;
+    }
+    return yield* Effect.tryPromise(async (): Promise<PeekabooHealthStatus> => {
+      const { stdout } = await runPeekabooExec(binaryPath, ["permissions", "status", "--json"], {
+        timeout: 6_000,
+        maxBuffer: 256 * 1024,
+        encoding: "utf8",
+      });
+      const parsed = JSON.parse(stdout) as {
+        readonly data?: {
+          readonly permissions?: ReadonlyArray<{
+            readonly name?: unknown;
+            readonly isRequired?: unknown;
+            readonly isGranted?: unknown;
+            readonly grantInstructions?: unknown;
+          }>;
+        };
+        readonly debug_logs?: ReadonlyArray<unknown>;
+      };
+      const logs = (parsed.debug_logs ?? []).map((entry) => String(entry)).join("\n");
+      const bridgeConnected = logs.includes("bridge.sock");
+      const socketName = bridgeConnected
+        ? "bridge.sock"
+        : logs.includes("daemon.sock")
+          ? "daemon.sock"
+          : undefined;
+      const permissions = (parsed.data?.permissions ?? []).flatMap((item) =>
+        typeof item.name === "string"
+          ? [
+              {
+                name: item.name,
+                isRequired: Boolean(item.isRequired),
+                isGranted: Boolean(item.isGranted),
+                ...(typeof item.grantInstructions === "string"
+                  ? { grantInstructions: item.grantInstructions }
+                  : {}),
+              },
+            ]
+          : [],
+      );
+      return {
+        available: true,
+        binaryPath,
+        bridgeConnected,
+        ...(socketName ? { socketName } : {}),
+        permissions,
+      };
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.succeed<PeekabooHealthStatus>({
+          available: false,
+          binaryPath,
+          bridgeConnected: false,
+          permissions: [],
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    );
   }),
 });
 
@@ -753,4 +844,202 @@ export const restartAudioService = DesktopIpc.makeIpcMethod({
   payload: Schema.Void,
   result: Schema.Boolean,
   handler: ElectronAudio.restart,
+});
+
+export const captureLiveScreenPreview = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CAPTURE_LIVE_SCREEN_PREVIEW_CHANNEL,
+  payload: Schema.Void,
+  result: LiveScreenPreviewResultSchema,
+  handler: Effect.fn("desktop.ipc.window.captureLiveScreenPreview")(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    if (environment.platform !== "darwin") {
+      return {
+        ok: false,
+        reason: "unsupported",
+      } satisfies LiveScreenPreviewResult;
+    }
+
+    return yield* Effect.tryPromise(async (): Promise<LiveScreenPreviewResult> => {
+      const accessStatus = Electron.systemPreferences.getMediaAccessStatus("screen");
+      if (accessStatus === "granted") {
+        const sources = await Electron.desktopCapturer.getSources({
+          types: ["screen"],
+          thumbnailSize: { width: 640, height: 360 },
+        });
+        const primary = sources[0];
+        if (primary && !primary.thumbnail.isEmpty()) {
+          const jpeg = primary.thumbnail.toJPEG(72);
+          return {
+            ok: true,
+            dataUrl: `data:image/jpeg;base64,${jpeg.toString("base64")}`,
+            capturedAt: Date.now(),
+            source: "desktop",
+          };
+        }
+      }
+
+      const bridgeSocket = join(
+        homedir(),
+        "Library",
+        "Application Support",
+        "Peekaboo",
+        "bridge.sock",
+      );
+      const binaryPath = join(homedir(), ".local", "opt", "peekaboo", "current", "peekaboo");
+      if (existsSync(bridgeSocket) && existsSync(binaryPath)) {
+        const tmpPath = join(tmpdir(), `m3-live-preview-${process.pid}-${Date.now()}.jpg`);
+        try {
+          await runPeekabooExec(
+            binaryPath,
+            [
+              "see",
+              "--no-elements",
+              "--mode",
+              "screen",
+              "--format",
+              "jpg",
+              "--bridge-socket",
+              bridgeSocket,
+              "--path",
+              tmpPath,
+              "--json",
+            ],
+            {
+              timeout: 4_000,
+              maxBuffer: 512 * 1024,
+              encoding: "utf8",
+            },
+          );
+          const buf = await readFile(tmpPath);
+          if (buf.byteLength > 0) {
+            return {
+              ok: true,
+              dataUrl: `data:image/jpeg;base64,${buf.toString("base64")}`,
+              capturedAt: Date.now(),
+              source: "peekaboo",
+            };
+          }
+        } finally {
+          await unlink(tmpPath).catch(() => {});
+        }
+      }
+
+      return {
+        ok: false,
+        reason: "permission_required",
+      };
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.succeed<LiveScreenPreviewResult>({
+          ok: false,
+          reason: "error",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    );
+  }),
+});
+
+export const getLiveScreenPreviewSource = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.GET_LIVE_SCREEN_PREVIEW_SOURCE_CHANNEL,
+  payload: Schema.Void,
+  result: LiveScreenPreviewSourceSchema,
+  handler: Effect.fn("desktop.ipc.window.getLiveScreenPreviewSource")(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    if (environment.platform !== "darwin") {
+      return {
+        ok: false,
+        reason: "unsupported",
+      } satisfies LiveScreenPreviewSource;
+    }
+
+    return yield* Effect.tryPromise(async (): Promise<LiveScreenPreviewSource> => {
+      const accessStatus = Electron.systemPreferences.getMediaAccessStatus("screen");
+      if (accessStatus !== "granted") {
+        return {
+          ok: false,
+          reason: "permission_required",
+        };
+      }
+      const sources = await Electron.desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: 1, height: 1 },
+      });
+      const primary = sources[0];
+      if (!primary) {
+        return {
+          ok: false,
+          reason: "unavailable",
+        };
+      }
+      return {
+        ok: true,
+        sourceId: primary.id,
+        name: primary.name,
+      };
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.succeed<LiveScreenPreviewSource>({
+          ok: false,
+          reason: "error",
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      ),
+    );
+  }),
+});
+
+let cachedHasInternalBattery: boolean | null = null;
+
+export const hasInternalBattery = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.HAS_INTERNAL_BATTERY_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.hasInternalBattery")(function* () {
+    if (cachedHasInternalBattery !== null) return cachedHasInternalBattery;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    if (environment.platform !== "darwin") {
+      cachedHasInternalBattery = false;
+      return false;
+    }
+    const detected = yield* Effect.tryPromise(async () => {
+      const { stdout } = await runPeekabooExec("/usr/bin/pmset", ["-g", "batt"], {
+        timeout: 3_000,
+        maxBuffer: 64 * 1024,
+        encoding: "utf8",
+      });
+      return stdout.includes("InternalBattery");
+    }).pipe(Effect.catch(() => Effect.succeed(false)));
+    cachedHasInternalBattery = detected;
+    return detected;
+  }),
+});
+
+let changingSleep = false;
+export const systemSleep = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SYSTEM_SLEEP_CHANNEL,
+  payload: Schema.Literals(["read", "prevent", "restore"]),
+  result: Schema.NullOr(Schema.Boolean),
+  handler: Effect.fn("desktop.ipc.window.systemSleep")(function* (action) {
+    if (process.platform !== "darwin" || changingSleep) return null;
+    return yield* Effect.tryPromise(async () => {
+      const read = async () => {
+        const { stdout } = await runPeekabooExec("/usr/bin/pmset", ["-g"], { timeout: 3000 });
+        if (!stdout.includes("System-wide power settings:")) throw Error("Unknown power settings");
+        return /^\s*(?:SleepDisabled|DisableSleep)\s+1\b/im.test(stdout);
+      };
+      if (action === "read") return read();
+      changingSleep = true;
+      try {
+        const prevent = action === "prevent";
+        if ((await read()) !== prevent) {
+          const script = sleepScript(prevent, process.pid);
+          await runPeekabooExec("/usr/bin/osascript", ["-e", script], { timeout: 120000 });
+        }
+        return await read();
+      } finally {
+        changingSleep = false;
+      }
+    }).pipe(Effect.catch(() => Effect.succeed(null)));
+  }),
 });

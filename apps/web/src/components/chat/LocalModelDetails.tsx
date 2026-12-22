@@ -1,10 +1,21 @@
 import { T, useGT } from "gt-react";
+import { useState } from "react";
 
 import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import type { LocalModel, requestModels } from "./LocalModelLibrary";
+import {
+  DEFAULT_LOCAL_IDLE_TTL_SECONDS,
+  LOCAL_CONTEXT_PRESETS,
+  LOCAL_IDLE_TTL_PRESETS,
+  formatCompactTokens,
+  resolveInitialContextPreset,
+  safeLocalContextCap,
+} from "./localModelRuntime.logic";
 
 export function LocalModelDetails({
   model,
+  ramBytes,
   request,
   busy,
   run,
@@ -12,6 +23,7 @@ export function LocalModelDetails({
   onUse,
 }: {
   model: LocalModel;
+  ramBytes?: number | undefined;
   request: typeof requestModels;
   busy: boolean;
   run: (action: string, apply: () => Promise<void>) => Promise<void>;
@@ -21,6 +33,14 @@ export function LocalModelDetails({
   const gt = useGT();
   const instances = model.loaded_instances ?? [];
   const capability = model.capabilities;
+  const safeCap = safeLocalContextCap(ramBytes, model.max_context_length);
+  const [contextLength, setContextLength] = useState<number>(() =>
+    resolveInitialContextPreset(ramBytes, model.max_context_length),
+  );
+  const [idleTtlSeconds, setIdleTtlSeconds] = useState<number | null>(
+    DEFAULT_LOCAL_IDLE_TTL_SECONDS,
+  );
+
   const metadata = [
     [gt`Model ID`, model.key],
     [gt`Type`, model.type === "embedding" ? gt`Embedding model` : model.type.toUpperCase()],
@@ -41,6 +61,78 @@ export function LocalModelDetails({
   return (
     <article className="space-y-3 rounded-xl border border-border bg-background/50 p-3">
       <h3 className="text-sm font-medium">{model.display_name}</h3>
+      {instances.length === 0 && model.type === "llm" ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="space-y-1 text-[11px]">
+            <span className="block text-muted-foreground">{gt`Context`}</span>
+            <Select
+              value={String(contextLength)}
+              disabled={busy}
+              onValueChange={(value) => {
+                const parsed = Number(value);
+                if (Number.isInteger(parsed) && parsed > 0) setContextLength(parsed);
+              }}
+            >
+              <SelectTrigger size="sm" className="w-24" aria-label={gt`Context length`}>
+                <SelectValue>
+                  {(value: string | null) =>
+                    value ? formatCompactTokens(Number(value)) : undefined
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start" alignItemWithTrigger={false}>
+                {LOCAL_CONTEXT_PRESETS.map((preset) => (
+                  <SelectItem
+                    hideIndicator
+                    key={preset}
+                    value={String(preset)}
+                    disabled={preset > safeCap}
+                  >
+                    {formatCompactTokens(preset)}
+                    {preset > safeCap ? gt` (over RAM cap)` : ""}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </label>
+          <label className="space-y-1 text-[11px]">
+            <span className="block text-muted-foreground">{gt`Auto-unload idle`}</span>
+            <Select
+              value={idleTtlSeconds === null ? "never" : String(idleTtlSeconds)}
+              disabled={busy}
+              onValueChange={(value) => {
+                if (value === "never") setIdleTtlSeconds(null);
+                else {
+                  const parsed = Number(value);
+                  if (Number.isInteger(parsed) && parsed >= 60) setIdleTtlSeconds(parsed);
+                }
+              }}
+            >
+              <SelectTrigger size="sm" className="w-24" aria-label={gt`Auto-unload idle`}>
+                <SelectValue>
+                  {(value: string | null) =>
+                    value === "never"
+                      ? gt`Never`
+                      : LOCAL_IDLE_TTL_PRESETS.find((preset) => String(preset.seconds) === value)
+                          ?.label
+                  }
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="start" alignItemWithTrigger={false}>
+                {LOCAL_IDLE_TTL_PRESETS.map((preset) => (
+                  <SelectItem
+                    hideIndicator
+                    key={preset.label}
+                    value={preset.seconds === null ? "never" : String(preset.seconds)}
+                  >
+                    {preset.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </label>
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-1.5">
         {instances.length === 0 ? (
           <Button
@@ -49,7 +141,11 @@ export function LocalModelDetails({
             disabled={busy}
             onClick={() =>
               void run(model.key, async () => {
-                await request("/load", { model: model.key });
+                await request("/load", {
+                  model: model.key,
+                  context_length: contextLength,
+                  ...(idleTtlSeconds !== null ? { ttl: idleTtlSeconds } : {}),
+                });
                 await onRefresh();
               })
             }
@@ -105,7 +201,10 @@ export function LocalModelDetails({
         </ul>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        <T>Use the LM Studio app to set context length, GPU offload, and inference defaults.</T>
+        <T>
+          Context presets are capped safely by your Mac's RAM. Idle auto-unload frees memory
+          automatically when a loaded model sits unused.
+        </T>
       </p>
     </article>
   );

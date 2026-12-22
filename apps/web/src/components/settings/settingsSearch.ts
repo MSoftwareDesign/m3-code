@@ -399,6 +399,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("transparent transparency solid menus dialogs composer")],
   },
   {
+    id: "side-chat-color",
+    title: msg("Side chat color"),
+    to: "/settings/appearance",
+    searchTerms: [msg("side chat accent color theme orange blue teal violet rose banner header")],
+  },
+  {
     id: "diff-color-scheme",
     title: msg("Diff colors"),
     to: "/settings/diffs",
@@ -546,6 +552,42 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Resume after usage limits"),
     to: "/settings/threads",
     searchTerms: [msg("usage quota rate limit reset recover continue")],
+  },
+  {
+    id: "usage-limit-fallback-mode",
+    title: msg("When a usage limit is hit"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("smart resume fallback dynamic chain ordered backup list task difficulty wait reset"),
+    ],
+  },
+  {
+    id: "usage-limit-prefer-same-provider",
+    title: msg("Try another account of the same provider first"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("same provider alternate account secondary backup switch order multi account"),
+    ],
+  },
+  {
+    id: "usage-limit-provider-order",
+    title: msg("Backup provider priority"),
+    to: "/settings/threads",
+    searchTerms: [
+      msg("drag reorder exclude skip disable backup provider fallback switching order"),
+    ],
+  },
+  {
+    id: "usage-limit-allow-local-fallback",
+    title: msg("Allow local model fallback"),
+    to: "/settings/threads",
+    searchTerms: [msg("lm studio local model offline fallback smart resume usage limit")],
+  },
+  {
+    id: "usage-limit-local-max-complexity",
+    title: msg("Max task complexity for local fallback"),
+    to: "/settings/threads",
+    searchTerms: [msg("local model complexity easy quick standard complex wait reset")],
   },
   {
     id: "working-shelf",
@@ -835,10 +877,30 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "m3-setup-tutorial",
+    title: msg("Setup tutorial"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("guide walkthrough onboarding welcome tour peekaboo permissions tutorial help"),
+    ],
+  },
+  {
     id: "thread-notifications",
     title: msg("Thread notifications"),
     to: "/settings/general",
     searchTerms: [msg("notification sound alert completion input approval desktop")],
+  },
+  {
+    id: "attention-sound",
+    title: msg("Attention sound"),
+    to: "/settings/general",
+    searchTerms: [msg("agent needs input approval question alert notification sound tone audio test")],
+  },
+  {
+    id: "completion-sound",
+    title: msg("Completion sound"),
+    to: "/settings/general",
+    searchTerms: [msg("glass ping chime subtle macos sound tone audio test")],
   },
   {
     id: "in-app-notifications",
@@ -1045,6 +1107,12 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Terminal close confirmation"),
     to: "/settings/general",
     searchTerms: [msg("Confirmations"), "ask before delete stop process shell console history"],
+  },
+  {
+    id: "side-chat-close-confirmation",
+    title: msg("Side chat close confirmation"),
+    to: "/settings/general",
+    searchTerms: [msg("Confirmations"), msg("warn before closing side chat x button")],
   },
   {
     id: "quit-confirmation",
@@ -1269,6 +1337,24 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "peekaboo-screen-recording",
+    title: msg("Peekaboo Screen Recording permission"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg("peekaboo gui control computer use macos screen recording screenshot permission"),
+    ],
+  },
+  {
+    id: "peekaboo-accessibility",
+    title: msg("Peekaboo Accessibility permission"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg(
+        "peekaboo gui control computer use macos accessibility device control click type permission",
+      ),
+    ],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",
@@ -1368,7 +1454,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in M3 Code"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,

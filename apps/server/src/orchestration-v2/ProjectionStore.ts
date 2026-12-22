@@ -125,6 +125,11 @@ import {
 } from "./deferredCommandMessage.ts";
 import { readableSearchText } from "./messageSearchIndex.ts";
 import {
+  effectiveUsageLimitFallback,
+  FALLBACK_MESSAGE_PREFIX,
+  MAX_OVERDUE_ARM_MS,
+} from "./usageLimitRecovery.ts";
+import {
   isFoldableTurnItemCandidate,
   isFoldableWorkItem,
   isThreadHistoryHumanUserMessage,
@@ -238,7 +243,16 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   | "updatedAt"
   | "limitRecovery"
   | "snoozedUntil"
->;
+> & {
+  readonly usageLimitFallback?: OrchestrationV2AppThread["usageLimitFallback"];
+  readonly blockedModelSelection?: OrchestrationV2AppThread["modelSelection"];
+  readonly currentModelSelection?: OrchestrationV2AppThread["modelSelection"];
+  readonly priorHandoffLimits?: ReadonlyArray<{
+    readonly instanceId: ProviderInstanceId;
+    readonly resetAt: string | null;
+  }>;
+  readonly fallbackRuntimeMode?: OrchestrationV2AppThread["runtimeMode"];
+};
 
 export type ProjectionThreadPullRequests = Pick<
   OrchestrationV2AppThread,
@@ -844,6 +858,7 @@ export interface ProjectionStoreV2Shape {
   readonly getLimitRecoveryCandidates: (options: {
     readonly threadId?: ThreadId;
     readonly includePendingResumes?: boolean;
+    readonly includeProviderFallback?: boolean;
     readonly now: DateTime.Utc;
     readonly autoResume: boolean;
     readonly snooze: boolean;
@@ -6109,14 +6124,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
+        const fallbackCutoff = new Date(
+          DateTime.toEpochMillis(options.now) - MAX_OVERDUE_ARM_MS,
+        ).toISOString();
         const rows = yield* sql<{
           readonly payload_json: string;
           readonly run_id: string;
+          readonly run_payload_json: string;
           readonly completed_at: string | null;
           readonly failure_payload_json: string;
           readonly last_error: string | null;
         }>`
-          SELECT t.payload_json, r.run_id, r.completed_at,
+          SELECT t.payload_json, r.run_id, r.completed_at, r.payload_json AS run_payload_json,
             item.payload_json AS failure_payload_json,
             (
               SELECT json_extract(session.payload_json, '$.lastError')
@@ -6170,9 +6189,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_valid(item.payload_json)
             AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
-            AND json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
-            AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
             AND (
+              (
+                ${booleanInt(options.includeProviderFallback === true)}
+                AND julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt'))) >= julianday(${fallbackCutoff})
+                AND (
+                  json_extract(t.payload_json, '$.usageLimitFallback.from') = r.provider_instance_id
+                  OR (
+                    ${booleanInt(options.autoResume)}
+                    AND json_type(t.payload_json, '$.usageLimitFallback') IS NOT 'null'
+                    AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
+                  )
+                )
+                AND (
+                  json_extract(t.payload_json, '$.snoozedUntil') IS NULL
+                  OR julianday(json_extract(t.payload_json, '$.snoozedUntil')) <= julianday(${DateTime.formatIso(options.now)})
+                )
+              )
+              OR (
+              json_extract(item.payload_json, '$.failure.resetAt') IS NOT NULL
+              AND julianday(json_extract(item.payload_json, '$.failure.resetAt')) > julianday(COALESCE(r.completed_at, json_extract(t.payload_json, '$.updatedAt')))
+              AND (
               (
                 json_extract(t.payload_json, '$.limitRecovery.runId') IS r.run_id
                 AND json_extract(t.payload_json, '$.limitRecovery.resetAt') IS json_extract(item.payload_json, '$.failure.resetAt')
@@ -6209,6 +6246,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     )
                 )
               )
+              )
+              )
             )
             AND NOT EXISTS (
               SELECT 1 FROM orchestration_v2_projection_runtime_requests request
@@ -6225,6 +6264,46 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.last_error,
           );
           if (summary.lastErrorClass !== "usage_limit") continue;
+          const run = options.includeProviderFallback === true
+            ? yield* decodeRunPayload(row.run_payload_json)
+            : undefined;
+          const fallback = effectiveUsageLimitFallback(thread, run, options.autoResume);
+          const priorRuns =
+            fallback && run?.userMessageId.startsWith(FALLBACK_MESSAGE_PREFIX)
+              ? yield* sql<{
+                  readonly run_payload_json: string;
+                  readonly reset_at: string | null;
+                }>`
+                  WITH RECURSIVE previous(run_id, run_payload_json, depth) AS (
+                    SELECT prior.run_id, prior.payload_json, 1
+                    FROM orchestration_v2_projection_runs prior
+                    WHERE prior.thread_id = ${thread.id} AND prior.run_id = ${run.manualContinuationOfRunId ?? null}
+                    UNION ALL
+                    SELECT prior.run_id, prior.payload_json, previous.depth + 1
+                    FROM previous
+                    JOIN orchestration_v2_projection_runs prior ON
+                      prior.run_id = json_extract(previous.run_payload_json, '$.manualContinuationOfRunId')
+                    WHERE prior.thread_id = ${thread.id}
+                      AND json_extract(previous.run_payload_json, '$.userMessageId') GLOB ${FALLBACK_MESSAGE_PREFIX + "*"}
+                  )
+                  SELECT previous.run_payload_json, (
+                    SELECT json_extract(error.payload_json, '$.failure.resetAt')
+                    FROM orchestration_v2_projection_turn_items error
+                    WHERE error.thread_id = ${thread.id} AND error.run_id = previous.run_id
+                      AND error.type = 'error' AND error.status = 'failed'
+                      AND error.node_id IS json_extract(previous.run_payload_json, '$.rootNodeId')
+                    ORDER BY error.updated_at DESC, error.ordinal DESC, error.turn_item_id DESC
+                    LIMIT 1
+                  ) AS reset_at FROM previous ORDER BY previous.depth DESC
+                `
+              : [];
+          const priorHandoffLimits = [];
+          let originalSelection = run?.modelSelection;
+          for (const earlier of priorRuns) {
+            const prior = yield* decodeRunPayload(earlier.run_payload_json);
+            if (priorHandoffLimits.length === 0) originalSelection = prior.modelSelection;
+            priorHandoffLimits.push({ instanceId: prior.providerInstanceId, resetAt: earlier.reset_at });
+          }
           candidates.push({
             id: thread.id,
             status: "failed",
@@ -6238,6 +6317,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             settledOverride: thread.settledOverride,
             pendingRuntimeRequest: null,
             limitRecovery: thread.limitRecovery ?? null,
+            ...(fallback === undefined || run === undefined || originalSelection === undefined
+              ? {}
+              : {
+                  usageLimitFallback: fallback,
+                  fallbackRuntimeMode: thread.runtimeMode,
+                  blockedModelSelection: originalSelection,
+                  currentModelSelection: run.modelSelection,
+                  priorHandoffLimits,
+                }),
             snoozedUntil: thread.snoozedUntil ?? null,
           });
         }

@@ -135,12 +135,22 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     input.environment,
   );
   const tokenPath = path.join(input.profileDirectory, "antigravity-acp", "antigravity-oauth-token");
+  const standaloneTokenPath = path.join(
+    input.profileDirectory,
+    "antigravity-acp",
+    "jetski-standalone-oauth-token",
+  );
   const usageHome = path.join(input.profileDirectory, "usage-home");
   const usageTokenPath = path.join(
     usageHome,
     ".gemini",
     "antigravity-cli",
     "antigravity-oauth-token",
+  );
+  const usageStandaloneTokenPath = path.join(
+    usageHome,
+    ".gemini",
+    "jetski-standalone-oauth-token",
   );
 
   const read = Effect.gen(function* () {
@@ -149,9 +159,13 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
       return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     }
-    const hasToken = yield* fs.exists(tokenPath);
+    const hasPrimaryToken = yield* fs.exists(tokenPath);
+    const hasStandaloneToken = !hasPrimaryToken && (yield* fs.exists(standaloneTokenPath));
+    const hasToken = hasPrimaryToken || hasStandaloneToken;
+    const sourceTokenPath = hasPrimaryToken ? tokenPath : standaloneTokenPath;
     if (!hasToken) {
       yield* fs.remove(usageTokenPath, { force: true });
+      yield* fs.remove(usageStandaloneTokenPath, { force: true });
       // Personal sign-ins only: for Gemini Enterprise, agy reports buckets that ignore the shared quota pool.
       if (input.authMethod !== "oauth-personal") {
         return makeUnavailableUsageLimits({
@@ -173,10 +187,13 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       });
     }
     yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
+    yield* fs.makeDirectory(path.dirname(usageStandaloneTokenPath), { recursive: true, mode: 0o700 });
     if (hasToken) {
       // Copy each time so the read follows the instance's current sign-in, not an older account.
-      yield* fs.copyFile(tokenPath, usageTokenPath);
+      yield* fs.copyFile(sourceTokenPath, usageTokenPath);
       yield* fs.chmod(usageTokenPath, 0o600);
+      yield* fs.copyFile(sourceTokenPath, usageStandaloneTokenPath);
+      yield* fs.chmod(usageStandaloneTokenPath, 0o600);
     }
     // No token file means the CLI keeps the sign-in itself (the 1.5 CLI prefers an unlocked macOS
     // Keychain), so it reads from the real home. A signed-out CLI answers "Please sign in".
@@ -248,6 +265,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     accountEmail:
       input.authMethod === "oauth-personal" || input.authMethod === "oauth-business"
         ? fs.readFileString(tokenPath).pipe(
+            Effect.catch(() => fs.readFileString(standaloneTokenPath)),
             Effect.map(
               (text) =>
                 Option.getOrUndefined(decodeTokenEmail(text))?.id_token_email?.trim() || undefined,
@@ -256,6 +274,9 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
           )
         : Effect.undefined,
     // Sign-out removes the copied credential with the instance's own.
-    clear: fs.remove(usageTokenPath, { force: true }).pipe(Effect.ignore),
+    clear: Effect.all([
+      fs.remove(usageTokenPath, { force: true }),
+      fs.remove(usageStandaloneTokenPath, { force: true }),
+    ]).pipe(Effect.ignore),
   };
 });

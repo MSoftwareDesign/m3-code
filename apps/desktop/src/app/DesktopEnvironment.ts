@@ -107,7 +107,7 @@ export function resolveDesktopAppBranding(input: {
   return {
     baseName: APP_BASE_NAME,
     stageLabel,
-    displayName: APP_BASE_NAME,
+    displayName: `${APP_BASE_NAME} (${stageLabel})`,
   };
 }
 
@@ -149,7 +149,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const homeDirectory = input.homeDirectory;
   const devServerUrl = config.devServerUrl;
   const isDevelopment = Option.isSome(devServerUrl);
-  const appDataDirectory =
+  const defaultAppDataDirectory =
     input.platform === "win32"
       ? Option.getOrElse(config.appDataDirectory, () =>
           path.join(homeDirectory, "AppData", "Roaming"),
@@ -157,6 +157,11 @@ const make = Effect.fn("desktop.environment.make")(function* (
       : input.platform === "darwin"
         ? path.join(homeDirectory, "Library", "Application Support")
         : Option.getOrElse(config.xdgConfigHome, () => path.join(homeDirectory, ".config"));
+  const appDataDirectory = Option.isSome(config.t3Home) &&
+    Option.isSome(config.isolatedProfileRoot) &&
+    path.isAbsolute(config.isolatedProfileRoot.value)
+    ? config.isolatedProfileRoot.value
+    : defaultAppDataDirectory;
   const baseDir = resolveDesktopBaseDir({
     homeDirectory,
     joinPath: path.join,
