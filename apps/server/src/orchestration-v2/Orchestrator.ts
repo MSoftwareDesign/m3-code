@@ -251,6 +251,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import {
   effectiveUsageLimitFallback,
   fallbackTargetForTurn,
+  isFailedFallbackOpen,
   limitRecoveryCommand,
 } from "./usageLimitRecovery.ts";
 
@@ -8071,6 +8072,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    // A buffered wake only drains provider output. It must not supersede a
+    // quota failure with a synthetic active run. Check inside the dispatch lock
+    // so a concurrent failure cannot slip between observation and dispatch.
+    if (isBufferedProviderNotification(command)) {
+      const latest = latestExecutedRun(projection.runs);
+      if (latest?.status === "failed") {
+        const failure = latestRootProviderFailure(latest, projection.turnItems);
+        if (failure?.class === "usage_limit" || isFailedFallbackOpen(latest, failure)) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Provider wake skipped while the thread is waiting for usage recovery.",
+          });
+        }
+      }
+    }
     if (command.steerFollowUpOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
       if (
@@ -8143,19 +8160,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             )
           : undefined;
       const explicitTarget = fallback && fallbackTargetForTurn(fallback, source?.modelSelection);
+      const recoverable =
+        limited?.class === "usage_limit" ||
+        (command.usageLimitFallback === true && isFailedFallbackOpen(source, limited));
+      const selected = command.modelSelection;
+      const exact = explicitTarget && selected && modelSelectionsEqual(explicitTarget, selected);
+      const automatic =
+        fallbackSettings &&
+        selected &&
+        (fallback?.target === "automatic" || fallbackSettings.autoResumeLimitedThreads) &&
+        fallbackSettings.usageLimitFallbackMode !== "wait" &&
+        !fallbackSettings.usageLimitDisabledProviders.includes(selected.instanceId) &&
+        ((selected.options?.length ?? 0) === 0 ||
+          (fallbackSettings.usageLimitFallbackMode === "chain" &&
+            fallbackSettings.usageLimitFallbackChain.some((entry) =>
+              modelSelectionsEqual(entry, selected),
+            )));
       const invalidFallback =
         command.usageLimitFallback === true &&
-        (limited?.class !== "usage_limit" ||
+        (!recoverable ||
           fallback == null ||
           projection.thread.settledOverride === "settled" ||
           projection.thread.providerInstanceId !== fallback.from ||
           source?.providerInstanceId !== fallback.from ||
           (yield* stopReachedRun(command, command.threadId, source.id)) ||
           command.modelSelection === undefined ||
-          command.modelSelection.instanceId === fallback.from ||
-          (fallback.target === "automatic"
-            ? (command.modelSelection.options?.length ?? 0) > 0
-            : !explicitTarget || !modelSelectionsEqual(explicitTarget, command.modelSelection)) ||
+          (command.modelSelection.instanceId === fallback.from &&
+            command.modelSelection.model === source?.modelSelection.model) ||
+          (!exact && !automatic) ||
           (projection.thread.snoozedUntil != null &&
             DateTime.toEpochMillis(projection.thread.snoozedUntil) >
               DateTime.toEpochMillis(yield* DateTime.now)));
@@ -8163,8 +8195,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         invalidFallback ||
         command.dispatchMode.type !== "start_immediately" ||
         source === undefined ||
-        (source.status !== "interrupted" &&
-          !(source.status === "failed" && limited?.class === "usage_limit")) ||
+        (source.status !== "interrupted" && !(source.status === "failed" && recoverable)) ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
@@ -8755,7 +8786,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               command.createdBy === "agent" &&
               command.creationSource === "server" &&
               (command.usageLimitFallback === true ||
-                command.commandId === `automatic-codex-reset:${command.threadId}:${command.manualContinuationOfRunId}`)
+                command.commandId ===
+                  `automatic-codex-reset:${command.threadId}:${command.manualContinuationOfRunId}`)
                 ? command.text
                 : "Resumed thread",
           };

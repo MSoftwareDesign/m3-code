@@ -141,6 +141,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
     readonly usageAccess?: Effect.Effect<boolean>;
+    readonly missingProfile?: () => Effect.Effect<boolean>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   } = {},
 ) {
@@ -158,6 +159,7 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
+      ...(options.missingProfile ? { missingProfile: options.missingProfile } : {}),
       usageAccess: options.usageAccess ?? Effect.succeed(true),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
@@ -407,6 +409,22 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
         expectedCommands,
       );
       expect(yield* Ref.get(harness.probeCalls)).toBe(1);
+    }),
+  );
+
+  it.effect("does not offer a cached account as a backup after its isolated token disappears", () =>
+    Effect.gen(function* () {
+      const missing = yield* Ref.make(false);
+      const harness = yield* makeHarness({ missingProfile: () => Ref.get(missing) });
+      yield* harness.initialize;
+      yield* harness.provider.onSessionStarted(started, "/workspace");
+      expect((yield* harness.provider.snapshot.getSnapshot).auth.status).toBe("authenticated");
+      yield* Ref.set(missing, true);
+      expect(yield* harness.provider.snapshot.refresh).toMatchObject({
+        auth: { status: "unauthenticated" },
+        models: [],
+        supportsTextGeneration: false,
+      });
     }),
   );
 

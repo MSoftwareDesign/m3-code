@@ -18,6 +18,14 @@ on:
         description: "Sign, notarize, and publish the M3 update feed"
         type: boolean
         default: true
+      runner:
+        description: "GitHub macOS runner label"
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-26
+          - macos-15-intel
 
 permissions:
   contents: read
@@ -47,7 +55,7 @@ jobs:
     needs: validate
     permissions:
       contents: write
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     env:
       T3CODE_TELEMETRY_CHANNEL: dev

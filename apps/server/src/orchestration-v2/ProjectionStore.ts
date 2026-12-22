@@ -127,6 +127,9 @@ import { readableSearchText } from "./messageSearchIndex.ts";
 import {
   effectiveUsageLimitFallback,
   FALLBACK_MESSAGE_PREFIX,
+  FALLBACK_OPEN_FAILED,
+  isFailedFallbackOpen,
+  isHandoffRun,
   MAX_OVERDUE_ARM_MS,
 } from "./usageLimitRecovery.ts";
 import {
@@ -247,6 +250,7 @@ export type ProjectionLimitRecoveryCandidate = Pick<
   readonly usageLimitFallback?: OrchestrationV2AppThread["usageLimitFallback"];
   readonly blockedModelSelection?: OrchestrationV2AppThread["modelSelection"];
   readonly currentModelSelection?: OrchestrationV2AppThread["modelSelection"];
+  readonly failedFallbackOpen?: boolean;
   readonly priorHandoffLimits?: ReadonlyArray<{
     readonly instanceId: ProviderInstanceId;
     readonly resetAt: string | null;
@@ -6124,9 +6128,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const getLimitRecoveryCandidates = Effect.fn("ProjectionStore.getLimitRecoveryCandidates")(
       function* (options: Parameters<ProjectionStoreV2Shape["getLimitRecoveryCandidates"]>[0]) {
-        const fallbackCutoff = new Date(
-          DateTime.toEpochMillis(options.now) - MAX_OVERDUE_ARM_MS,
-        ).toISOString();
+        const fallbackCutoff = DateTime.formatIso(
+          DateTime.subtract(options.now, { milliseconds: MAX_OVERDUE_ARM_MS }),
+        );
         const rows = yield* sql<{
           readonly payload_json: string;
           readonly run_id: string;
@@ -6188,7 +6192,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             AND t.archived_at IS NULL
             AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'
             AND json_valid(item.payload_json)
-            AND json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+            AND (
+              json_extract(item.payload_json, '$.failure.class') = 'usage_limit'
+              OR (
+                ${booleanInt(options.includeProviderFallback === true)}
+                AND json_extract(item.payload_json, '$.failure.code') = ${FALLBACK_OPEN_FAILED}
+                AND json_extract(r.payload_json, '$.startedAt') IS NULL
+              )
+            )
             AND (
               (
                 ${booleanInt(options.includeProviderFallback === true)}
@@ -6263,13 +6274,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             item.type === "error" ? item.failure : null,
             row.last_error,
           );
-          if (summary.lastErrorClass !== "usage_limit") continue;
-          const run = options.includeProviderFallback === true
-            ? yield* decodeRunPayload(row.run_payload_json)
-            : undefined;
+          const run =
+            options.includeProviderFallback === true
+              ? yield* decodeRunPayload(row.run_payload_json)
+              : undefined;
+          const failedFallbackOpen =
+            item.type === "error" && isFailedFallbackOpen(run, item.failure);
+          if (summary.lastErrorClass !== "usage_limit" && !failedFallbackOpen) continue;
           const fallback = effectiveUsageLimitFallback(thread, run, options.autoResume);
+          if (failedFallbackOpen && !fallback) continue;
           const priorRuns =
-            fallback && run?.userMessageId.startsWith(FALLBACK_MESSAGE_PREFIX)
+            fallback && run && isHandoffRun(run)
               ? yield* sql<{
                   readonly run_payload_json: string;
                   readonly reset_at: string | null;
@@ -6302,7 +6317,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           for (const earlier of priorRuns) {
             const prior = yield* decodeRunPayload(earlier.run_payload_json);
             if (priorHandoffLimits.length === 0) originalSelection = prior.modelSelection;
-            priorHandoffLimits.push({ instanceId: prior.providerInstanceId, resetAt: earlier.reset_at });
+            priorHandoffLimits.push({
+              instanceId: prior.providerInstanceId,
+              resetAt: earlier.reset_at,
+            });
           }
           candidates.push({
             id: thread.id,
@@ -6321,6 +6339,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? {}
               : {
                   usageLimitFallback: fallback,
+                  ...(failedFallbackOpen ? { failedFallbackOpen: true } : {}),
                   fallbackRuntimeMode: thread.runtimeMode,
                   blockedModelSelection: originalSelection,
                   currentModelSelection: run.modelSelection,

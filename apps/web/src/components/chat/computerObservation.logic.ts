@@ -47,9 +47,11 @@ export function computerObservationLabel(
   if (item.type === "dynamic_tool") {
     const sourceName = item.toolSource?.name;
     if (sourceName) return sourceName;
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Peekaboo is a proper product name.
     if (item.toolName && /peekaboo/i.test(item.toolName)) return "Peekaboo";
   }
   if (item.type === "command_execution") {
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Peekaboo is a proper product name.
     return "Peekaboo";
   }
   return fallback;
@@ -70,6 +72,11 @@ export function screenshotCandidates(
 /** Use a provider-reported bundle ID. Never guess from a tool command or a window title. */
 export function observedAppId(item: ThreadStructureVisibleTurnItem["item"]): string | undefined {
   if (item.type !== "dynamic_tool") return undefined;
-  const icon = item.toolIcon ?? item.toolSource?.icon;
-  return icon?._tag === "native-app" && icon.app._tag === "app-id" ? icon.app.appId : undefined;
+  for (const icon of [item.toolIcon, item.toolSource?.icon]) {
+    if (icon?._tag !== "native-app" || icon.app._tag !== "app-id") continue;
+    if (icon.app.appId === "com.msoftwaredesign.m3code" || icon.app.appId === "com.t3tools.t3code")
+      continue;
+    return icon.app.appId;
+  }
+  return undefined;
 }

@@ -3648,9 +3648,10 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
   // Files as agy 1.5.12 wrote them: the launch sits in the child's inbox, and the child's report
   // lands in the parent's inbox with no session update. Only the agent's own reply follows.
   it.effect.each([
-    { reports: "after the prompt ends", duringPrompt: false },
-    { reports: "while the prompt runs", duringPrompt: true },
-  ])("keeps a detached subagent running until it reports $reports", ({ duringPrompt }) =>
+    { reports: "after the prompt ends", duringPrompt: false, silent: false },
+    { reports: "while the prompt runs", duringPrompt: true, silent: false },
+    { reports: "on disk without another event", duringPrompt: false, silent: true },
+  ])("keeps a detached subagent running until it reports $reports", ({ duringPrompt, silent }) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -3675,8 +3676,16 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
       });
       if (duringPrompt) yield* report;
 
-      const { usage, offers, send, startTurn, until, throughPromptSettled } =
-        yield* openSessionWithRunningCommand({}, profile);
+      const {
+        usage,
+        offers,
+        send,
+        startTurn,
+        until,
+        throughPromptSettled,
+        promptSettledWithBackgroundWork,
+        scheduledFinalizes,
+      } = yield* openSessionWithRunningCommand({}, profile, undefined, {});
       yield* startTurn(1, false);
       const statuses = (events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
         events.flatMap((event) =>
@@ -3685,14 +3694,21 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
       const prompt = yield* throughPromptSettled;
       assert.equal(statuses(prompt).at(-1), duringPrompt ? "idle" : "running");
       if (!duringPrompt) {
+        yield* Queue.take(promptSettledWithBackgroundWork);
         yield* TestClock.adjust("10 minutes");
         yield* report;
-        yield* send({
-          sessionUpdate: "agent_message_chunk",
-          content: { type: "text", text: "The researcher found it." },
-        });
-        yield* send(usage);
-        yield* TestClock.adjust("3 seconds");
+        if (silent) {
+          yield* TestClock.adjust("46 seconds");
+          yield* Queue.take(scheduledFinalizes);
+          yield* TestClock.adjust("3 minutes");
+        } else {
+          yield* send({
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "The researcher found it." },
+          });
+          yield* send(usage);
+          yield* TestClock.adjust("3 seconds");
+        }
       }
       const run = yield* until((event) => event.type === "turn.terminal");
       const terminal = run.at(-1);
@@ -3700,7 +3716,7 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
       assert.equal(statuses([...prompt, ...run]).at(-1), "idle");
       assert.equal(
         JSON.stringify(run).includes("The researcher found it."),
-        !duringPrompt,
+        !duringPrompt && !silent,
         "the reply about the report is part of the run",
       );
       assert.lengthOf(offers, 0, "the open run needs no continuation");

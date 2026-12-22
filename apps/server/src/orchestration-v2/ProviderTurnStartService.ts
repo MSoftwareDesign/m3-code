@@ -1,6 +1,6 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { ensureLocalModelServer } from "./ensureLocalModelServer.ts";
-import { isLocalFallbackModel } from "./usageLimitRecovery.ts";
+import { FALLBACK_OPEN_FAILED, isHandoffRun, isLocalFallbackModel } from "./usageLimitRecovery.ts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
@@ -1548,7 +1548,9 @@ export const layer: Layer.Layer<
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
-            : {}),
+            : isHandoffRun(run)
+              ? { code: FALLBACK_OPEN_FAILED }
+              : {}),
         });
         return;
       }

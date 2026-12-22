@@ -147,11 +147,21 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     "antigravity-cli",
     "antigravity-oauth-token",
   );
-  const usageStandaloneTokenPath = path.join(
-    usageHome,
-    ".gemini",
-    "jetski-standalone-oauth-token",
-  );
+  const usageStandaloneTokenPath = path.join(usageHome, ".gemini", "jetski-standalone-oauth-token");
+
+  // Newer CLIs use an isolated file store. A missing token must never
+  // silently resolve to the Google account in a machine-wide keychain.
+  const expectsProfile = (version: string | null) =>
+    (input.authMethod === "oauth-personal" || input.authMethod === "oauth-business") &&
+    version !== null &&
+    /^v?\d+\.\d+/.test(version) &&
+    compareSemverVersions(version, "1.6.0") >= 0;
+  const missingProfile = (version: string | null) =>
+    expectsProfile(version)
+      ? Effect.gen(function* () {
+          return !(yield* fs.exists(tokenPath)) && !(yield* fs.exists(standaloneTokenPath));
+        }).pipe(Effect.orElseSucceed(() => true))
+      : Effect.succeed(false);
 
   const read = Effect.gen(function* () {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
@@ -176,6 +186,13 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       }
     }
     const executable = yield* input.executable;
+    if (!hasToken && expectsProfile(executable.version)) {
+      return makeUnavailableUsageLimits({
+        checkedAt,
+        reason: "unsupported",
+        message: SIGN_IN_MESSAGE,
+      });
+    }
     if (
       executable.version !== null &&
       compareSemverVersions(executable.version, ANTIGRAVITY_USAGE_MIN_VERSION) < 0
@@ -187,7 +204,10 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
       });
     }
     yield* fs.makeDirectory(path.dirname(usageTokenPath), { recursive: true, mode: 0o700 });
-    yield* fs.makeDirectory(path.dirname(usageStandaloneTokenPath), { recursive: true, mode: 0o700 });
+    yield* fs.makeDirectory(path.dirname(usageStandaloneTokenPath), {
+      recursive: true,
+      mode: 0o700,
+    });
     if (hasToken) {
       // Copy each time so the read follows the instance's current sign-in, not an older account.
       yield* fs.copyFile(sourceTokenPath, usageTokenPath);
@@ -248,6 +268,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   });
 
   return {
+    missingProfile,
     probe: read.pipe(
       Effect.scoped,
       Effect.timeout("30 seconds"),

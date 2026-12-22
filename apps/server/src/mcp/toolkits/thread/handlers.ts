@@ -346,8 +346,14 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             const choices = "instanceId" in target ? [target] : Object.values(target);
             for (const choice of choices) {
               const provider = providers.find((entry) => entry.instanceId === choice.instanceId);
+              const isAntigravityCrossPool =
+                choice.instanceId === thread.providerInstanceId &&
+                provider?.driver === "antigravity" &&
+                choice.model !== thread.modelSelection.model &&
+                choice.model.startsWith("gemini-") !==
+                  thread.modelSelection.model.startsWith("gemini-");
               if (
-                choice.instanceId === thread.providerInstanceId ||
+                (choice.instanceId === thread.providerInstanceId && !isAntigravityCrossPool) ||
                 !provider?.enabled ||
                 !provider.models.some(({ slug }) => slug === choice.model)
               ) {
@@ -364,12 +370,15 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
               });
             }
           }
-          const result = yield* threads.dispatch({
-            type: "thread.metadata.update",
-            commandId: yield* newCommandId(),
-            threadId: thread.id,
-            usageLimitFallback: target === null ? null : { from: thread.providerInstanceId, target },
-          }).pipe(Effect.mapError(dispatchFailure));
+          const result = yield* threads
+            .dispatch({
+              type: "thread.metadata.update",
+              commandId: yield* newCommandId(),
+              threadId: thread.id,
+              usageLimitFallback:
+                target === null ? null : { from: thread.providerInstanceId, target },
+            })
+            .pipe(Effect.mapError(dispatchFailure));
           return { sequence: result.sequence };
         }
         if (input.resumeAtReset !== undefined) {

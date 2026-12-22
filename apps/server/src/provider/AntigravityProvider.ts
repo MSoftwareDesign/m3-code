@@ -245,6 +245,8 @@ interface AntigravityProviderOptions {
   readonly clearUsage?: Effect.Effect<void>;
   /** The signed-in Google account's email, read only with usage access. */
   readonly readAccountEmail?: Effect.Effect<string | undefined>;
+  /** Checks only for the profile token file, without opening the credential. */
+  readonly missingProfile?: (version: string | null) => Effect.Effect<boolean>;
   readonly resolveMaintenance?: Effect.Effect<ProviderMaintenanceCapabilities>;
   /** Republishes the snapshot when something `stampIdentity` reads besides the draft changes. */
   readonly snapshotInputChanges?: Stream.Stream<unknown>;
@@ -463,8 +465,14 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
               : `Antigravity did not respond to its local health check within ${timeoutMs / 1_000} seconds.`;
     const supportsTextGeneration =
       initialized !== undefined ? yield* options.supportsTextGeneration : false;
-    const email = yield* readAccountEmail;
-    const accountChanged = isOtherAccount(before.draft.auth.email, email);
+    const missingProfile =
+      initialized !== undefined &&
+      options.missingProfile !== undefined &&
+      (yield* options.missingProfile(
+        version && version !== "unknown" ? version : before.draft.version,
+      ));
+    const email = missingProfile ? undefined : yield* readAccountEmail;
+    const accountChanged = missingProfile || isOtherAccount(before.draft.auth.email, email);
     // A read already running belongs to the previous account; stop it before the address changes.
     if (accountChanged) yield* resetUsage;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
@@ -474,12 +482,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const { email: _previousEmail, ...auth } = draft.auth;
       const previousVersion =
         initialized?.invalidatedVersion === draft.version ? null : draft.version;
-      const authenticated = draft.auth.status === "authenticated";
+      const authStatus = missingProfile ? "unauthenticated" : draft.auth.status;
+      const authenticated = authStatus === "authenticated";
       const message =
         errorMessage ??
         (authenticated
           ? undefined
-          : draft.auth.status === "unauthenticated"
+          : authStatus === "unauthenticated"
             ? signInMessage
             : authUncheckedMessage);
       return {
@@ -488,6 +497,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           ...draft,
           auth: {
             ...auth,
+            status: authStatus,
             // Usage access can be revoked while this check runs; a denied instance shows no address.
             ...(email && auth.status !== "unauthenticated" && !draft.usageLimits?.needsUsageAccess
               ? { email }
@@ -499,10 +509,10 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           status: errorMessage ? "error" : authenticated ? "ready" : "warning",
           checkedAt: updatedAt,
           usageLimits:
-            missingInstallation || isOtherAccount(draft.auth.email, email)
+            missingProfile || missingInstallation || isOtherAccount(draft.auth.email, email)
               ? undefined
               : draft.usageLimits,
-          ...(missingInstallation
+          ...(missingInstallation || missingProfile
             ? {
                 models: [],
                 slashCommands: [],
@@ -513,8 +523,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             : {}),
           ...(initialized !== undefined
             ? {
-                supportsTextGeneration:
-                  supportsTextGeneration && draft.auth.status !== "unauthenticated",
+                supportsTextGeneration: supportsTextGeneration && authStatus !== "unauthenticated",
               }
             : {}),
           ...(message ? { message } : {}),
@@ -528,7 +537,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       const stored = deferFailure && state.draft.status === "ready" ? state : checked;
       return [checked, stored === state ? Option.none() : Option.some(stored)];
     });
-    if (initialized !== undefined) yield* refreshUsage(!accountChanged);
+    if (initialized !== undefined && !missingProfile) yield* refreshUsage(!accountChanged);
     return yield* options.stampIdentity(next.draft);
   });
 

@@ -5,6 +5,7 @@ import {
   computerObservationLabel,
   isComputerObservationItem,
   isPeekabooCommand,
+  observedAppId,
   screenshotCandidates,
 } from "./computerObservation.logic";
 
@@ -80,5 +81,40 @@ describe("screenshotCandidates", () => {
       omittedClick,
       screenshot,
     ]);
+  });
+});
+
+describe("observedAppId", () => {
+  it("uses the provider-reported bundle id and skips M3/T3 itself", () => {
+    expect(
+      observedAppId(
+        asItem({
+          type: "dynamic_tool",
+          toolIcon: { _tag: "native-app", app: { _tag: "app-id", appId: "com.apple.calculator" } },
+        }),
+      ),
+    ).toBe("com.apple.calculator");
+    expect(
+      observedAppId(
+        asItem({
+          type: "dynamic_tool",
+          toolIcon: {
+            _tag: "native-app",
+            app: { _tag: "app-id", appId: "com.msoftwaredesign.m3code" },
+          },
+          toolSource: {
+            icon: { _tag: "native-app", app: { _tag: "app-id", appId: "com.apple.calculator" } },
+          },
+        }),
+      ),
+    ).toBe("com.apple.calculator");
+    expect(
+      observedAppId(
+        asItem({
+          type: "dynamic_tool",
+          toolIcon: { _tag: "native-app", app: { _tag: "app-id", appId: "com.t3tools.t3code" } },
+        }),
+      ),
+    ).toBeUndefined();
   });
 });

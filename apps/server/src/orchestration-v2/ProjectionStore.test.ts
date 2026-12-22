@@ -8998,7 +8998,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       });
       const fallbackCandidates = { now, autoResume: false, snooze: false };
       assert.isUndefined(
-        (yield* store.getLimitRecoveryCandidates(fallbackCandidates)).find((row) => row.id === threadId),
+        (yield* store.getLimitRecoveryCandidates(fallbackCandidates)).find(
+          (row) => row.id === threadId,
+        ),
       );
       assert.deepEqual(
         (yield* store.getLimitRecoveryCandidates({
@@ -9015,10 +9017,13 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         includeProviderFallback: true,
       };
       const readFallback = (autoResume: boolean) =>
-        store.getLimitRecoveryCandidates({ ...automaticCandidates, autoResume }).pipe(
-          Effect.map((rows) => rows.find((row) => row.id === threadId)?.usageLimitFallback),
-        );
-      assert.deepEqual(yield* readFallback(true), { from: providerInstanceId, target: "automatic" });
+        store
+          .getLimitRecoveryCandidates({ ...automaticCandidates, autoResume })
+          .pipe(Effect.map((rows) => rows.find((row) => row.id === threadId)?.usageLimitFallback));
+      assert.deepEqual(yield* readFallback(true), {
+        from: providerInstanceId,
+        target: "automatic",
+      });
       assert.isUndefined(yield* readFallback(false));
       const retryId = RunId.make("run:limit-shell:automatic-retry");
       const retryNode = NodeId.make("node:limit-shell:automatic-retry");
@@ -9055,12 +9060,33 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           nodeId: retryNode,
         },
       });
-      const retried = (yield* store.getLimitRecoveryCandidates(automaticCandidates))
-        .find((row) => row.id === threadId);
+      const retried = (yield* store.getLimitRecoveryCandidates(automaticCandidates)).find(
+        (row) => row.id === threadId,
+      );
       assert.deepEqual(retried?.priorHandoffLimits, [
         { instanceId: providerInstanceId, resetAt: "2099-01-01T00:00:00.000Z" },
       ]);
       assert.deepEqual(retried?.blockedModelSelection, original.modelSelection);
+      // Only a tagged, unstarted provider-open failure in a handoff chain is safe to skip.
+      yield* sql`UPDATE orchestration_v2_projection_turn_items
+        SET payload_json = json_set(payload_json, '$.failure.class', 'provider_error',
+          '$.failure.resetAt', NULL, '$.failure.code', 'fallback_provider_unavailable')
+        WHERE run_id = ${retryId}`;
+      yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json =
+        json_set(payload_json, '$.startedAt', '2026-05-12T12:00:00.000Z') WHERE run_id = ${retryId}`;
+      assert.isUndefined(yield* readFallback(true));
+      yield* sql`UPDATE orchestration_v2_projection_runs SET payload_json =
+        json_set(payload_json, '$.startedAt', NULL) WHERE run_id = ${retryId}`;
+      const unopened = (yield* store.getLimitRecoveryCandidates(automaticCandidates)).find(
+        (row) => row.id === threadId,
+      );
+      assert.isTrue(unopened?.failedFallbackOpen);
+      assert.equal(unopened?.lastErrorClass, "provider_error");
+      assert.deepEqual(unopened?.priorHandoffLimits, retried?.priorHandoffLimits);
+      assert.isUndefined(yield* readFallback(false));
+      yield* sql`UPDATE orchestration_v2_projection_turn_items
+        SET payload_json = json_set(payload_json, '$.failure.code', 'unrelated') WHERE run_id = ${retryId}`;
+      assert.isUndefined(yield* readFallback(true));
       yield* sql`DELETE FROM orchestration_v2_projection_turn_items WHERE run_id = ${retryId}`;
       yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${retryId}`;
       yield* sql`UPDATE orchestration_v2_projection_threads

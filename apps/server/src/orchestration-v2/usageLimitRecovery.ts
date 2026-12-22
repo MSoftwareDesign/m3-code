@@ -16,11 +16,37 @@ import type * as ProjectionStore from "./ProjectionStore.ts";
 export const MAX_OVERDUE_ARM_MS = 24 * 60 * 60 * 1000;
 export const FALLBACK_MESSAGE_PREFIX = "limit-fallback:";
 
+// Only a server-generated handoff that never opened a provider session can be
+// retried as an unavailable backup. Ordinary failures may have side effects.
+export const FALLBACK_OPEN_FAILED = "fallback_provider_unavailable";
+
+export function isHandoffRun(run: OrchestrationV2Run) {
+  return (
+    run.manualContinuationOfRunId !== undefined &&
+    run.userMessageId ===
+      FALLBACK_MESSAGE_PREFIX + run.threadId + ":" + run.manualContinuationOfRunId
+  );
+}
+
+export function isFailedFallbackOpen(
+  run: OrchestrationV2Run | undefined,
+  failure: { readonly class: string; readonly code?: string | null } | null | undefined,
+) {
+  return (
+    run?.status === "failed" &&
+    run.startedAt === null &&
+    isHandoffRun(run) &&
+    failure?.class === "provider_error" &&
+    failure.code === FALLBACK_OPEN_FAILED
+  );
+}
+
 export function isLocalFallbackModel(instanceId: string, model: string) {
   return model.startsWith("lmstudio/") || instanceId === "acp_open_interpreter_lm_studio";
 }
 
 export interface UsageLimitFallbackPreferences {
+  readonly allowAutomaticBackup?: boolean;
   readonly mode?: "dynamic" | "chain" | "wait";
   readonly chain?: ReadonlyArray<ModelSelection>;
   readonly providerOrder?: ReadonlyArray<ProviderInstanceId>;
@@ -74,6 +100,7 @@ function fallbackTier(source: ModelSelection | undefined) {
     case "extra-high":
     case "max":
     case "ultra":
+    case "persistent":
     case "pro":
       return "complex";
     default:
@@ -237,9 +264,37 @@ function chainFallbackTarget(
       exhaustedUsageWindow(provider, nowMs, model.slug)
     )
       continue;
-    return { instanceId: provider.instanceId, model: model.slug };
+    return entry;
   }
   return undefined;
+}
+
+function antigravityPoolFamily(
+  provider: ServerProvider,
+  model: string | undefined,
+): "gemini" | "third_party" | undefined {
+  if (provider.driver !== "antigravity" || !model) return undefined;
+  const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+  const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+  if (family === "gemini") return "gemini";
+  if (family === "claude" || family === "gpt") return "third_party";
+  return undefined;
+}
+
+function isDistinctAntigravityPool(
+  source: ServerProvider,
+  blockedModel: string | undefined,
+  candidateModel: string,
+  nowMs: number,
+): boolean {
+  const blockedFamily = antigravityPoolFamily(source, blockedModel);
+  const candidateFamily = antigravityPoolFamily(source, candidateModel);
+  return (
+    blockedFamily !== undefined &&
+    candidateFamily !== undefined &&
+    blockedFamily !== candidateFamily &&
+    !exhaustedUsageWindow(source, nowMs, candidateModel)
+  );
 }
 
 function sameProviderAccount(source: ServerProvider, candidate: ServerProvider): boolean {
@@ -267,13 +322,20 @@ function automaticFallbackTarget(
 ): ModelSelection | undefined {
   const source = providers.find((provider) => provider.instanceId === fallback.from);
   if (!source) return undefined;
+  const currentModel = (thread.currentModelSelection ?? thread.blockedModelSelection)?.model;
   const tier = tierRank[fallbackTier(thread.blockedModelSelection)];
   const hasExplicitOrder = providerOrder.length > 0;
   let best: { selection: ModelSelection; score: number } | undefined;
   for (const provider of providers) {
+    const isSelf = provider.instanceId === source.instanceId;
+    const allowSelfCrossPool =
+      isSelf &&
+      !thread.failedFallbackOpen &&
+      provider.driver === "antigravity" &&
+      antigravityPoolFamily(provider, currentModel) !== undefined;
     if (
-      provider.instanceId === source.instanceId ||
-      disabledProviders.has(provider.instanceId) ||
+      (isSelf && !allowSelfCrossPool) ||
+      (!isSelf && disabledProviders.has(provider.instanceId)) ||
       !availableProvider(provider) ||
       reachedLimitInHandoff(thread, provider, nowMs) ||
       (thread.fallbackRuntimeMode !== undefined &&
@@ -282,17 +344,18 @@ function automaticFallbackTarget(
     )
       continue;
     const isSameDriverDifferentAccount =
-      preferSameProviderAccount &&
-      provider.driver === source.driver &&
-      !sameProviderAccount(source, provider);
+      !isSelf && provider.driver === source.driver && !sameProviderAccount(source, provider);
     const orderRank = hasExplicitOrder ? providerOrderIndex(provider.instanceId, providerOrder) : 0;
     for (const model of provider.models) {
       const name = `${model.slug} ${model.name}`.toLowerCase();
       const local = isLocalFallbackModel(provider.instanceId, model.slug);
       const subProvider = provider.subProviders?.find(({ name }) => name === model.subProvider);
+      const selfCrossPool =
+        allowSelfCrossPool && isDistinctAntigravityPool(source, currentModel, model.slug, nowMs);
       if (
         model.isLegacy ||
-        (provider.driver === source.driver && !local && !isSameDriverDifferentAccount) ||
+        (isSelf && !selfCrossPool) ||
+        (!isSelf && provider.driver === source.driver && !local && !isSameDriverDifferentAccount) ||
         (provider.instanceId === "opencode_lm_studio" && !local) ||
         (local && (!allowLocalFallback || !localAllowedForComplexity(tier, localMaxComplexity))) ||
         subProvider?.unavailableReason ||
@@ -305,8 +368,15 @@ function automaticFallbackTarget(
         : /\b(?:opus|astra|carbon|neon|pro)\b/.test(name)
           ? tierRank.complex
           : tierRank.standard;
-      const orderPenalty = hasExplicitOrder ? orderRank * 100 : local ? 20 : 0;
-      const sameAccountBonus = isSameDriverDifferentAccount ? -10_000 : 0;
+      const orderPenalty = selfCrossPool
+        ? 2_000
+        : hasExplicitOrder
+          ? orderRank * 100
+          : local
+            ? 20
+            : 0;
+      const sameAccountBonus =
+        preferSameProviderAccount && isSameDriverDifferentAccount ? -10_000 : 0;
       const score =
         sameAccountBonus +
         orderPenalty +
@@ -343,7 +413,7 @@ export function limitFallbackCommand(
   if (
     !fallback ||
     thread.status !== "failed" ||
-    thread.lastErrorClass !== "usage_limit" ||
+    (thread.lastErrorClass !== "usage_limit" && !thread.failedFallbackOpen) ||
     !thread.latestRunId ||
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
@@ -359,47 +429,76 @@ export function limitFallbackCommand(
   const providerOrder = preferences?.providerOrder ?? [];
   const disabledProviders = new Set(preferences?.disabledProviders ?? []);
   const mode = preferences?.mode ?? "dynamic";
-  const target =
-    fallback.target === "automatic"
-      ? mode === "wait"
-        ? undefined
-        : mode === "chain"
-          ? chainFallbackTarget(
-              fallback,
-              thread,
-              providers,
-              nowMs,
-              preferences?.chain ?? [],
-              preferSameProviderAccount,
-              allowLocalFallback,
-              localMaxComplexity,
-              providerOrder,
-              disabledProviders,
-            )
-          : automaticFallbackTarget(
-              fallback,
-              thread,
-              providers,
-              nowMs,
-              preferSameProviderAccount,
-              allowLocalFallback,
-              localMaxComplexity,
-              providerOrder,
-              disabledProviders,
-            )
-      : fallbackTargetForTurn(fallback, thread.blockedModelSelection);
-  if (!target || fallback.from === target.instanceId) return null;
-  const provider = providers.find((entry) => entry.instanceId === target.instanceId);
+  const preferred = fallbackTargetForTurn(fallback, thread.blockedModelSelection);
+  const source = providers.find(({ instanceId }) => instanceId === fallback.from);
+  const currentModel = (thread.currentModelSelection ?? thread.blockedModelSelection)?.model;
+  function eligible(target: ModelSelection, explicit = false) {
+    const provider = providers.find((entry) => entry.instanceId === target.instanceId);
+    const model = provider?.models.find(({ slug }) => slug === target.model);
+    const local = isLocalFallbackModel(target.instanceId, target.model);
+    const sameAccount =
+      source !== undefined && provider !== undefined && sameProviderAccount(source, provider);
+    const distinctPoolOnSelf =
+      source !== undefined &&
+      provider !== undefined &&
+      !thread.failedFallbackOpen &&
+      target.instanceId === fallback?.from &&
+      isDistinctAntigravityPool(source, currentModel, target.model, nowMs);
+    return (
+      provider &&
+      model &&
+      (distinctPoolOnSelf || (target.instanceId !== fallback?.from && !sameAccount)) &&
+      (explicit || distinctPoolOnSelf || !disabledProviders.has(target.instanceId)) &&
+      availableProvider(provider) &&
+      (!thread.fallbackRuntimeMode ||
+        !provider.supportedRuntimeModes ||
+        provider.supportedRuntimeModes.includes(thread.fallbackRuntimeMode)) &&
+      (explicit || !local || allowLocalFallback) &&
+      !provider.subProviders?.find(({ name }) => name === model.subProvider)?.unavailableReason &&
+      !reachedLimitInHandoff(thread, provider, nowMs) &&
+      !exhaustedUsageWindow(provider, nowMs, model.slug)
+    );
+  }
+  // A named model overrides ordering and global disable/local preferences. A named choice alone
+  // does not consent to sharing the thread with another provider.
+  let target = preferred && eligible(preferred, true) ? preferred : undefined;
+  const usedExplicit = target !== undefined;
   if (
-    !provider ||
-    !availableProvider(provider) ||
-    reachedLimitInHandoff(thread, provider, nowMs) ||
-    !provider.models.some(({ slug }) => slug === target.model) ||
-    exhaustedUsageWindow(provider, nowMs, target.model)
-  )
-    return null;
+    !target &&
+    mode !== "wait" &&
+    (fallback.target === "automatic" || preferences?.allowAutomaticBackup === true)
+  ) {
+    target =
+      mode === "chain"
+        ? chainFallbackTarget(
+            fallback,
+            thread,
+            providers,
+            nowMs,
+            preferences?.chain ?? [],
+            preferSameProviderAccount,
+            allowLocalFallback,
+            localMaxComplexity,
+            providerOrder,
+            disabledProviders,
+          )
+        : automaticFallbackTarget(
+            fallback,
+            thread,
+            providers,
+            nowMs,
+            preferSameProviderAccount,
+            allowLocalFallback,
+            localMaxComplexity,
+            providerOrder,
+            disabledProviders,
+          );
+  }
+  if (!target || !eligible(target, usedExplicit)) return null;
+  const provider = providers.find((entry) => entry.instanceId === target.instanceId);
+  if (!provider) return null;
   const id = `${FALLBACK_MESSAGE_PREFIX}${thread.id}:${thread.latestRunId}`;
-  const sourceProvider = providers.find(({ instanceId }) => instanceId === fallback.from);
+  const sourceProvider = source;
   const sourceLabel =
     sourceProvider?.models.find(
       ({ slug }) => slug === (thread.currentModelSelection ?? thread.blockedModelSelection)?.model,
@@ -422,7 +521,13 @@ export function limitFallbackCommand(
     manualContinuationOfRunId: thread.latestRunId,
     usageLimitFallback: true,
     modelSelection: target,
-    text: `M3 switched from ${sourceTitle} to ${targetTitle} after a usage limit.`,
+    text: thread.failedFallbackOpen
+      ? "M3 switched from " +
+        sourceTitle +
+        " to " +
+        targetTitle +
+        " because the previous provider could not open a session."
+      : "M3 switched from " + sourceTitle + " to " + targetTitle + " after a usage limit.",
     attachments: [],
     dispatchMode: { type: "start_immediately" },
     createdBy: "agent",

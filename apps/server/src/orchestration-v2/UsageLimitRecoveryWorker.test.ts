@@ -171,7 +171,7 @@ it("continues a recent blocked turn once with the authorized model, including wh
     version: null,
     status: "ready",
     auth: { status: "authenticated" },
-    checkedAt: new Date(nowMs).toISOString(),
+    checkedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
     models: [{ slug: target.model, name: target.model, isCustom: false, capabilities: null }],
     slashCommands: [],
     skills: [],
@@ -206,6 +206,46 @@ it("continues a recent blocked turn once with the authorized model, including wh
       capabilities: null,
     })),
   };
+  const alternate = {
+    ...provider,
+    instanceId: ProviderInstanceId.make("second-account"),
+    auth: { status: "authenticated" as const, email: "second@example.org" },
+  };
+  const unavailable = { ...provider, auth: { status: "unauthenticated" as const } };
+  const fallbackProviders = [source, unavailable, alternate];
+  assert.isNull(limitFallbackCommand(thread, fallbackProviders, nowMs));
+  const approved = { allowAutomaticBackup: true, providerOrder: [alternate.instanceId] };
+  const switched = limitFallbackCommand(thread, fallbackProviders, nowMs, approved);
+  assert(switched?.type === "message.dispatch");
+  assert.equal(switched.modelSelection?.instanceId, alternate.instanceId);
+  const preferred = limitFallbackCommand(thread, [source, alternate, provider], nowMs, approved);
+  assert(preferred?.type === "message.dispatch");
+  assert.deepEqual(preferred.modelSelection, target);
+  const blocked = {
+    ...thread,
+    usageLimitFallback: { from: provider.instanceId, target: "automatic" as const },
+    lastErrorClass: "provider_error" as const,
+    priorHandoffLimits: [
+      {
+        instanceId: source.instanceId,
+        resetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + HOUR_MS)),
+      },
+    ],
+  };
+  assert.isNull(limitFallbackCommand(blocked, fallbackProviders, nowMs, approved));
+  const openFailed = { ...blocked, failedFallbackOpen: true };
+  const next = limitFallbackCommand(openFailed, fallbackProviders, nowMs, approved);
+  assert(next?.type === "message.dispatch");
+  assert.equal(next.modelSelection?.instanceId, alternate.instanceId);
+  assert.include(next.text, "could not open a session");
+  assert.isNull(limitRecoveryCommand(openFailed, true, nowMs));
+  assert.isNull(
+    limitFallbackCommand(openFailed, fallbackProviders, nowMs, { ...approved, mode: "wait" }),
+  );
+  assert.isNull(limitFallbackCommand(openFailed, [source, provider], nowMs, approved));
+  const restored = limitFallbackCommand(openFailed, [source, provider], nowMs + HOUR_MS, approved);
+  assert(restored?.type === "message.dispatch");
+  assert.equal(restored.modelSelection?.instanceId, source.instanceId);
   for (const [effort, expected] of [
     ["low", "gemini-flash"],
     ["medium", "gemini-generic"],
@@ -237,7 +277,10 @@ it("continues a recent blocked turn once with the authorized model, including wh
     ...automatic,
     usageLimitFallback: { from: backups.instanceId, target: "automatic" as const },
     priorHandoffLimits: [
-      { instanceId: source.instanceId, resetAt: new Date(nowMs + 60_000).toISOString() },
+      {
+        instanceId: source.instanceId,
+        resetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + 60_000)),
+      },
     ],
   };
   const localHandoff = limitFallbackCommand(secondFailure, [source, backups, local], nowMs);
@@ -281,6 +324,7 @@ it("selects from approved tiers using the blocked turn's effort", () => {
     ["medium", target.standard],
     ["high", target.complex],
     ["ultra", target.complex],
+    ["persistent", target.complex],
   ] as const) {
     assert.deepEqual(
       fallbackTargetForTurn(fallback, {
@@ -304,7 +348,7 @@ it("respects fallback mode (chain, wait) and allowLocalFallback preferences", ()
     version: null,
     status: "ready" as const,
     auth: { status: "authenticated" as const },
-    checkedAt: new Date(nowMs).toISOString(),
+    checkedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
     slashCommands: [],
     skills: [],
   };
@@ -388,7 +432,7 @@ it("prefers switching to a separate account of the same driver before another dr
     installed: true,
     version: null,
     status: "ready" as const,
-    checkedAt: new Date(nowMs).toISOString(),
+    checkedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
     slashCommands: [],
     skills: [],
   };
@@ -398,9 +442,7 @@ it("prefers switching to a separate account of the same driver before another dr
     driver: ProviderDriverKind.make("antigravity"),
     displayName: "Mgravity",
     auth: { status: "authenticated", email: "pro@example.com" },
-    models: [
-      { slug: "gemini-carbon", name: "Gemini Carbon", isCustom: false, capabilities: null },
-    ],
+    models: [{ slug: "gemini-carbon", name: "Gemini Carbon", isCustom: false, capabilities: null }],
   };
   const personal: ServerProvider = {
     ...baseProvider,
@@ -525,7 +567,7 @@ it("honors providerOrder and disabledProviders in dynamic and chain modes", () =
     installed: true,
     version: null,
     status: "ready" as const,
-    checkedAt: new Date(nowMs).toISOString(),
+    checkedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
     slashCommands: [],
     skills: [],
   };
@@ -535,9 +577,7 @@ it("honors providerOrder and disabledProviders in dynamic and chain modes", () =
     driver: ProviderDriverKind.make("antigravity"),
     displayName: "Mgravity",
     auth: { status: "authenticated", email: "pro@example.com" },
-    models: [
-      { slug: "gemini-carbon", name: "Gemini Carbon", isCustom: false, capabilities: null },
-    ],
+    models: [{ slug: "gemini-carbon", name: "Gemini Carbon", isCustom: false, capabilities: null }],
   };
   const personal: ServerProvider = {
     ...baseProvider,
@@ -600,4 +640,93 @@ it("honors providerOrder and disabledProviders in dynamic and chain modes", () =
   });
   assert(chainSkipped?.type === "message.dispatch");
   assert.deepEqual(chainSkipped.modelSelection, { instanceId: claudeId, model: "claude-sonnet" });
+
+  // An explicit agent-configured fallback overrides disabledProviders, allowLocalFallback, and wait mode.
+  const explicitOverride = limitFallbackCommand(
+    {
+      ...thread,
+      usageLimitFallback: {
+        from: proId,
+        target: {
+          instanceId: codexId,
+          model: "gpt-5",
+          options: [{ id: "reasoningEffort", value: "persistent" }],
+        },
+      },
+    },
+    [pro, codex, claude],
+    nowMs,
+    {
+      mode: "wait",
+      allowAutomaticBackup: true,
+      disabledProviders: [codexId],
+      providerOrder: [claudeId, codexId],
+    },
+  );
+  assert(explicitOverride?.type === "message.dispatch");
+  assert.deepEqual(explicitOverride.modelSelection, {
+    instanceId: codexId,
+    model: "gpt-5",
+    options: [{ id: "reasoningEffort", value: "persistent" }],
+  });
+
+  // When an Antigravity third-party (Claude) pool is exhausted and no other provider is available,
+  // automatic fallback switches to the distinct Gemini pool on the same account without looping.
+  const agyTwoPools: ServerProvider = {
+    ...pro,
+    models: [
+      { slug: "claude-opus-5-5", name: "Claude Opus", isCustom: false, capabilities: null },
+      { slug: "gemini-4-neon", name: "Gemini Neon", isCustom: false, capabilities: null },
+    ],
+    usageLimits: {
+      checkedAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs)),
+      windows: [
+        {
+          id: "third-party-5h",
+          kind: "session",
+          label: "Third-party · 5-hour",
+          usedPercent: 100,
+          resetsAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + HOUR_MS)),
+        },
+        {
+          id: "gemini-5h",
+          kind: "session",
+          label: "Gemini · 5-hour",
+          usedPercent: 0,
+          resetsAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + HOUR_MS)),
+        },
+      ],
+    },
+  };
+  const agyThread = {
+    ...thread,
+    currentModelSelection: { instanceId: proId, model: "claude-opus-5-5" },
+    blockedModelSelection: {
+      instanceId: proId,
+      model: "claude-opus-5-5",
+      options: [{ id: "thought_level", value: "high" }],
+    },
+  };
+  const crossPool = limitFallbackCommand(agyThread, [agyTwoPools], nowMs, {
+    mode: "dynamic",
+    allowAutomaticBackup: true,
+  });
+  assert(crossPool?.type === "message.dispatch");
+  assert.deepEqual(crossPool.modelSelection, { instanceId: proId, model: "gemini-4-neon" });
+
+  // Once the account already appears in priorHandoffLimits, do not bounce back into it.
+  assert.isNull(
+    limitFallbackCommand(
+      {
+        ...agyThread,
+        currentModelSelection: { instanceId: proId, model: "gemini-4-neon" },
+        priorHandoffLimits: [
+          { instanceId: proId, resetAt: DateTime.formatIso(DateTime.makeUnsafe(nowMs + HOUR_MS)) },
+        ],
+      },
+      [agyTwoPools],
+      nowMs,
+      { mode: "dynamic", allowAutomaticBackup: true },
+    ),
+  );
 });

@@ -6,6 +6,7 @@ import {
   CommandId,
   MessageId,
   type OrchestrationV2DomainEvent,
+  type ProviderInstanceId,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
@@ -61,6 +62,7 @@ const makeSweep = Effect.gen(function* () {
       const runId = thread.latestRunId;
       const selection = thread.currentModelSelection;
       if (
+        thread.lastErrorClass !== "usage_limit" ||
         selection?.instanceId !== "codex" ||
         !runId ||
         !thread.usageLimitFallback ||
@@ -139,37 +141,50 @@ const makeSweep = Effect.gen(function* () {
         if (reset > nowMs) nextHandoffReset = Math.min(nextHandoffReset, reset);
       }
       const tryFallback = Effect.gen(function* () {
-        const fallback = limitFallbackCommand(thread, providers, nowMs, {
-          mode: preferences.usageLimitFallbackMode,
-          chain: preferences.usageLimitFallbackChain,
-          providerOrder: preferences.usageLimitProviderOrder,
-          disabledProviders: preferences.usageLimitDisabledProviders,
-          preferSameProviderAccount: preferences.usageLimitPreferSameProviderAccount,
-          allowLocalFallback: preferences.usageLimitAllowLocalFallback,
-          localMaxComplexity: preferences.usageLimitLocalMaxComplexity,
-        });
-        if (!fallback || !thread.usageLimitFallback) return false;
-        const attempt = JSON.stringify([fallback.commandId, thread.usageLimitFallback]);
-        currentAttempts.set(thread.id, attempt);
-        if (attemptedFallbacks.get(thread.id) === attempt) return false;
-        const selection =
-          fallback.type === "message.dispatch" ? fallback.modelSelection : undefined;
-        const ready =
-          selection &&
-          preferences.usageLimitAllowLocalFallback &&
-          isLocalFallbackModel(selection.instanceId, selection.model)
+        if (!thread.usageLimitFallback) return false;
+        const disabled = new Set<ProviderInstanceId>(preferences.usageLimitDisabledProviders);
+        // Bound this sweep to one try per instance. A session that fails to open
+        // after dispatch is handled by the next sweep from the persisted run.
+        for (let i = 0; i < providers.length; i++) {
+          const fallback = limitFallbackCommand(thread, providers, nowMs, {
+            mode: preferences.usageLimitFallbackMode,
+            allowAutomaticBackup: preferences.autoResumeLimitedThreads,
+            chain: preferences.usageLimitFallbackChain,
+            providerOrder: preferences.usageLimitProviderOrder,
+            disabledProviders: [...disabled],
+            preferSameProviderAccount: preferences.usageLimitPreferSameProviderAccount,
+            allowLocalFallback: preferences.usageLimitAllowLocalFallback,
+            localMaxComplexity: preferences.usageLimitLocalMaxComplexity,
+          });
+          if (fallback?.type !== "message.dispatch" || !fallback.modelSelection) return false;
+          const selection = fallback.modelSelection;
+          const attempt = `${fallback.commandId}:${selection.instanceId}:${selection.model}:${(selection.options ?? []).map((option) => `${option.id}=${String(option.value)}`).join(",")}`;
+          if (attemptedFallbacks.get(thread.id) === attempt) {
+            currentAttempts.set(thread.id, attempt);
+            return false;
+          }
+          const ready = isLocalFallbackModel(selection.instanceId, selection.model)
             ? ensureLocalModelServer
             : Effect.void;
-        return yield* ready.pipe(
-          Effect.andThen(threads.dispatch(fallback)),
-          Effect.as(true),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("orchestration-v2.limit-fallback.dispatch-failed", {
-              threadId: thread.id,
-              cause,
-            }).pipe(Effect.as(false)),
-          ),
-        );
+          const result = yield* ready.pipe(
+            Effect.andThen(threads.dispatch(fallback)),
+            Effect.result,
+          );
+          if (result._tag === "Success") {
+            currentAttempts.set(thread.id, attempt);
+            return true;
+          }
+          yield* Effect.logWarning("orchestration-v2.limit-fallback.dispatch-failed", {
+            threadId: thread.id,
+            instanceId: selection.instanceId,
+            error: result.failure,
+          });
+          disabled.add(selection.instanceId);
+          // Transient local startup or provider configuration failures should
+          // not strand an otherwise idle chain behind a cached infinite wake.
+          nextHandoffReset = Math.min(nextHandoffReset, nowMs + 60_000);
+        }
+        return false;
       });
       const tryAuthorizedReset = redeemAuthorizedReset(
         thread,

@@ -54,7 +54,7 @@ export function ComputerUsePreview({
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           onClick={canFocus ? () => void focusViewedApp() : () => setExpanded(!expanded)}
-          title={canFocus ? gt`Bring the viewed app forward` : undefined}
+          aria-label={canFocus ? gt`Bring the viewed app forward` : undefined}
           aria-expanded={canFocus ? undefined : expanded}
         >
           <MonitorIcon aria-hidden className="size-4 shrink-0 text-primary" />
@@ -110,20 +110,58 @@ function LiveObservedWindow({
   const gt = useGT();
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [failure, setFailure] = useState<"permission" | "window" | "stream" | null>(null);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to Electron desktopCapturer window MediaStream for the observed app
   useEffect(() => {
     const bridge = window.desktopBridge;
     const video = videoRef.current;
     if (!appId || !bridge?.computerWindow || !video || !navigator.mediaDevices) return;
     let disposed = false;
     let stream: MediaStream | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let retries = 0;
+    const MAX_WINDOW_RETRIES = 6;
+
     const stop = () => {
+      if (retryTimer !== undefined) {
+        clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
       for (const track of stream?.getTracks() ?? []) track.stop();
+      stream = undefined;
       video.srcObject = null;
     };
+
+    const scheduleRetry = () => {
+      if (disposed || retries >= MAX_WINDOW_RETRIES) return;
+      retries += 1;
+      retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        void connect().catch(() => {
+          stop();
+          if (!disposed) {
+            setPlaying(false);
+            setFailure("stream");
+          }
+        });
+      }, 1500);
+    };
+
     const connect = async () => {
       const sourceId = await bridge.computerWindow?.({ appId, action: "source" });
-      if (!sourceId || disposed) return;
+      if (disposed) return;
+      if (!sourceId) {
+        const state = await bridge.getSnapShotState().catch(() => undefined);
+        if (disposed) return;
+        if (state?.macPermissions?.screenRecording === false) {
+          setFailure("permission");
+        } else {
+          setFailure("window");
+          scheduleRetry();
+        }
+        return;
+      }
       const desktopVideo = {
         mandatory: {
           chromeMediaSource: "desktop",
@@ -141,15 +179,29 @@ function LiveObservedWindow({
         stop();
         return;
       }
+      retries = 0;
       for (const track of stream.getVideoTracks()) {
-        track.addEventListener("ended", () => setPlaying(false), { once: true });
+        track.addEventListener(
+          "ended",
+          () => {
+            if (disposed) return;
+            stream = undefined;
+            video.srcObject = null;
+            setPlaying(false);
+            scheduleRetry();
+          },
+          { once: true },
+        );
       }
       video.srcObject = stream;
       await video.play();
     };
     void connect().catch(() => {
       stop();
-      if (!disposed) setPlaying(false);
+      if (!disposed) {
+        setPlaying(false);
+        setFailure("stream");
+      }
     });
     return () => {
       disposed = true;
@@ -164,19 +216,43 @@ function LiveObservedWindow({
           <T>Live window</T>
         </p>
       ) : null}
+      {failure === "permission" ? (
+        <button
+          type="button"
+          className="text-xs text-primary underline"
+          onClick={() => void window.desktopBridge?.openSystemSettings("screen-recording")}
+        >
+          <T>Allow M3 Code in Screen Recording to show video</T>
+        </button>
+      ) : failure === "window" ? (
+        <p className="text-xs text-muted-foreground">
+          <T>No single visible window could be identified.</T>
+        </p>
+      ) : failure === "stream" ? (
+        <p className="text-xs text-muted-foreground">
+          <T>Live window video could not start.</T>
+        </p>
+      ) : null}
       <button
         type="button"
-        hidden={!playing}
-        disabled={!onFocus}
+        disabled={!playing || !onFocus}
         onClick={() => void onFocus?.()}
         aria-label={gt`Bring the viewed window forward`}
-        className="w-full rounded-lg"
+        aria-hidden={!playing}
+        className={
+          playing
+            ? "w-full rounded-lg"
+            : "pointer-events-none absolute size-px overflow-hidden opacity-0"
+        }
       >
         <video
           ref={videoRef}
           muted
           playsInline
-          onPlaying={() => setPlaying(true)}
+          onPlaying={() => {
+            setFailure(null);
+            setPlaying(true);
+          }}
           className="mx-auto max-h-40 max-w-full rounded-lg object-contain"
         />
       </button>
@@ -224,7 +300,8 @@ function ObservationImages({
     );
   }
 
-  const images = turnItemOutputImages(detail.data?.item ?? item);
+  const resolvedItem = detail.data?.item ?? item;
+  const images = resolvedItem.type === "dynamic_tool" ? turnItemOutputImages(resolvedItem) : [];
   if (images.length === 0) {
     return (
       <ObservationImages

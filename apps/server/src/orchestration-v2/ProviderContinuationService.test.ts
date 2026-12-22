@@ -10,6 +10,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Notification,
 } from "@t3tools/contracts";
@@ -538,5 +539,97 @@ describe("ProviderContinuationService", () => {
         Effect.scoped,
       );
     }),
+  );
+
+  it.effect(
+    "skips a buffered background wake when the latest run failed with usage_limit so recovery is not superseded",
+    () =>
+      Effect.gen(function* () {
+        yield* createThread(threadId);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        const failedRunId = RunId.make("run:usage-limited");
+        const rootNodeId = NodeId.make("node:usage-limited-root");
+        const userMessageId = MessageId.make("message:usage-limited-user");
+        const errorItemId = TurnItemId.make("turn-item:usage-limited-error");
+
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("evt:usage-limited-run"),
+              type: "run.created",
+              threadId,
+              runId: failedRunId,
+              occurredAt: now,
+              payload: {
+                id: failedRunId,
+                threadId,
+                ordinal: 1,
+                providerInstanceId: instanceId,
+                modelSelection,
+                providerThreadId,
+                userMessageId,
+                rootNodeId,
+                activeAttemptId: null,
+                status: "failed",
+                requestedAt: now,
+                startedAt: now,
+                completedAt: now,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+            {
+              id: EventId.make("evt:usage-limited-error"),
+              type: "turn-item.updated",
+              threadId,
+              runId: failedRunId,
+              nodeId: rootNodeId,
+              occurredAt: now,
+              payload: {
+                id: errorItemId,
+                threadId,
+                runId: failedRunId,
+                nodeId: rootNodeId,
+                providerThreadId,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "failed",
+                title: "Usage limit reached",
+                startedAt: now,
+                completedAt: now,
+                updatedAt: now,
+                type: "error",
+                failure: {
+                  class: "usage_limit",
+                  message: "5-hour usage limit reached",
+                  code: "RESOURCE_EXHAUSTED",
+                  retryable: true,
+                  resetAt: DateTime.formatIso(DateTime.add(now, { hours: 5 })),
+                },
+              },
+            },
+          ],
+        });
+
+        const cleared = yield* Deferred.make<void>();
+        const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+        yield* requests.offer({
+          threadId,
+          providerThreadId,
+          driver,
+          detail: null,
+          clearIfCurrent: () => Deferred.succeed(cleared, undefined),
+        });
+        yield* Deferred.await(cleared);
+
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, 1);
+        assert.equal(after.runs[0]?.id, failedRunId);
+        assert.equal(after.runs[0]?.status, "failed");
+      }).pipe(Effect.provide(harnessLayer("continuation-skips-usage-limit")), Effect.scoped),
   );
 });

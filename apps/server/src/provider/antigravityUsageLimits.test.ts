@@ -266,5 +266,82 @@ describe("Antigravity usage limits", () => {
         expect(yield* usage.accountEmail).toBe(expected);
       }).pipe(Effect.scoped),
     );
+
+    it.effect("never reports a global CLI quota for a signed-out isolated profile", () =>
+      Effect.gen(function* () {
+        const limits = yield* probeWith({
+          signedIn: false,
+          version: "1.6.2",
+          script: "exit 8",
+        });
+        expect(limits.windows).toEqual([]);
+        expect(limits.unavailable?.message).toContain("Sign in");
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("falls back to jetski-standalone-oauth-token for usage, email, and clear", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-standalone-" });
+        const profileDirectory = path.join(root, "profile");
+        const acpDir = path.join(profileDirectory, "antigravity-acp");
+        yield* fs.makeDirectory(acpDir, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(acpDir, "jetski-standalone-oauth-token"),
+          JSON.stringify({ token: { access_token: "s" }, id_token_email: "second@x.com" }),
+        );
+        const executablePath = path.join(root, "agy");
+        yield* fs.writeFileString(
+          executablePath,
+          [
+            "#!/bin/sh",
+            `[ "$(cat "$HOME/.gemini/jetski-standalone-oauth-token")" = '{"token":{"access_token":"s"},"id_token_email":"second@x.com"}' ] || exit 8`,
+            `[ "$(cat "$HOME/.gemini/antigravity-cli/antigravity-oauth-token")" = '{"token":{"access_token":"s"},"id_token_email":"second@x.com"}' ] || exit 7`,
+            `printf '%s' ${shellQuote(JSON.stringify(USAGE_OUTPUT))}`,
+          ].join("\n"),
+        );
+        yield* fs.chmod(executablePath, 0o755);
+
+        const usage = yield* makeAntigravityUsageProbe({
+          profileDirectory,
+          authMethod: "oauth-personal",
+          environment: { PATH: "/usr/bin:/bin", HOME: USER_HOME },
+          executable: Effect.succeed({ executablePath, version: "1.6.2" }),
+        });
+
+        expect(yield* usage.accountEmail).toBe("second@x.com");
+        if (!(yield* HostProcess.isWindows)) {
+          const limits = yield* usage.probe;
+          expect(limits.unavailable).toBeUndefined();
+          expect(limits.windows).toHaveLength(3);
+          const usagePrimary = path.join(
+            profileDirectory,
+            "usage-home",
+            ".gemini",
+            "antigravity-cli",
+            "antigravity-oauth-token",
+          );
+          const usageStandalone = path.join(
+            profileDirectory,
+            "usage-home",
+            ".gemini",
+            "jetski-standalone-oauth-token",
+          );
+          expect(yield* fs.exists(usagePrimary)).toBe(true);
+          expect(yield* fs.exists(usageStandalone)).toBe(true);
+          yield* usage.clear;
+          expect(yield* fs.exists(usagePrimary)).toBe(false);
+          expect(yield* fs.exists(usageStandalone)).toBe(false);
+        }
+
+        // Primary token takes precedence over standalone when both exist.
+        yield* fs.writeFileString(
+          path.join(acpDir, "antigravity-oauth-token"),
+          JSON.stringify({ token: { access_token: "p" }, id_token_email: "primary@x.com" }),
+        );
+        expect(yield* usage.accountEmail).toBe("primary@x.com");
+      }).pipe(Effect.scoped),
+    );
   });
 });
