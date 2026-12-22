@@ -48,7 +48,7 @@ gh release create "$tag" "${assets[@]}" \
 mkdir -p Casks
 sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$digest/g" scripts/m3-code.rb.in > Casks/m3-code.rb
 git add Casks/m3-code.rb
-git -c user.name='M3 Release' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+git -c core.hooksPath=/dev/null -c user.name='M3 Release' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
   commit -m "Update Homebrew cask to $version"
 git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
   push "https://github.com/$repo.git" HEAD:refs/heads/m3
