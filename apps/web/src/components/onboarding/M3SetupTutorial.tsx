@@ -35,6 +35,7 @@ import { LmStudioSetupPanel } from "../chat/LmStudioSetupPanel";
 import { ChatImportPanel } from "../settings/ChatImportPanel";
 import { isAppModalPage, useCloseAppModal } from "../sidebar/mainAppLocation";
 import { Button } from "../ui/button";
+import { Kbd, KbdGroup } from "../ui/kbd";
 
 const TUTORIAL_STORAGE_KEY = "m3.setupTutorialCompleted.v1";
 const PEEKABOO_PREF_KEY = "m3.peekabooSetupChoice.v1";
@@ -754,14 +755,16 @@ export function M3SetupTutorialHost() {
           {step === 5 ? (
             <div className="space-y-3.5">
               <div className="divide-y rounded-2xl border" style={GLASS_TILE_STYLE}>
-                {[
-                  ["Open chat in a new window", "⌘⇧N"],
-                  ["Start a side chat (even in a pop-out)", "/side"],
-                  ["Capture anything on screen (SnapShot)", "Shift ×2"],
-                  ["Reload interface", "⌘R"],
-                ].map(([label, key], index) => (
+                {(
+                  [
+                    ["Open chat in a new window", ["⌘", "⇧", "N"]],
+                    ["Start a side chat (even in a pop-out)", ["/side"]],
+                    ["Capture anything on screen (SnapShot)", ["⇧", "⇧"]],
+                    ["Reload interface", ["⌘", "R"]],
+                  ] as const
+                ).map(([label, keys], index) => (
                   <div
-                    key={key}
+                    key={label}
                     className="flex items-center justify-between gap-4 px-4 py-2.5 text-[13px]"
                     style={
                       index > 0
@@ -772,12 +775,17 @@ export function M3SetupTutorialHost() {
                     }
                   >
                     <span className="text-foreground/85">{label}</span>
-                    <kbd
-                      className="rounded-lg border px-2.5 py-1 font-mono text-[11.5px] font-medium text-foreground"
-                      style={GLASS_TILE_STYLE}
-                    >
-                      {key}
-                    </kbd>
+                    <KbdGroup className="gap-1">
+                      {keys.map((part, keyIndex) => (
+                        <Kbd
+                          key={`${label}-${keyIndex}`}
+                          className="h-6 min-w-6 rounded-md border px-1.5 text-xs font-medium text-foreground"
+                          style={GLASS_TILE_STYLE}
+                        >
+                          {part}
+                        </Kbd>
+                      ))}
+                    </KbdGroup>
                   </div>
                 ))}
               </div>

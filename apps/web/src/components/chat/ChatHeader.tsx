@@ -296,8 +296,8 @@ export const ChatHeader = memo(function ChatHeader({
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-28",
+        "flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:gap-2.5",
+        rightPanelOpen ? "pr-11" : "pr-32",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -376,7 +376,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem current className="min-w-0 flex-1">
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -443,10 +443,7 @@ export const ChatHeader = memo(function ChatHeader({
             </SharedTooltipTrigger>
           )}
           {renamingTitle === null && isSideChat ? (
-            <Badge
-              size="sm"
-              className={cn("shrink-0", sideChatAccent.badge)}
-            >
+            <Badge size="sm" className={cn("shrink-0", sideChatAccent.badge)}>
               <T>Side chat</T>
             </Badge>
           ) : null}

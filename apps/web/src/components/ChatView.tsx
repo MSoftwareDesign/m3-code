@@ -13,6 +13,7 @@ import {
   useSideChatSyncStatus,
 } from "./chat/sideChatSync.logic";
 import { Button } from "./ui/button";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -4159,16 +4160,20 @@ export default function ChatView(props: ChatViewProps) {
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               trailingAction={
                 sideChat.available && !sideChatDisabledReason ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="no-drag shrink-0"
-                    title={gt`Ask a side question while this thread keeps working.`}
-                    onClick={openSideChatStable}
+                  <SharedTooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
+                        aria-label={gt`New side chat`}
+                        onClick={openSideChatStable}
+                      />
+                    }
+                    label={gt`New side chat`}
                   >
-                    <MessagesSquare aria-hidden />
-                    {gt`New side chat`}
-                  </Button>
+                    <MessagesSquare aria-hidden className="size-4" />
+                  </SharedTooltipTrigger>
                 ) : null
               }
             />
@@ -4252,9 +4257,7 @@ export default function ChatView(props: ChatViewProps) {
             onPopOut={() => popOutThread(activeThreadRef)}
             onDockBack={() => {
               closeThreadPopout(activeThreadRef);
-              useRightPanelStore
-                .getState()
-                .openThread(sideChatParentRef, activeThreadRef.threadId);
+              useRightPanelStore.getState().openThread(sideChatParentRef, activeThreadRef.threadId);
             }}
           />
         ) : null}

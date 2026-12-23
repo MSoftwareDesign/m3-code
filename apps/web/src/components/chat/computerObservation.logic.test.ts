@@ -6,6 +6,7 @@ import {
   isComputerObservationItem,
   isPeekabooCommand,
   observedAppId,
+  observedLiveTarget,
   screenshotCandidates,
 } from "./computerObservation.logic";
 
@@ -116,5 +117,46 @@ describe("observedAppId", () => {
         }),
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("observedLiveTarget", () => {
+  it("resolves bundle IDs, Peekaboo MCP/CLI app names, and frontmost fallback consistently", () => {
+    expect(
+      observedLiveTarget(
+        asItem({
+          type: "dynamic_tool",
+          toolName: "mcp__peekaboo__see",
+          input: { app: "Calculator" },
+        }),
+      ),
+    ).toBe("name:Calculator");
+    expect(
+      observedLiveTarget(
+        asItem({
+          type: "command_execution",
+          input: '"$PEEKABOO" click --app "Brave Browser" --at 10,20',
+        }),
+      ),
+    ).toBe("name:Brave Browser");
+    expect(
+      observedLiveTarget(
+        asItem({
+          type: "dynamic_tool",
+          toolName: "mcp__peekaboo__see",
+          input: {},
+        }),
+      ),
+    ).toBe("__frontmost__");
+    expect(
+      observedLiveTarget(
+        asItem({
+          type: "dynamic_tool",
+          toolName: "cua_repl.js",
+          toolSurface: "computer",
+          toolIcon: { _tag: "native-app", app: { _tag: "app-id", appId: "com.apple.Safari" } },
+        }),
+      ),
+    ).toBe("com.apple.Safari");
   });
 });

@@ -12,10 +12,12 @@ import { useTurnItemDetail } from "../../state/queries";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import {
   computerObservationLabel,
-  observedAppId,
+  observedLiveTarget,
   screenshotCandidates,
 } from "./computerObservation.logic";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
+
+type LiveWindowStatus = "connecting" | "playing" | "permission" | "window" | "stream";
 
 export function ComputerUsePreview({
   environmentId,
@@ -29,17 +31,28 @@ export function ComputerUsePreview({
   onImageExpand: (image: ExpandedImagePreview) => void;
 }) {
   const gt = useGT();
-  const [expanded, setExpanded] = useState(true);
-  const target = observations.findLast(({ item }) => observedAppId(item) !== undefined);
-  const appId = target ? observedAppId(target.item) : undefined;
+  const [manualExpanded, setManualExpanded] = useState<boolean | null>(null);
+  const [liveStatus, setLiveStatus] = useState<LiveWindowStatus>("connecting");
+  const target =
+    observations.findLast(({ item }) => {
+      const resolved = observedLiveTarget(item);
+      return resolved !== undefined && resolved !== "__frontmost__";
+    }) ?? observations.findLast(({ item }) => observedLiveTarget(item) !== undefined);
+  const liveTarget = target ? observedLiveTarget(target.item) : undefined;
   const [focusFailed, setFocusFailed] = useState(false);
   const label = computerObservationLabel(target?.item ?? observation.item, gt`Computer Use`);
-  const canFocus = !!appId && !!window.desktopBridge?.computerWindow;
+  const canFocus =
+    !!liveTarget && liveTarget !== "__frontmost__" && !!window.desktopBridge?.computerWindow;
+  const isPlaying = liveStatus === "playing";
+  // Stay compact as a 1-line bar until live video is actively streaming (or the user expands it)
+  // so it never eats a large empty rectangle when permission is missing or waiting for a window.
+  const showBody = isPlaying ? (manualExpanded ?? true) : manualExpanded === true;
 
   async function focusViewedApp() {
-    if (!appId || !window.desktopBridge?.computerWindow) return;
+    if (!liveTarget || liveTarget === "__frontmost__" || !window.desktopBridge?.computerWindow)
+      return;
     const focused = await window.desktopBridge
-      .computerWindow({ appId, action: "focus" })
+      .computerWindow({ appId: liveTarget, action: "focus" })
       .catch(() => null);
     setFocusFailed(!focused);
   }
@@ -53,22 +66,37 @@ export function ComputerUsePreview({
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          onClick={canFocus ? () => void focusViewedApp() : () => setExpanded(!expanded)}
+          onClick={canFocus ? () => void focusViewedApp() : () => setManualExpanded(!showBody)}
           aria-label={canFocus ? gt`Bring the viewed app forward` : undefined}
-          aria-expanded={canFocus ? undefined : expanded}
+          aria-expanded={canFocus ? undefined : showBody}
         >
           <MonitorIcon aria-hidden className="size-4 shrink-0 text-primary" />
-          <span className="font-medium">
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-medium">
             <T>Screen view</T>
+            {isPlaying ? (
+              <span
+                aria-hidden
+                className="size-1.5 rounded-full bg-success-foreground motion-safe:animate-pulse"
+              />
+            ) : null}
           </span>
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{label}</span>
         </button>
+        {liveStatus === "permission" ? (
+          <button
+            type="button"
+            className="shrink-0 px-2 py-1 text-2xs font-medium text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            onClick={() => void window.desktopBridge?.openSystemSettings("screen-recording")}
+          >
+            <T>Enable Screen Recording</T>
+          </button>
+        ) : null}
         <button
           type="button"
           className="group px-3 py-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          aria-label={expanded ? gt`Collapse Screen view` : gt`Expand Screen view`}
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
+          aria-label={showBody ? gt`Collapse Screen view` : gt`Expand Screen view`}
+          aria-expanded={showBody}
+          onClick={() => setManualExpanded(!showBody)}
         >
           <ChevronDownIcon aria-hidden className="size-3 group-aria-[expanded=false]:-rotate-90" />
         </button>
@@ -78,22 +106,29 @@ export function ComputerUsePreview({
           <T>Could not bring the viewed app forward.</T>
         </p>
       ) : null}
-      {expanded ? (
-        <div className="max-h-52 space-y-2 overflow-y-auto border-t border-border/60 px-3 py-2">
-          <LiveObservedWindow
-            key={appId ?? "no-window"}
-            appId={appId}
-            onFocus={canFocus ? focusViewedApp : undefined}
-          >
+      <div
+        className={
+          showBody
+            ? "max-h-52 space-y-2 overflow-y-auto border-t border-border/60 px-3 py-2"
+            : "pointer-events-none h-0 overflow-hidden"
+        }
+      >
+        <LiveObservedWindow
+          key={liveTarget ?? "no-window"}
+          appId={liveTarget}
+          onFocus={canFocus ? focusViewedApp : undefined}
+          onStatusChange={setLiveStatus}
+        >
+          {showBody ? (
             <ObservationImages
               candidates={screenshotCandidates(observations)}
               latest={observation}
               environmentId={environmentId}
               onImageExpand={onImageExpand}
             />
-          </LiveObservedWindow>
-        </div>
-      ) : null}
+          ) : null}
+        </LiveObservedWindow>
+      </div>
     </section>
   );
 }
@@ -101,10 +136,12 @@ export function ComputerUsePreview({
 function LiveObservedWindow({
   appId,
   onFocus,
+  onStatusChange,
   children,
 }: {
   appId: string | undefined;
   onFocus?: (() => Promise<void>) | undefined;
+  onStatusChange: (status: LiveWindowStatus) => void;
   children: React.ReactNode;
 }) {
   const gt = useGT();
@@ -116,12 +153,17 @@ function LiveObservedWindow({
   useEffect(() => {
     const bridge = window.desktopBridge;
     const video = videoRef.current;
-    if (!appId || !bridge?.computerWindow || !video || !navigator.mediaDevices) return;
+    if (!appId || !bridge?.computerWindow || !video || !navigator.mediaDevices) {
+      onStatusChange("window");
+      return;
+    }
     let disposed = false;
     let stream: MediaStream | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let retries = 0;
-    const MAX_WINDOW_RETRIES = 6;
+    const MAX_WINDOW_RETRIES = 10;
+
+    onStatusChange("connecting");
 
     const stop = () => {
       if (retryTimer !== undefined) {
@@ -143,6 +185,7 @@ function LiveObservedWindow({
           if (!disposed) {
             setPlaying(false);
             setFailure("stream");
+            onStatusChange("stream");
           }
         });
       }, 1500);
@@ -156,8 +199,10 @@ function LiveObservedWindow({
         if (disposed) return;
         if (state?.macPermissions?.screenRecording === false) {
           setFailure("permission");
+          onStatusChange("permission");
         } else {
           setFailure("window");
+          onStatusChange("window");
           scheduleRetry();
         }
         return;
@@ -168,7 +213,7 @@ function LiveObservedWindow({
           chromeMediaSourceId: sourceId,
           maxWidth: 960,
           maxHeight: 640,
-          maxFrameRate: 15,
+          maxFrameRate: 24,
         },
       };
       stream = await navigator.mediaDevices.getUserMedia({
@@ -188,6 +233,7 @@ function LiveObservedWindow({
             stream = undefined;
             video.srcObject = null;
             setPlaying(false);
+            onStatusChange("connecting");
             scheduleRetry();
           },
           { once: true },
@@ -201,32 +247,28 @@ function LiveObservedWindow({
       if (!disposed) {
         setPlaying(false);
         setFailure("stream");
+        onStatusChange("stream");
       }
     });
     return () => {
       disposed = true;
       stop();
     };
-  }, [appId]);
+  }, [appId, onStatusChange]);
 
   return (
     <>
-      {playing ? (
-        <p className="text-xs text-muted-foreground">
-          <T>Live window</T>
-        </p>
-      ) : null}
       {failure === "permission" ? (
         <button
           type="button"
           className="text-xs text-primary underline"
           onClick={() => void window.desktopBridge?.openSystemSettings("screen-recording")}
         >
-          <T>Allow M3 Code in Screen Recording to show video</T>
+          <T>Allow M3 Code in Screen Recording, then restart M3 to stream live video</T>
         </button>
       ) : failure === "window" ? (
         <p className="text-xs text-muted-foreground">
-          <T>No single visible window could be identified.</T>
+          <T>Waiting for a visible target window…</T>
         </p>
       ) : failure === "stream" ? (
         <p className="text-xs text-muted-foreground">
@@ -252,8 +294,9 @@ function LiveObservedWindow({
           onPlaying={() => {
             setFailure(null);
             setPlaying(true);
+            onStatusChange("playing");
           }}
-          className="mx-auto max-h-40 max-w-full rounded-lg object-contain"
+          className="mx-auto max-h-44 max-w-full rounded-lg object-contain"
         />
       </button>
       {playing ? null : children}

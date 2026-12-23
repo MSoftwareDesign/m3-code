@@ -80,3 +80,68 @@ export function observedAppId(item: ThreadStructureVisibleTurnItem["item"]): str
   }
   return undefined;
 }
+
+const PEEKABOO_CLI_APP_FLAG_PATTERN = /--app(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9._-]+))/i;
+const SAFE_APP_NAME_PATTERN = /^[A-Za-z0-9._ -]{1,120}$/u;
+
+function normalizeObservedAppName(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || !SAFE_APP_NAME_PATTERN.test(trimmed)) return undefined;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower === "m3 code" ||
+    lower === "t3 code" ||
+    lower === "com.msoftwaredesign.m3code" ||
+    lower === "com.t3tools.t3code"
+  ) {
+    return undefined;
+  }
+  if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+$/u.test(trimmed)) {
+    return trimmed;
+  }
+  return `name:${trimmed}`;
+}
+
+/**
+ * Resolve a live-capture window target for both Codex Computer Use and Peekaboo
+ * (bundle ID, named app via `name:<App>`, or `__frontmost__` for active GUI sessions).
+ */
+export function observedLiveTarget(
+  item: ThreadStructureVisibleTurnItem["item"],
+): string | undefined {
+  const bundleId = observedAppId(item);
+  if (bundleId) return bundleId;
+
+  if (item.type === "dynamic_tool" && item.input && typeof item.input === "object") {
+    const record = item.input as Record<string, unknown>;
+    const explicit =
+      normalizeObservedAppName(record.bundle_id) ??
+      normalizeObservedAppName(record.bundleId) ??
+      normalizeObservedAppName(record.app) ??
+      normalizeObservedAppName(record.app_name) ??
+      normalizeObservedAppName(record.appName);
+    if (explicit) return explicit;
+  }
+
+  if (item.type === "command_execution") {
+    const rawInput: unknown = item.input;
+    const command =
+      typeof rawInput === "string"
+        ? rawInput
+        : rawInput !== null &&
+            typeof rawInput === "object" &&
+            "command" in rawInput &&
+            typeof (rawInput as { command?: unknown }).command === "string"
+          ? (rawInput as { command: string }).command
+          : undefined;
+    if (command) {
+      const match = PEEKABOO_CLI_APP_FLAG_PATTERN.exec(command);
+      const appName = match?.[1] ?? match?.[2] ?? match?.[3];
+      const normalized = normalizeObservedAppName(appName);
+      if (normalized) return normalized;
+    }
+  }
+
+  return isComputerObservationItem(item) ? "__frontmost__" : undefined;
+}

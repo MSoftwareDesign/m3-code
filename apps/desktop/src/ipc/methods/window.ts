@@ -1047,42 +1047,96 @@ export const systemSleep = DesktopIpc.makeIpcMethod({
 const COMPUTER_WINDOW_SCRIPT = `
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
+const EXCLUDED_BUNDLES = new Set([
+  "com.msoftwaredesign.m3code",
+  "com.t3tools.t3code",
+  "com.apple.dock",
+  "com.apple.controlcenter",
+  "com.apple.WindowManager",
+  "com.apple.notificationcenterui",
+  "com.apple.Spotlight",
+  "com.apple.SystemUIServer",
+  "com.apple.loginwindow",
+]);
+function findApps(target) {
+  const workspace = $.NSWorkspace.sharedWorkspace;
+  const running = workspace.runningApplications;
+  const out = [];
+  if (target === "__frontmost__") {
+    for (let i = 0; i < Number(running.count); i++) {
+      const app = running.objectAtIndex(i);
+      const bid = app.bundleIdentifier ? ObjC.unwrap(app.bundleIdentifier) : "";
+      if (!bid || EXCLUDED_BUNDLES.has(bid)) continue;
+      if (Number(app.activationPolicy) !== 0) continue;
+      out.push(app);
+    }
+    return out;
+  }
+  if (target.startsWith("name:")) {
+    const wanted = target.slice(5).trim().toLowerCase();
+    for (let i = 0; i < Number(running.count); i++) {
+      const app = running.objectAtIndex(i);
+      const bid = app.bundleIdentifier ? ObjC.unwrap(app.bundleIdentifier) : "";
+      if (EXCLUDED_BUNDLES.has(bid)) continue;
+      const name = app.localizedName ? ObjC.unwrap(app.localizedName).toLowerCase() : "";
+      if (name === wanted || name.includes(wanted)) out.push(app);
+    }
+    return out;
+  }
+  const matches = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(target);
+  for (let i = 0; i < Number(matches.count); i++) {
+    out.push(matches.objectAtIndex(i));
+  }
+  return out;
+}
 function run(args) {
-  const matches = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(args[0]);
-  if (Number(matches.count) !== 1) return "";
-  const app = matches.objectAtIndex(0);
-  if (args[1] === "focus") {
+  const target = args[0];
+  const action = args[1];
+  const apps = findApps(target);
+  if (apps.length === 0) return "";
+  if (action === "focus") {
+    if (target === "__frontmost__") return "";
+    const app = apps[0];
     return app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps) ? "focused" : "";
   }
+  const pids = new Set(apps.map((app) => Number(app.processIdentifier)));
   const list = $.CGWindowListCopyWindowInfo(
     $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
     $.kCGNullWindowID
   );
   $.CFMakeCollectable(list);
-  const matchingWindows = [];
   for (let i = 0; i < $.CFArrayGetCount(list); i++) {
-    const window = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
-    if (window.objectForKey("kCGWindowOwnerPID").js !== app.processIdentifier) continue;
-    if (window.objectForKey("kCGWindowLayer").js !== 0) continue;
-    const bounds = ObjC.deepUnwrap(window.objectForKey("kCGWindowBounds"));
-    if (bounds.Width < 100 || bounds.Height < 100) continue;
-    matchingWindows.push(window.objectForKey("kCGWindowNumber").js);
+    const win = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
+    const pid = Number(win.objectForKey("kCGWindowOwnerPID").js);
+    if (!pids.has(pid)) continue;
+    if (Number(win.objectForKey("kCGWindowLayer").js) !== 0) continue;
+    const bounds = ObjC.deepUnwrap(win.objectForKey("kCGWindowBounds"));
+    if (!bounds || bounds.Width < 100 || bounds.Height < 100) continue;
+    return String(win.objectForKey("kCGWindowNumber").js);
   }
-  return matchingWindows.length === 1 ? String(matchingWindows[0]) : "";
+  return "";
 }
 `;
 
 export const computerWindow = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.COMPUTER_WINDOW_CHANNEL,
   payload: Schema.Struct({
-    appId: Schema.String.check(Schema.isMaxLength(512), Schema.isPattern(/^[A-Za-z0-9._-]+$/u)),
+    appId: Schema.String.check(Schema.isMaxLength(512), Schema.isPattern(/^[A-Za-z0-9._: -]+$/u)),
     action: Schema.Literals(["focus", "source"]),
   }),
   result: Schema.NullOr(Schema.String),
   handler: Effect.fn("desktop.ipc.window.computerWindow")(function* ({ appId, action }) {
-    if (process.platform !== "darwin" ||
-      appId === "com.msoftwaredesign.m3code") return null;
-    if (action === "source" && Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted") return null;
+    if (
+      process.platform !== "darwin" ||
+      appId === "com.msoftwaredesign.m3code" ||
+      appId === "com.t3tools.t3code"
+    )
+      return null;
+    if (
+      action === "source" &&
+      Electron.systemPreferences.getMediaAccessStatus("screen") !== "granted"
+    )
+      return null;
 
     return yield* Effect.tryPromise(async () => {
       const { stdout } = await runPeekabooExec(

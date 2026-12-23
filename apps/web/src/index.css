@@ -2892,12 +2892,13 @@ code {
   [data-slot="sidebar-inner"] {
     --glass-highlight: color-mix(in oklab, white 43%, transparent);
     --glass-rim: color-mix(in oklab, var(--sidebar-foreground) 17%, transparent);
-    margin: 0 5px 6px;
+    margin: 6px;
     min-width: 0;
     width: auto;
     flex: 1;
-    height: calc(100% - 6px);
-    border-radius: 0 0 17px 17px;
+    height: calc(100% - 12px);
+    border-radius: 14px;
+    overflow: hidden;
     background:
       radial-gradient(
         ellipse at 2% 0%,
@@ -2908,6 +2909,7 @@ code {
       color-mix(in oklab, var(--sidebar) 74%, transparent);
     backdrop-filter: blur(24px) saturate(1.4);
     box-shadow:
+      inset 0 1px var(--glass-highlight),
       inset 1px 0 var(--glass-highlight),
       inset -1px 0 var(--glass-rim),
       inset 0 -1px var(--glass-rim),
