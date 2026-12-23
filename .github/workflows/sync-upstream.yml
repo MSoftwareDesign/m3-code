@@ -1,0 +1,127 @@
+name: Sync Upstream T3 Code
+
+on:
+  schedule:
+    # Check upstream pingdotgg/t3code daily at 08:00 UTC
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+    inputs:
+      bump_version:
+        description: "Also bump M3_VERSION patch so merging the PR automatically cuts a signed release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sync-upstream-t3
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout m3 branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: m3
+          fetch-depth: 0
+
+      - name: Fetch upstream pingdotgg/t3code
+        id: fetch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/pingdotgg/t3code.git 2>/dev/null || git remote set-url upstream https://github.com/pingdotgg/t3code.git
+          git fetch upstream main --quiet
+
+          UPSTREAM_SHA=$(git rev-parse --short upstream/main)
+          BEHIND=$(git rev-list --count HEAD..upstream/main)
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
+
+          if [ "$BEHIND" -eq 0 ]; then
+            echo "Already up to date with upstream/main ($UPSTREAM_SHA)."
+            echo "has_updates=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Found $BEHIND new upstream commit(s) up to $UPSTREAM_SHA."
+            echo "has_updates=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Attempt clean merge on sync/upstream-t3
+        if: steps.fetch.outputs.has_updates == 'true'
+        id: merge
+        run: |
+          git checkout -B sync/upstream-t3
+
+          if git merge --no-edit -m "Sync upstream T3 Code (${{ steps.fetch.outputs.upstream_sha }})" upstream/main; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+            # Preserve clean personal archive file
+            if [ -f apps/web/src/data/chatGptArchiveFolders.json ] && [ "$(jq -c . apps/web/src/data/chatGptArchiveFolders.json)" != "[]" ]; then
+              printf '[]\n' > apps/web/src/data/chatGptArchiveFolders.json
+              git add apps/web/src/data/chatGptArchiveFolders.json
+              git commit --no-verify -m "Keep personal archive folders empty after upstream sync"
+            fi
+
+            if [ "${{ inputs.bump_version }}" = "true" ]; then
+              CURRENT=$(tr -d '[:space:]' < M3_VERSION)
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
+              NEXT="${MAJOR}.${MINOR}.$((PATCH + 1))"
+              printf '%s\n' "$NEXT" > M3_VERSION
+              git add M3_VERSION
+              git commit --no-verify -m "Bump M3_VERSION to $NEXT for upstream sync"
+              echo "next_version=$NEXT" >> "$GITHUB_OUTPUT"
+            fi
+
+            bash -n scripts/package-m3-release.sh
+            bash -n scripts/publish-m3-release.sh
+            git push --force-with-lease origin sync/upstream-t3
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            CONFLICTS=$(git diff --name-only --diff-filter=U | sort)
+            {
+              echo "conflicts<<EOF"
+              echo "$CONFLICTS"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            git merge --abort
+          fi
+
+      - name: Open or update sync Pull Request
+        if: steps.fetch.outputs.has_updates == 'true' && steps.merge.outputs.clean == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Sync upstream T3 Code (${{ steps.fetch.outputs.upstream_sha }})"
+          BODY="Automated clean merge of **${{ steps.fetch.outputs.behind }}** new commit(s) from [pingdotgg/t3code](https://github.com/pingdotgg/t3code) (\`${{ steps.fetch.outputs.upstream_sha }}\`) into \`m3\`."
+          if [ -n "${{ steps.merge.outputs.next_version }}" ]; then
+            BODY="${BODY}"$'\n\n'"Includes \`M3_VERSION\` bump to **\`${{ steps.merge.outputs.next_version }}\`** — merging this PR will automatically build, sign, notarize, and publish the update."
+          else
+            BODY="${BODY}"$'\n\n'"No \`M3_VERSION\` bump included yet. Merge when ready, and bump \`M3_VERSION\` whenever you want to publish a new signed release."
+          fi
+
+          EXISTING=$(gh pr list --base m3 --head sync/upstream-t3 --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh pr edit "$EXISTING" --title "$TITLE" --body "$BODY"
+          else
+            gh pr create --base m3 --head sync/upstream-t3 --title "$TITLE" --body "$BODY"
+          fi
+
+      - name: Report merge conflicts if manual resolution is needed
+        if: steps.fetch.outputs.has_updates == 'true' && steps.merge.outputs.clean == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TITLE="Upstream T3 sync needs conflict resolution (${{ steps.fetch.outputs.upstream_sha }})"
+          CONFLICTS="${{ steps.merge.outputs.conflicts }}"
+          BODY="Automated sync from [pingdotgg/t3code](https://github.com/pingdotgg/t3code) (\`${{ steps.fetch.outputs.upstream_sha }}\`, **${{ steps.fetch.outputs.behind }}** commits ahead) hit merge conflicts in these files:"$'\n\n'"\`\`\`"$'\n'"${CONFLICTS}"$'\n'"\`\`\`"$'\n\n'"To resolve locally:"$'\n'"\`\`\`bash"$'\n'"./scripts/sync-upstream.sh"$'\n'"\`\`\`"
+
+          EXISTING=$(gh issue list --state open --search "Upstream T3 sync needs conflict resolution in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh issue edit "$EXISTING" --title "$TITLE" --body "$BODY"
+          else
+            gh issue create --title "$TITLE" --body "$BODY"
+          fi
