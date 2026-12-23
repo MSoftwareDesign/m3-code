@@ -61,6 +61,6 @@ export const showDesktopNotification = DesktopIpc.makeIpcMethod({
       } catch {
         resume(Effect.succeed(false));
       }
-    }).pipe(Effect.timeoutOption("350 millis"), Effect.map(Option.getOrElse(() => true)));
+    }).pipe(Effect.timeoutOption("150 millis"), Effect.map(Option.getOrElse(() => true)));
   }),
 });

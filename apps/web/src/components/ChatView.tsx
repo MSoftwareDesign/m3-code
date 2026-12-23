@@ -422,7 +422,7 @@ import { useIncrementalTimelineEntries } from "../hooks/useIncrementalTimelineEn
 import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
-import { ThreadDetailsUsage } from "./chat/ThreadDetailsUsage";
+import { ComposerUsageRings } from "./chat/ThreadDetailsUsage";
 import { ComputerUsePreview } from "./chat/ComputerUsePreview";
 import { isComputerObservationItem } from "./chat/computerObservation.logic";
 import { ComposerSurface } from "./chat/ComposerSurface";
@@ -4529,28 +4529,25 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
-                            {composerMounted && activeProviderInstanceId !== null ? (
-                              <div className="max-h-28 overflow-y-auto">
-                                <ThreadDetailsUsage
-                                  glass
-                                  localLoading={isWorking}
-                                  onOpenUsage={
-                                    usageLimitsOffered && usageLimitsKey !== null
-                                      ? openResetCredits
-                                      : undefined
-                                  }
-                                  environmentId={environmentId}
-                                  providerInstanceId={activeProviderInstanceId}
-                                  model={activeUsageModel}
-                                  providers={providerStatuses}
-                                  sources={
-                                    serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
-                                  }
-                                />
-                              </div>
-                            ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                footerUsageSlot={
+                                  activeProviderInstanceId !== null ? (
+                                    <ComposerUsageRings
+                                      providerInstanceId={activeProviderInstanceId}
+                                      model={activeUsageModel}
+                                      providers={providerStatuses}
+                                      sources={
+                                        serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
+                                      }
+                                      onOpenUsage={
+                                        usageLimitsOffered && usageLimitsKey !== null
+                                          ? openResetCredits
+                                          : undefined
+                                      }
+                                    />
+                                  ) : null
+                                }
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}

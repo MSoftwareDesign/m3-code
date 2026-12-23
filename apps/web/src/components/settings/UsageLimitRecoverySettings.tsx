@@ -126,33 +126,36 @@ function SortableProviderRow(props: SortableProviderRowProps) {
   const { provider, position, count, isLocal, disabledControls, onMove, onToggleEnabled } = props;
   const label = provider.displayName?.trim() || provider.instanceId;
   const email = provider.auth.email?.trim() || null;
-  const { listeners, attributes, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: provider.instanceId, disabled: disabledControls });
+  const { listeners, attributes, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: provider.instanceId,
+    disabled: disabledControls,
+  });
 
   return (
     <li
       ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      aria-label={gt`Drag to reorder ${label}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "flex items-center justify-between gap-2 px-2.5 py-2 text-sm transition-colors",
+        "flex items-center justify-between gap-2 px-2.5 py-2 text-sm transition-colors select-none touch-none",
+        disabledControls
+          ? "cursor-not-allowed"
+          : "cursor-grab hover:bg-muted/40 active:cursor-grabbing",
         isDragging && "relative z-10 rounded-lg bg-background shadow-md ring-1 ring-border",
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <button
-          type="button"
-          ref={setActivatorNodeRef}
-          {...attributes}
-          {...listeners}
-          disabled={disabledControls}
-          aria-label={gt`Drag to reorder ${label}`}
+        <span
+          aria-hidden
           className={cn(
-            "flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 hover:bg-muted hover:text-foreground active:cursor-grabbing",
-            disabledControls && "cursor-not-allowed opacity-40",
+            "flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground/70",
+            disabledControls && "opacity-40",
           )}
         >
           <GripVerticalIcon className="size-3.5" />
-        </button>
+        </span>
         <span className="w-5 shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
           {position}.
         </span>
@@ -176,7 +179,10 @@ function SortableProviderRow(props: SortableProviderRowProps) {
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div
+        className="flex shrink-0 items-center gap-1.5"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
         <div className="flex items-center gap-0.5">
           <Button
             variant="ghost"
@@ -235,34 +241,37 @@ function SortableChainRow(props: SortableChainRowProps) {
     onRemove,
     onEnableProvider,
   } = props;
-  const { listeners, attributes, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id, disabled: disabledControls });
+  const { listeners, attributes, setNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled: disabledControls,
+  });
 
   return (
     <li
       ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      aria-label={gt`Drag to reorder ${label}`}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
-        "flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-sm",
+        "flex items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/30 px-2.5 py-1.5 text-sm transition-colors select-none touch-none",
+        disabledControls
+          ? "cursor-not-allowed"
+          : "cursor-grab hover:bg-muted/50 active:cursor-grabbing",
         providerExcluded && "opacity-65",
         isDragging && "relative z-10 bg-background shadow-md ring-1 ring-border",
       )}
     >
       <div className="flex min-w-0 items-center gap-2">
-        <button
-          type="button"
-          ref={setActivatorNodeRef}
-          {...attributes}
-          {...listeners}
-          disabled={disabledControls}
-          aria-label={gt`Drag to reorder ${label}`}
+        <span
+          aria-hidden
           className={cn(
-            "flex size-6 shrink-0 cursor-grab touch-none items-center justify-center rounded text-muted-foreground/70 hover:bg-muted hover:text-foreground active:cursor-grabbing",
-            disabledControls && "cursor-not-allowed opacity-40",
+            "flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground/70",
+            disabledControls && "opacity-40",
           )}
         >
           <GripVerticalIcon className="size-3.5" />
-        </button>
+        </span>
         <span className="w-5 shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
           {index + 1}.
         </span>
@@ -276,13 +285,17 @@ function SortableChainRow(props: SortableChainRowProps) {
           <button
             type="button"
             className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+            onPointerDown={(event) => event.stopPropagation()}
             onClick={onEnableProvider}
           >
             {gt`Skipped · Enable`}
           </button>
         ) : null}
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <div
+        className="flex shrink-0 items-center gap-1"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
         <Button
           variant="ghost"
           size="icon-xs"

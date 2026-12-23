@@ -1338,7 +1338,9 @@ export interface DesktopBridge {
   pickChatArchivePath?: () => Promise<string | null>;
   showDesktopNotification?: (input: DesktopNotificationRequest) => Promise<boolean>;
   onDesktopNotificationClick?: (listener: (id: string) => void) => () => void;
-  systemSleep?: (action: "read" | "prevent" | "restore") => Promise<boolean | null>;
+  systemSleep?: (
+    action: "read" | "prevent" | "restore" | "ac-read" | "ac-prevent" | "ac-restore",
+  ) => Promise<boolean | null>;
   hasInternalBattery?: () => Promise<boolean>;
   captureLiveScreenPreview?: () => Promise<LiveScreenPreviewResult>;
   computerWindow?: (input: { appId: string; action: "focus" | "source" }) => Promise<string | null>;

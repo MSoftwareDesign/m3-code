@@ -1,4 +1,4 @@
-import { sleepScript } from "./sleepGuard";
+import { acSleepScript, sleepScript } from "./sleepGuard.ts";
 import {
   ContextMenuItemSchema,
   ContextMenuSource,
@@ -1018,25 +1018,43 @@ export const hasInternalBattery = DesktopIpc.makeIpcMethod({
 let changingSleep = false;
 export const systemSleep = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.SYSTEM_SLEEP_CHANNEL,
-  payload: Schema.Literals(["read", "prevent", "restore"]),
+  payload: Schema.Literals(["read", "prevent", "restore", "ac-read", "ac-prevent", "ac-restore"]),
   result: Schema.NullOr(Schema.Boolean),
   handler: Effect.fn("desktop.ipc.window.systemSleep")(function* (action) {
     if (process.platform !== "darwin" || changingSleep) return null;
     return yield* Effect.tryPromise(async () => {
-      const read = async () => {
+      const readLid = async () => {
         const { stdout } = await runPeekabooExec("/usr/bin/pmset", ["-g"], { timeout: 3000 });
         if (!stdout.includes("System-wide power settings:")) throw Error("Unknown power settings");
         return /^\s*(?:SleepDisabled|DisableSleep)\s+1\b/im.test(stdout);
       };
-      if (action === "read") return read();
+      const readAc = async () => {
+        const { stdout } = await runPeekabooExec("/usr/bin/pmset", ["-g", "custom"], {
+          timeout: 3000,
+        });
+        const acIndex = stdout.indexOf("AC Power:");
+        if (acIndex === -1) throw Error("Unknown AC power settings");
+        const acSection = stdout.slice(acIndex);
+        return /^\s*sleep\s+0\b/im.test(acSection);
+      };
+      if (action === "read") return readLid();
+      if (action === "ac-read") return readAc();
       changingSleep = true;
       try {
+        if (action === "ac-prevent" || action === "ac-restore") {
+          const prevent = action === "ac-prevent";
+          if ((await readAc()) !== prevent) {
+            const script = acSleepScript(prevent);
+            await runPeekabooExec("/usr/bin/osascript", ["-e", script], { timeout: 120000 });
+          }
+          return await readAc();
+        }
         const prevent = action === "prevent";
-        if ((await read()) !== prevent) {
+        if ((await readLid()) !== prevent) {
           const script = sleepScript(prevent, process.pid);
           await runPeekabooExec("/usr/bin/osascript", ["-e", script], { timeout: 120000 });
         }
-        return await read();
+        return await readLid();
       } finally {
         changingSleep = false;
       }

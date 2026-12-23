@@ -339,11 +339,11 @@ export function M3SetupTutorialHost() {
       aria-label="M3 Code setup tutorial"
     >
       <div
-        className="flex w-full max-w-[44rem] flex-col overflow-hidden rounded-[26px] border text-foreground"
+        className="flex h-[min(40rem,calc(100vh-2.5rem))] w-full max-w-[44rem] flex-col overflow-hidden rounded-[26px] border text-foreground"
         style={GLASS_PANEL_STYLE}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 px-7 pt-6 pb-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 px-7 pt-6 pb-4">
           <div className="flex items-start gap-3.5">
             <span
               className="mt-0.5 inline-flex size-10 shrink-0 items-center justify-center rounded-2xl border text-primary"
@@ -377,7 +377,7 @@ export function M3SetupTutorialHost() {
         </div>
 
         {/* Body */}
-        <div className="max-h-[68vh] min-h-[320px] space-y-3 overflow-y-auto px-7 py-2">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-7 py-2">
           {step === 0 ? (
             <div className="grid gap-2.5 sm:grid-cols-2">
               <GlassFeatureTile icon={AppWindowIcon} title="Pop-out windows">
@@ -828,7 +828,7 @@ export function M3SetupTutorialHost() {
 
         {/* Footer */}
         <div
-          className="mt-2 flex items-center justify-between gap-4 border-t px-7 py-4"
+          className="mt-2 flex shrink-0 items-center justify-between gap-4 border-t px-7 py-4"
           style={{ borderColor: "color-mix(in oklab, var(--foreground) 9%, transparent)" }}
         >
           <button

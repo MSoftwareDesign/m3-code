@@ -46,6 +46,9 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
   const { environmentId, size = "sm" } = props;
   const gt = useGT();
   const [isLaptop, setIsLaptop] = useState<boolean>(() => cachedLaptopResult === true);
+  const [acAwake, setAcAwake] = useState<boolean | null>(null);
+  const [acBusy, setAcBusy] = useState(false);
+  const [acFailed, setAcFailed] = useState(false);
   const [lid, setLid] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -68,6 +71,7 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
   if (!isLaptop) return null;
 
   const keepAwake = settings?.keepAwakeWhileAgentsWork ?? true;
+  const anyAwake = keepAwake || acAwake === true || lid === true;
 
   const toggleKeepAwake = (next: boolean) => {
     if (!canWrite) return;
@@ -77,19 +81,40 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
     });
   };
 
+  async function refreshAc(next?: boolean) {
+    const sleep = window.desktopBridge?.systemSleep;
+    if (!sleep || acBusy) return;
+    setAcBusy(true);
+    setAcFailed(false);
+    const action = next === undefined ? "ac-read" : next ? "ac-prevent" : "ac-restore";
+    const result = await sleep(action).catch(() => null);
+    setAcFailed(result === null || (next !== undefined && result !== next));
+    setAcAwake(result ?? (await sleep("ac-read").catch(() => null)));
+    setAcBusy(false);
+  }
+
   async function refresh(next?: boolean) {
     const sleep = window.desktopBridge?.systemSleep;
     if (!sleep || busy) return;
     setBusy(true);
     setFailed(false);
-    const result = await sleep(next === undefined ? "read" : next ? "prevent" : "restore").catch(() => null);
+    const result = await sleep(next === undefined ? "read" : next ? "prevent" : "restore").catch(
+      () => null,
+    );
     setFailed(result === null || (next !== undefined && result !== next));
-    setLid(result ?? await sleep("read").catch(() => null));
+    setLid(result ?? (await sleep("read").catch(() => null)));
     setBusy(false);
   }
 
   return (
-    <Menu onOpenChange={(open) => { if (open) void refresh(); }}>
+    <Menu
+      onOpenChange={(open) => {
+        if (open) {
+          void refreshAc();
+          void refresh();
+        }
+      }}
+    >
       <Tooltip>
         <TooltipTrigger
           render={
@@ -98,12 +123,9 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
                 <ComposerControl
                   size={size}
                   aria-label={
-                    keepAwake ? gt`Keep awake: On while working` : gt`Keep awake: Off`
+                    anyAwake ? gt`Keep awake: Active` : gt`Keep awake: Off`
                   }
-                  className={cn(
-                    "px-1.5",
-                    keepAwake && "text-amber-600 dark:text-amber-400",
-                  )}
+                  className={cn("px-1.5", anyAwake && "text-amber-600 dark:text-amber-400")}
                 />
               }
             />
@@ -113,14 +135,18 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
             aria-hidden
             className={cn(
               size === "xs" ? "size-3" : "size-3.5",
-              keepAwake ? "opacity-100" : "opacity-65",
+              anyAwake ? "opacity-100" : "opacity-65",
             )}
           />
         </TooltipTrigger>
         <TooltipPopup side="top">
-          {keepAwake
-            ? gt`Keep awake is on while agents work`
-            : gt`Keep awake is off (laptop can sleep during tasks)`}
+          {lid
+            ? gt`Stay awake with lid closed is on`
+            : acAwake
+              ? gt`Stay awake when plugged in is on`
+              : keepAwake
+                ? gt`Keep awake is on while agents work`
+                : gt`Keep awake is off (laptop can sleep during tasks)`}
         </TooltipPopup>
       </Tooltip>
       <MenuPopup align="start" {...composerFloatingLayerProps}>
@@ -143,18 +169,55 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
           </div>
 
           <div className="space-y-1.5 border-t border-border/60 pt-2">
-            <div className="flex items-center justify-between gap-2 font-medium">
+            <div className="flex items-center justify-between gap-2 font-medium text-foreground">
+              {gt`Stay awake when plugged in`}
+              <Switch
+                aria-label={gt`Stay awake when plugged in`}
+                checked={acAwake === true}
+                disabled={acBusy || acAwake === null || !canWrite}
+                onCheckedChange={(value) => void refreshAc(Boolean(value))}
+              />
+            </div>
+            <p className="leading-relaxed text-muted-foreground">
+              {gt`Keeps your Mac awake on the charger so you can connect remotely from your phone anytime. Screen dims after 10 min; battery still sleeps normally. Requires administrator approval.`}
+            </p>
+            {acBusy || acFailed || acAwake ? (
+              <div role="status" className="text-amber-600 dark:text-amber-400">
+                {acBusy
+                  ? gt`Checking with macOS…`
+                  : acFailed
+                    ? gt`Cancelled or requires M3 Code 0.1.43+. Reopen to check.`
+                    : acAwake
+                      ? gt`Plugged-in sleep disabled`
+                      : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="space-y-1.5 border-t border-border/60 pt-2">
+            <div className="flex items-center justify-between gap-2 font-medium text-foreground">
               {gt`Stay awake with lid closed`}
-              <Switch aria-label={gt`Stay awake with lid closed`} checked={lid === true}
+              <Switch
+                aria-label={gt`Stay awake with lid closed`}
+                checked={lid === true}
                 disabled={busy || lid === null || !canWrite}
-                onCheckedChange={(value) => void refresh(Boolean(value))} />
+                onCheckedChange={(value) => void refresh(Boolean(value))}
+              />
             </div>
             <p className="leading-relaxed text-muted-foreground">
               {gt`Mac-wide. When enabled here, M3 restores sleep on quit or app crash. Closing a window leaves M3 running. Requires administrator approval. Keep your Mac ventilated. Local AI can increase heat and battery drain.`}
             </p>
-            <div role="status" className="text-amber-600 dark:text-amber-400">
-              {busy ? gt`Checking with macOS…` : failed ? gt`Cancelled or unable to verify. Reopen to check.` : lid ? gt`System sleep disabled` : null}
-            </div>
+            {busy || failed || lid ? (
+              <div role="status" className="text-amber-600 dark:text-amber-400">
+                {busy
+                  ? gt`Checking with macOS…`
+                  : failed
+                    ? gt`Cancelled or unable to verify. Reopen to check.`
+                    : lid
+                      ? gt`System sleep disabled`
+                      : null}
+              </div>
+            ) : null}
           </div>
         </div>
       </MenuPopup>

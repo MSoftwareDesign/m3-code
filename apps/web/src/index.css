@@ -2869,7 +2869,27 @@ code {
   outline: none;
 }
 
+[data-slot="sidebar"][data-side="left"] [data-slot="sidebar-container"] {
+  border-right: none;
+}
+
+[data-chat-composer-footer="true"] [data-chat-provider-model-picker="true"] {
+  height: 2rem;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  background: color-mix(in oklab, var(--secondary) 60%, transparent);
+  padding-inline: 0.625rem;
+}
+
+[data-chat-composer-footer="true"] [data-chat-provider-model-picker="true"]:hover:not(:disabled) {
+  background: var(--secondary);
+}
+
 @media (prefers-reduced-transparency: no-preference) {
+  :root {
+    --sidebar-inner-inset: 6px;
+  }
+
   [data-glass-usage-track] {
     background: linear-gradient(
       to bottom,
@@ -2892,11 +2912,11 @@ code {
   [data-slot="sidebar-inner"] {
     --glass-highlight: color-mix(in oklab, white 43%, transparent);
     --glass-rim: color-mix(in oklab, var(--sidebar-foreground) 17%, transparent);
-    margin: 6px;
+    margin: var(--sidebar-inner-inset);
     min-width: 0;
     width: auto;
     flex: 1;
-    height: calc(100% - 12px);
+    height: calc(100% - var(--sidebar-inner-inset) * 2);
     border-radius: 14px;
     overflow: hidden;
     background:

@@ -21,6 +21,7 @@ import {
 } from "../../threadNotifications";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { toastManager } from "../ui/toast";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -36,6 +37,7 @@ export function NotificationSettings() {
   const updateSettings = useUpdateScopedSettings();
   const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
+  const [testingBanner, setTestingBanner] = useState(false);
 
   const osNotificationsBlocked =
     hasDesktopNotifications(mode) &&
@@ -43,75 +45,109 @@ export function NotificationSettings() {
     typeof Notification !== "undefined" &&
     Notification.permission !== "granted";
 
-  const sendTestBanner = async () => {
-    setPermissionMessage(null);
-    const nativeShow = window.desktopBridge?.showDesktopNotification;
-    if (nativeShow) {
-      const shown = await nativeShow({
-        id: `test:${Date.now()}`,
-        title: gt`Thread completed`,
-        body: gt`M3 Code notifications are working on this Mac.`,
-        silent: true,
-      }).catch(() => false);
-      if (!shown) {
-        setPermissionMessage(
-          gt`macOS rejected the banner. Open System Settings → Notifications → M3 Code, turn Allow Notifications on, and pick Banners or Alerts.`,
-        );
-      } else {
-        setPermissionMessage(
-          gt`Test banner sent. Don't see a popup? Open System Settings → Notifications → M3 Code, change alert style from None to Banners (or Alerts), and check that Focus is off.`,
-        );
-      }
-      return;
-    }
-    if (typeof Notification === "undefined") {
-      setPermissionMessage(gt`System notifications are unavailable in this environment.`);
-      return;
-    }
-    const permission =
-      Notification.permission === "granted"
-        ? "granted"
-        : await Notification.requestPermission().catch(() => "denied");
-    if (permission !== "granted") {
-      setPermissionMessage(
-        gt`Allow M3 Code in System Settings → Notifications to see banners when working in other apps.`,
-      );
-      return;
-    }
-    const notification = new Notification(gt`Thread completed`, {
-      body: gt`M3 Code notifications are working on this Mac.`,
-      silent: true,
-    });
-    notification.addEventListener("error", () => {
-      setPermissionMessage(
-        gt`macOS blocked the banner. Open System Settings → Notifications → M3 Code and enable Banners.`,
-      );
-    });
-    notification.addEventListener("click", () => {
-      notification.close();
-      window.focus();
-    });
-    setPermissionMessage(
-      gt`Test banner sent to macOS Notification Center. Don't see a popup? Open System Settings → Notifications → M3 Code, change alert style from None to Banners (or Alerts), and check that Focus is off.`,
-    );
-  };
-
   const openNotificationSettings = async () => {
-    setPermissionMessage(null);
     const api = readLocalApi();
     try {
       const opened = api
         ? await api.shell.openSystemSettings("notifications")
         : await window.desktopBridge?.openSystemSettings("notifications");
       if (!opened) {
-        setPermissionMessage(
-          gt`Open System Settings → Notifications → M3 Code and set notification style to Banners (or Alerts).`,
-        );
+        toastManager.add({
+          type: "info",
+          title: gt`Open Notification Settings`,
+          description: gt`Go to System Settings → Notifications → M3 Code and set alert style to Banners.`,
+        });
       }
     } catch {
-      setPermissionMessage(
-        gt`Direct jump to Notifications requires the updated M3 Code desktop binary. For now, open System Settings → Notifications → M3 Code manually and change style from None to Banners.`,
-      );
+      toastManager.add({
+        type: "info",
+        title: gt`Open Notification Settings`,
+        description: gt`Go to System Settings → Notifications → M3 Code and set alert style to Banners.`,
+      });
+    }
+  };
+
+  const sendTestBanner = async () => {
+    if (testingBanner) return;
+    setTestingBanner(true);
+    try {
+      const nativeShow = window.desktopBridge?.showDesktopNotification;
+      if (nativeShow) {
+        const shown = await nativeShow({
+          id: `test:${Date.now()}`,
+          title: gt`Thread completed`,
+          body: gt`M3 Code notifications are working on this Mac.`,
+          silent: true,
+        }).catch(() => false);
+        if (!shown) {
+          toastManager.add({
+            type: "warning",
+            title: gt`Mac notifications are off`,
+            description: gt`Enable Allow Notifications and choose Banners in System Settings → Notifications → M3 Code.`,
+            actionProps: isMacPlatform(navigator.platform)
+              ? {
+                  children: gt`Mac Settings`,
+                  onClick: () => void openNotificationSettings(),
+                }
+              : undefined,
+          });
+        } else {
+          toastManager.add({
+            type: "info",
+            title: gt`Test banner sent`,
+            description: gt`Didn't see a Mac popup? Set M3 Code to Banners in Mac Settings and make sure Focus is off.`,
+            actionProps: isMacPlatform(navigator.platform)
+              ? {
+                  children: gt`Mac Settings`,
+                  onClick: () => void openNotificationSettings(),
+                }
+              : undefined,
+          });
+        }
+        return;
+      }
+      if (typeof Notification === "undefined") {
+        toastManager.add({
+          type: "warning",
+          title: gt`System notifications unavailable`,
+          description: gt`System notifications are unavailable in this environment.`,
+        });
+        return;
+      }
+      const permission =
+        Notification.permission === "granted"
+          ? "granted"
+          : await Notification.requestPermission().catch(() => "denied");
+      if (permission !== "granted") {
+        toastManager.add({
+          type: "warning",
+          title: gt`Notifications blocked`,
+          description: gt`Allow M3 Code in System Settings → Notifications to see banners while working in other apps.`,
+        });
+        return;
+      }
+      const notification = new Notification(gt`Thread completed`, {
+        body: gt`M3 Code notifications are working on this Mac.`,
+        silent: true,
+      });
+      notification.addEventListener("error", () => {
+        toastManager.add({
+          type: "warning",
+          title: gt`Mac notifications are off`,
+          description: gt`Open System Settings → Notifications → M3 Code and enable Banners.`,
+        });
+      });
+      notification.addEventListener("click", () => {
+        notification.close();
+        window.focus();
+      });
+      toastManager.add({
+        type: "info",
+        title: gt`Test banner sent`,
+        description: gt`Didn't see a Mac popup? Set M3 Code to Banners in System Settings → Notifications.`,
+      });
+    } finally {
+      setTestingBanner(false);
     }
   };
 
@@ -189,6 +225,7 @@ export function NotificationSettings() {
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={testingBanner}
                 onClick={() => void sendTestBanner()}
               >
                 <BellIcon aria-hidden className="size-3.5" />

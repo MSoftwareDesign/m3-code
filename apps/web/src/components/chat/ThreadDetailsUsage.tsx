@@ -796,3 +796,238 @@ export function UsageRow({
     </Tooltip>
   );
 }
+
+interface UsageRingItem {
+  readonly id: string;
+  readonly shortLabel: string;
+  readonly fullLabel: string;
+  readonly fill: number;
+  readonly left: number;
+  readonly tone: UsageTone;
+  readonly resetDuration: string | null;
+  readonly resetText: string | null;
+}
+
+const RING_RADIUS = 6;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+/** Compact two-ring usage ellipses (5h + Weekly) with reset countdown in the composer footer. */
+export function ComposerUsageRings({
+  providerInstanceId,
+  model,
+  providers,
+  sources,
+  onOpenUsage,
+}: {
+  readonly providerInstanceId: ProviderInstanceId | null;
+  readonly model: string | null;
+  readonly providers: readonly ServerProvider[];
+  readonly sources: UsageLimitSourceSnapshots;
+  readonly onOpenUsage?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const nowMinute = useNowMinute();
+  const now = Date.parse(`${nowMinute}:00Z`);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+
+  const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
+  const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
+
+  const items: UsageRingItem[] = [];
+
+  if (resolved?.kind === "pool") {
+    for (const window of resolved.windows) {
+      if (items.length >= 2) break;
+      const left = window.remainingPercent;
+      const fill = usageLimitDisplayPercent(left, showUsed);
+      const next = nextPoolReset(window, now);
+      const resetsAt = next?.member.window.resetsAt;
+      const resetDuration = next && resetsAt ? formatDuration(next.at - now, m) : null;
+      const resetText =
+        resetDuration && resetsAt
+          ? gt`Resets in ${{ duration: resetDuration }} · ${{
+              time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
+            }}`
+          : null;
+      items.push({
+        id: window.id,
+        shortLabel: compactGlassWindowLabel({
+          kind: window.kind,
+          label: window.label,
+          windowDurationMins: window.members[0]?.window.windowDurationMins,
+        }),
+        fullLabel: window.label,
+        fill,
+        left,
+        tone: limitTone(left, false),
+        resetDuration,
+        resetText,
+      });
+    }
+  } else if (
+    resolved?.kind === "instance" &&
+    !resolved.limits.needsUsageAccess &&
+    limitsNotice(resolved.limits) === null
+  ) {
+    for (const window of resolved.limits.windows) {
+      if (items.length >= 2) break;
+      const left = remainingPercent(window);
+      const fill = usageLimitDisplayPercent(left, showUsed);
+      const resetAtMs = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+      const resetDuration =
+        window.resetsAt && Number.isFinite(resetAtMs) ? formatDuration(resetAtMs - now, m) : null;
+      const resetText =
+        resetDuration && window.resetsAt
+          ? gt`Resets in ${{ duration: resetDuration }} · ${{
+              time: formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m),
+            }}`
+          : null;
+      items.push({
+        id: window.id,
+        shortLabel: compactGlassWindowLabel({
+          kind: window.kind,
+          label: window.label,
+          windowDurationMins: window.windowDurationMins,
+        }),
+        fullLabel: window.label,
+        fill,
+        left,
+        tone: limitTone(left, false),
+        resetDuration,
+        resetText,
+      });
+    }
+  }
+
+  for (const quota of quotas) {
+    if (items.length >= 2) break;
+    const left = remainingPercent(quota.window);
+    const fill = usageLimitDisplayPercent(left, showUsed);
+    const resetAtMs = quota.window.resetsAt ? Date.parse(quota.window.resetsAt) : Number.NaN;
+    const resetDuration =
+      quota.window.resetsAt && Number.isFinite(resetAtMs)
+        ? formatDuration(resetAtMs - now, m)
+        : null;
+    const resetText =
+      resetDuration && quota.window.resetsAt
+        ? gt`Resets in ${{ duration: resetDuration }} · ${{
+            time: formatUpcomingTimestamp(
+              quota.window.resetsAt,
+              timestampFormat,
+              now,
+              undefined,
+              m,
+            ),
+          }}`
+        : null;
+    items.push({
+      id: quota.key,
+      shortLabel: compactGlassWindowLabel({
+        kind: quota.window.kind,
+        label: quota.window.label,
+      }),
+      fullLabel: quota.window.label,
+      fill,
+      left,
+      tone: limitTone(left, false),
+      resetDuration,
+      resetText,
+    });
+  }
+
+  if (items.length === 0) return null;
+
+  return (
+    <div data-composer-usage-rings="visible" className="flex shrink-0 items-center gap-1.5">
+      {items.map((item) => {
+        const clamped = Math.max(0, Math.min(100, item.fill));
+        const dashOffset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+        const isWarning = item.tone === "warning";
+        const triggerClassName = cn(
+          "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          isWarning
+            ? "border-warning/35 bg-warning-surface text-warning-foreground hover:bg-warning/15"
+            : "border-border/70 bg-secondary/60 text-foreground/85 hover:bg-secondary",
+        );
+        const ariaLabel = showUsed
+          ? gt`${{ label: item.fullLabel }}: ${{ used: item.fill }}% used`
+          : gt`${{ label: item.fullLabel }}: ${{ left: item.left }}% left`;
+        const content = (
+          <>
+            <svg aria-hidden className="size-4 shrink-0 -rotate-90" viewBox="0 0 16 16">
+              <circle
+                cx="8"
+                cy="8"
+                r={RING_RADIUS}
+                fill="none"
+                strokeWidth="2.1"
+                className={isWarning ? "stroke-warning/25" : "stroke-muted-foreground/25"}
+              />
+              {clamped > 0 ? (
+                <circle
+                  cx="8"
+                  cy="8"
+                  r={RING_RADIUS}
+                  fill="none"
+                  strokeWidth="2.1"
+                  strokeLinecap="round"
+                  strokeDasharray={RING_CIRCUMFERENCE}
+                  strokeDashoffset={dashOffset}
+                  className={isWarning ? "stroke-warning" : "stroke-primary"}
+                />
+              ) : null}
+            </svg>
+            <span className="flex flex-col items-start justify-center gap-0.5 leading-none tabular-nums">
+              <span className="text-2xs leading-none font-semibold">{`${item.fill}%`}</span>
+              {item.resetDuration ? (
+                <span className="text-3xs leading-none text-muted-foreground">
+                  {item.resetDuration}
+                </span>
+              ) : null}
+            </span>
+          </>
+        );
+
+        return (
+          <Tooltip key={item.id}>
+            <TooltipTrigger
+              render={
+                onOpenUsage ? (
+                  <button
+                    type="button"
+                    aria-label={ariaLabel}
+                    className={triggerClassName}
+                    onClick={onOpenUsage}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <Link to="/usage" aria-label={ariaLabel} className={triggerClassName}>
+                    {content}
+                  </Link>
+                )
+              }
+            />
+            <TooltipPopup side="top" sideOffset={8}>
+              <div className="flex flex-col gap-0.5">
+                <span className="text-foreground">
+                  {showUsed
+                    ? gt`${{ label: item.fullLabel }}: ${{ used: item.fill }}% used`
+                    : gt`${{ label: item.fullLabel }}: ${{ left: item.left }}% left`}
+                </span>
+                {item.resetText ? (
+                  <span className="text-muted-foreground">{item.resetText}</span>
+                ) : null}
+                <span className="text-muted-foreground">
+                  {onOpenUsage ? gt`Click for reset options` : gt`Open usage`}
+                </span>
+              </div>
+            </TooltipPopup>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
+}

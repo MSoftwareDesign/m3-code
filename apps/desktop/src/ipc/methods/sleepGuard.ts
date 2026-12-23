@@ -31,6 +31,26 @@ export function sleepScript(prevent: boolean, pid: number) {
   const prompt = prevent
     ? "M3 Code wants to prevent system sleep and restore it when M3 exits."
     : "M3 Code wants to restore normal system sleep.";
-  return "do shell script " + JSON.stringify(sleepCommand(prevent, pid)) +
-    " with administrator privileges with prompt " + JSON.stringify(prompt);
+  return (
+    "do shell script " +
+    JSON.stringify(sleepCommand(prevent, pid)) +
+    " with administrator privileges with prompt " +
+    JSON.stringify(prompt)
+  );
+}
+
+export function acSleepCommand(prevent: boolean) {
+  return prevent ? "/usr/bin/pmset -c sleep 0 displaysleep 10" : "/usr/bin/pmset -c sleep 1";
+}
+
+export function acSleepScript(prevent: boolean) {
+  const prompt = prevent
+    ? "M3 Code wants to keep this Mac awake while plugged in (screen dims after 10 min; battery sleeps normally)."
+    : "M3 Code wants to restore normal idle sleep while plugged in.";
+  return (
+    "do shell script " +
+    JSON.stringify(acSleepCommand(prevent)) +
+    " with administrator privileges with prompt " +
+    JSON.stringify(prompt)
+  );
 }
