@@ -1175,6 +1175,117 @@ describe("AcpAdapterV2", () => {
       assert.equal(promptOrdinal, 2, "continuation turn must not dispatch session/prompt");
     }).pipe(Effect.provide(layerTest)),
   );
+  it.live(
+    "fails a background continuation turn when watchPromptOutcome detects a usage_limit error",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("acp-test-continuation-quota");
+        const threadId = ThreadId.make("thread-acp-continuation-quota");
+        let quotaExhausted = false;
+        const quotaFailure = {
+          class: "usage_limit",
+          message:
+            "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 20h35m26s.",
+          code: "RESOURCE_EXHAUSTED",
+          retryable: true,
+          resetAt: "2026-12-24T23:03:41.000Z",
+        } as const;
+        const adapter = yield* makeAcpAdapterV2({
+          instanceId,
+          selfInvocation: yield* resolveSelfInvocation(),
+          continuationRequests: { offer: () => Effect.void },
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            enablePostSettleContinuation: true,
+            watchPromptOutcome: () =>
+              Effect.succeed(() =>
+                Effect.succeed(
+                  quotaExhausted
+                    ? ({ failure: quotaFailure, threadDisposition: "reusable" } as const)
+                    : undefined,
+                ),
+              ),
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+              mockAgentPath: yield* bundledMockAgentPath,
+              wrapRuntime: (runtime) => ({
+                ...runtime,
+                prompt: () => Effect.succeed({ stopReason: "end_turn" as const }),
+              }),
+            }),
+          },
+        });
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+        const modelSelection = { instanceId, model: "default" } as const;
+        const runtime = yield* adapter.openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-continuation-quota"),
+          modelSelection,
+          runtimePolicy,
+        });
+        const providerThread = yield* runtime.ensureThread({
+          threadId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const now = yield* DateTime.now;
+        // Turn 1 completes cleanly (starts background work).
+        yield* runtime.startTurn(
+          makeTurnInput({ threadId, providerThread, instanceId, runtimePolicy, now, ordinal: 1 }),
+        );
+        const turn1Events = Array.from(
+          yield* runtime.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
+          ),
+        );
+        const turn1Terminal = turn1Events.at(-1);
+        assert.equal(
+          turn1Terminal?.type === "turn.terminal" ? turn1Terminal.status : null,
+          "completed",
+        );
+
+        // Background activity wakes up and hits Individual quota reached before settling.
+        quotaExhausted = true;
+        yield* runtime.startTurn(
+          makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now,
+            ordinal: 2,
+            messageCreatedBy: "agent",
+            messageCreationSource: "provider",
+            messageText: "Background activity updated",
+          }),
+        );
+        const turn2Events = Array.from(
+          yield* runtime.events.pipe(
+            Stream.takeUntil((event) => event.type === "turn.terminal"),
+            Stream.runCollect,
+          ),
+        );
+        const turn2Terminal = turn2Events.at(-1);
+        assert.equal(
+          turn2Terminal?.type === "turn.terminal" ? turn2Terminal.status : null,
+          "failed",
+        );
+        assert.equal(
+          turn2Terminal?.type === "turn.terminal" ? turn2Terminal.failure?.class : null,
+          "usage_limit",
+        );
+        assert.equal(
+          turn2Terminal?.type === "turn.terminal" ? turn2Terminal.failure?.code : null,
+          "RESOURCE_EXHAUSTED",
+        );
+      }).pipe(Effect.provide(layerTest)),
+  );
   it.live("fails an end_turn the outcome check rejects and restarts before the next turn", () =>
     Effect.gen(function* () {
       const checking = yield* Deferred.make<void>();

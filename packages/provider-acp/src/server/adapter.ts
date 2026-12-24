@@ -3041,6 +3041,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const providerThreadByNativeSessionId = yield* Ref.make(
           new Map<string, OrchestrationV2ProviderThread>(),
         );
+        const lastCompletedTurnOutcomeCheckBySession = yield* Ref.make(
+          new Map<string, AcpPromptOutcomeCheck>(),
+        );
         const nativeBuildConfigurationBySessionId = new Map<string, AcpNativeBuildConfiguration>();
         const plansBySessionId = new Map<string, ActiveAcpTurn["plans"]>();
         const initialSessionActivationFailure = yield* Ref.make<{
@@ -10920,10 +10923,39 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           },
         ): Effect.fn.Return<void> {
           if (context.finalized) return;
-          const settledStatus = context.interrupted ? "interrupted" : status;
-          const threadDisposition = options?.threadDisposition ?? "reusable";
+          let resolvedStatus = context.interrupted ? "interrupted" : status;
+          let resolvedFailure = failure;
+          let resolvedThreadDisposition = options?.threadDisposition ?? "reusable";
+          // Background continuation turns and deferred finalizations never receive a prompt
+          // response, so re-check the native session log before settling as completed.
+          const latestOutcomeCheck = context.inactivityOutcomeCheck ?? context.turnOutcomeCheck;
+          if (
+            resolvedStatus === "completed" &&
+            resolvedFailure === undefined &&
+            latestOutcomeCheck !== undefined
+          ) {
+            const outcome = yield* latestOutcomeCheck({ stopReason: "end_turn" }).pipe(
+              Effect.orElseSucceed(() => undefined),
+            );
+            if (outcome !== undefined && outcome !== "completed") {
+              resolvedStatus = "failed";
+              resolvedFailure = outcome.failure;
+              resolvedThreadDisposition = outcome.threadDisposition;
+            }
+          }
+          const settledStatus = resolvedStatus;
+          const threadDisposition = resolvedThreadDisposition;
           context.finalizedStatus = settledStatus;
           context.finalized = true;
+          yield* Ref.update(lastCompletedTurnOutcomeCheckBySession, (current) => {
+            const next = new Map(current);
+            if (settledStatus === "completed" && latestOutcomeCheck !== undefined) {
+              next.set(context.nativeThreadId, latestOutcomeCheck);
+            } else {
+              next.delete(context.nativeThreadId);
+            }
+            return next;
+          });
           yield* cancelUnsettledReplyVerification(context);
           const watchdog = context.inactivityWatchdog;
           context.inactivityWatchdog = undefined;
@@ -11096,7 +11128,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ),
                   status: settledStatus,
                   ...(childTurnsContinue ? { childTurnsContinue: true } : {}),
-                  failure: failure ?? makeProviderFailure({ class: "provider_error" }),
+                  failure: resolvedFailure ?? makeProviderFailure({ class: "provider_error" }),
                   ...(context.providerRetry === undefined
                     ? {}
                     : {
@@ -12464,6 +12496,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             yield* projectDeferredCarryoverTerminals(rehydratedCarryoverSubagents);
             // Retain projected terminals during wake drain so monotonic guards reject replayed spawns.
             if (isContinuationTurn) {
+              if (flavor.watchPromptOutcome !== undefined) {
+                const previousCheck = (yield* Ref.get(lastCompletedTurnOutcomeCheckBySession)).get(
+                  requestedSessionId,
+                );
+                const continuationCheck =
+                  previousCheck ?? (yield* flavor.watchPromptOutcome(requestedSessionId));
+                context.turnOutcomeCheck = continuationCheck;
+                context.inactivityOutcomeCheck = continuationCheck;
+              }
               yield* Ref.set(continuationRequested, false);
               yield* Ref.update(wakeReports, ({ reports, offered }) => ({
                 reports: new Map([...reports].filter(([key]) => !offered.has(key))),
