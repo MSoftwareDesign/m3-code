@@ -5,8 +5,9 @@ import {
   jumpReadAloudOnClick,
   readAloudHighlightRoot,
 } from "../../speech/readAloudHighlight";
+import { useAtomValue } from "@effect/atom-react";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
-import { MessageId, type TurnItemId } from "@t3tools/contracts";
+import { MessageId, ProviderDriverKind, type RunId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
@@ -17,6 +18,14 @@ import { GitForkIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { APP_BASE_NAME } from "~/branding";
 import { responseContextRecord } from "~/lib/composerContextRecords";
+import {
+  applyProviderInstanceSettings,
+  deriveProviderInstanceEntries,
+  shouldShowInstanceBadge,
+} from "../../providerInstances";
+import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { getTriggerDisplayModelName } from "./providerIconUtils";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
@@ -271,7 +280,70 @@ function AssistantMessageMeta({
           {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
         </SharedTooltipTrigger>
       )}
+      {!message.streaming && projectedItem?.item.runId ? (
+        <AssistantRunModelAttribution runId={projectedItem.item.runId} />
+      ) : null}
     </div>
+  );
+}
+
+function AssistantRunModelAttribution({ runId }: { readonly runId: RunId }) {
+  const ctx = use(TimelineRowCtx);
+  const run = ctx.runs.find((candidate) => candidate.id === runId);
+  const providers =
+    useAtomValue(serverEnvironment.providersValueAtom(ctx.activeThreadEnvironmentId)) ??
+    EMPTY_SERVER_PROVIDERS;
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(ctx.activeThreadEnvironmentId));
+  if (!run) return null;
+
+  const derived = deriveProviderInstanceEntries(providers);
+  const entries = settings ? applyProviderInstanceSettings(derived, settings, null) : derived;
+  const instanceId = run.modelSelection.instanceId ?? run.providerInstanceId;
+  const entry = entries.find((candidate) => candidate.instanceId === instanceId);
+  const showBadge = entry !== undefined && shouldShowInstanceBadge(entry, entries);
+  const modelSlug = run.modelSelection.model.trim();
+  const providerModel =
+    modelSlug.length === 0
+      ? undefined
+      : entry?.models.find((candidate) => candidate.slug === modelSlug);
+  const modelLabel =
+    providerModel !== undefined
+      ? getTriggerDisplayModelName(providerModel, entry?.driverKind)
+      : modelSlug.length > 0
+        ? modelSlug
+        : (entry?.displayName ?? instanceId);
+  const accountLabel = entry?.displayName ?? instanceId;
+  const driverKind = entry?.driverKind ?? ProviderDriverKind.make(instanceId);
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          data-assistant-model-attribution=""
+          className="inline-flex min-w-0 items-center gap-1 text-2xs text-muted-foreground/80"
+        >
+          <span aria-hidden="true" className="opacity-60">
+            ·
+          </span>
+          <ProviderInstanceIcon
+            driverKind={driverKind}
+            displayName={accountLabel}
+            accentColor={entry?.accentColor}
+            acpRegistryAgentId={entry?.acpRegistryAgentId}
+            acpRegistryIconUrl={entry?.acpRegistryIconUrl}
+            showBadge={showBadge}
+            size="compact"
+            iconClassName={cn("size-3", showBadge && "opacity-75")}
+            indicatorBackground="var(--background)"
+          />
+          <span className="max-w-36 truncate">{modelLabel}</span>
+          {showBadge ? (
+            <span className="max-w-24 truncate text-muted-foreground/65">· {accountLabel}</span>
+          ) : null}
+        </span>
+      }
+      label={`${accountLabel} · ${modelLabel}`}
+    />
   );
 }
 
