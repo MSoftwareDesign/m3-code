@@ -979,10 +979,10 @@ export function ComposerUsageRings({
                 />
               ) : null}
             </svg>
-            <span className="flex flex-col items-start justify-center gap-0.5 leading-none tabular-nums">
+            <span className="flex flex-col items-start justify-center gap-0.5 leading-none whitespace-nowrap tabular-nums">
               <span className="text-2xs leading-none font-semibold">{`${item.fill}%`}</span>
               {item.resetDuration ? (
-                <span className="text-3xs leading-none text-muted-foreground">
+                <span className="text-3xs leading-none whitespace-nowrap text-muted-foreground">
                   {item.resetDuration}
                 </span>
               ) : null}

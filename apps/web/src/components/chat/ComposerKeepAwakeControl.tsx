@@ -186,7 +186,7 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
                 {acBusy
                   ? gt`Checking with macOS…`
                   : acFailed
-                    ? gt`Cancelled or requires M3 Code 0.1.43+. Reopen to check.`
+                    ? gt`Cancelled or unable to verify. Reopen to check.`
                     : acAwake
                       ? gt`Plugged-in sleep disabled`
                       : null}

@@ -25,7 +25,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 
@@ -206,6 +206,7 @@ export function M3SetupTutorialHost() {
   const [peekabooStatus, setPeekabooStatus] = useState<PeekabooHealthStatus | null>(null);
   const [permError, setPermError] = useState<string | null>(null);
   const [checkingPerms, setCheckingPerms] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const isWelcome = pathname === "/welcome";
 
@@ -238,15 +239,37 @@ export function M3SetupTutorialHost() {
 
   useEffect(() => {
     if (!open) return;
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [open, step]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         closeTutorial(true);
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === "ArrowRight" && step < STEPS.length - 1) {
+        event.preventDefault();
+        useM3TutorialStore.setState({ step: step + 1 });
+      } else if (event.key === "ArrowLeft" && step > 0) {
+        event.preventDefault();
+        useM3TutorialStore.setState({ step: step - 1 });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
+  }, [open, step]);
 
   if (!open || typeof document === "undefined") return null;
 
@@ -377,7 +400,7 @@ export function M3SetupTutorialHost() {
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-7 py-2">
+        <div ref={bodyRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-7 py-2">
           {step === 0 ? (
             <div className="grid gap-2.5 sm:grid-cols-2">
               <GlassFeatureTile icon={AppWindowIcon} title="Pop-out windows">

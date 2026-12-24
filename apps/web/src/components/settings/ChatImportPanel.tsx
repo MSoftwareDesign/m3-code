@@ -417,6 +417,13 @@ export function ChatImportPanel({
                 setArchivePath(event.currentTarget.value);
                 setPreview(null);
                 setImportedResult(null);
+                setError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && archivePath.trim() && !inspecting && !importing) {
+                  event.preventDefault();
+                  void inspectPath(archivePath);
+                }
               }}
             />
             {archivePath.trim() && !preview ? (

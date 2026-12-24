@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import {
   importChatArchiveWithServices,
   loadChatArchiveFromPath,
+  normalizeArchiveInputPath,
   parseChatGptConversations,
   parseClaudeConversations,
   parseGeminiTakeoutHtml,
@@ -256,6 +257,75 @@ describe("ChatArchiveImporter", () => {
       Schema.decodeUnknownSync(ThreadGroup)(decoded.group);
       assert.equal(decoded.group!.id, "archive-gemini");
       assert.equal(decoded.group!.name, "Gemini");
+    } finally {
+      await NodeFSP.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("normalizes tilde and quoted archive paths", () => {
+    const home = NodeOS.homedir();
+    assert.equal(
+      normalizeArchiveInputPath("  ~/Downloads/GiminiTakeout.zip  "),
+      NodePath.join(home, "Downloads/GiminiTakeout.zip"),
+    );
+    assert.equal(
+      normalizeArchiveInputPath('"/tmp/export.zip"'),
+      "/tmp/export.zip",
+    );
+    assert.equal(
+      normalizeArchiveInputPath("'~/Downloads/claude.zip'"),
+      NodePath.join(home, "Downloads/claude.zip"),
+    );
+  });
+
+  it("skips already-imported threads (including soft-deleted ones) without colliding on event IDs", async () => {
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-archive-reimport-"));
+    try {
+      const jsonPath = NodePath.join(tmpDir, "MyActivity.json");
+      await NodeFSP.writeFile(
+        jsonPath,
+        JSON.stringify([
+          {
+            header: "Gemini Apps",
+            title: "Prompted Already imported chat",
+            time: "2026-03-10T15:00:00.000Z",
+            safeHtmlItem: [{ html: "<p>Reply</p>" }],
+          },
+        ]),
+      );
+
+      let writeCalls = 0;
+      const fakeProject = {
+        id: ProjectId.make("project:test-import"),
+        title: "Imported Chats",
+        workspaceRoot: tmpDir,
+      };
+      const importer = importChatArchiveWithServices({
+        projects: {
+          getById: () => Effect.succeed(Option.some(fakeProject)),
+          getByWorkspaceRoot: () => Effect.succeed(Option.some(fakeProject)),
+          bootstrap: () => Effect.succeed({ project: fakeProject }),
+        } as never,
+        orchestrator: {
+          getThreadRecords: () => Effect.succeed({ thread: { deletedAt: "2026-03-11T00:00:00Z" } }),
+        } as never,
+        eventSink: {
+          write: () =>
+            Effect.sync(() => {
+              writeCalls += 1;
+            }),
+        } as never,
+        settingsService: {
+          getSettings: Effect.succeed(DEFAULT_UNIFIED_SETTINGS),
+        } as never,
+      });
+
+      const result = await Effect.runPromise(
+        importer({ path: jsonPath, projectId: fakeProject.id }),
+      );
+      assert.equal(result.importedCount, 0);
+      assert.equal(result.skippedCount, 1);
+      assert.equal(writeCalls, 0);
     } finally {
       await NodeFSP.rm(tmpDir, { recursive: true, force: true });
     }

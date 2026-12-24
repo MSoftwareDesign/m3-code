@@ -580,10 +580,25 @@ async function collectCandidateFilesInDirectory(
   return files;
 }
 
+export function normalizeArchiveInputPath(rawPath: string): string {
+  let trimmed = rawPath.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  if (trimmed === "~") return NodeOS.homedir();
+  if (trimmed.startsWith("~/") || trimmed.startsWith("~\\")) {
+    return NodePath.join(NodeOS.homedir(), trimmed.slice(2));
+  }
+  return trimmed;
+}
+
 export async function loadChatArchiveFromPath(
   archivePath: string,
 ): Promise<ParsedChatArchiveBundle> {
-  const trimmed = archivePath.trim();
+  const trimmed = normalizeArchiveInputPath(archivePath);
   if (!trimmed || !NodeFS.existsSync(trimmed)) {
     throw new Error(`Path not found: ${trimmed}`);
   }
@@ -811,7 +826,7 @@ export const importChatArchiveWithServices = (deps: {
     for (const conv of toImport) {
       const threadId = deterministicArchiveThreadId(conv.source, conv.externalId);
       const existing = yield* Effect.option(deps.orchestrator.getThreadRecords(threadId, []));
-      if (Option.isSome(existing) && existing.value.thread.deletedAt === null) {
+      if (Option.isSome(existing)) {
         skippedCount += 1;
         continue;
       }
