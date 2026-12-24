@@ -2,8 +2,18 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";
+import {
+  DEFAULT_UNIFIED_SETTINGS,
+  OrchestrationV2AppThread,
+  ProjectId,
+  ThreadGroup,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import {
+  importChatArchiveWithServices,
   loadChatArchiveFromPath,
   parseChatGptConversations,
   parseClaudeConversations,
@@ -181,6 +191,71 @@ describe("ChatArchiveImporter", () => {
       const bundle = await loadChatArchiveFromPath(tmpDir);
       assert.equal(bundle.detectedSource, "mixed");
       assert.equal(bundle.conversations.length, 2);
+    } finally {
+      await NodeFSP.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("emits schema-valid thread.created events (including ThreadGroup.id) when importing Gemini", async () => {
+    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-archive-import-"));
+    try {
+      const jsonPath = NodePath.join(tmpDir, "MyActivity.json");
+      await NodeFSP.writeFile(
+        jsonPath,
+        JSON.stringify([
+          {
+            header: "Gemini Apps",
+            title: "Prompted can't they electronically file the returns?",
+            time: "2026-03-10T15:00:00.000Z",
+            safeHtmlItem: [{ html: "<p>Yes, e-filing is supported for most returns.</p>" }],
+          },
+        ]),
+      );
+
+      const writtenEvents: Array<{ readonly type: string; readonly payload: unknown }> = [];
+      const fakeProject = {
+        id: ProjectId.make("project:test-import"),
+        title: "Imported Chats",
+        workspaceRoot: tmpDir,
+      };
+      const importer = importChatArchiveWithServices({
+        projects: {
+          getById: () => Effect.succeed(Option.some(fakeProject)),
+          getByWorkspaceRoot: () => Effect.succeed(Option.some(fakeProject)),
+          bootstrap: () => Effect.succeed({ project: fakeProject }),
+        } as never,
+        orchestrator: {
+          getThreadRecords: () => Effect.fail(new Error("not found")),
+        } as never,
+        eventSink: {
+          write: ({ events }: { readonly events: ReadonlyArray<{ readonly type: string; readonly payload: unknown }> }) =>
+            Effect.sync(() => {
+              writtenEvents.push(...events);
+            }),
+        } as never,
+        settingsService: {
+          getSettings: Effect.succeed(DEFAULT_UNIFIED_SETTINGS),
+        } as never,
+      });
+
+      const result = await Effect.runPromise(
+        importer({ path: jsonPath, projectId: fakeProject.id }),
+      );
+      assert.equal(result.importedCount, 1);
+      assert.equal(result.skippedCount, 0);
+
+      const createdEvent = writtenEvents.find((event) => event.type === "thread.created");
+      assert.isDefined(createdEvent);
+      // Verify the payload strictly passes the real OrchestrationV2AppThread + ThreadGroup schemas
+      // (catches invalid ThreadGroup.id characters like `archive:gemini`).
+      const encoded = Schema.encodeSync(OrchestrationV2AppThread)(
+        createdEvent!.payload as OrchestrationV2AppThread,
+      );
+      const decoded = Schema.decodeUnknownSync(OrchestrationV2AppThread)(encoded);
+      assert.isDefined(decoded.group);
+      Schema.decodeUnknownSync(ThreadGroup)(decoded.group);
+      assert.equal(decoded.group!.id, "archive-gemini");
+      assert.equal(decoded.group!.name, "Gemini");
     } finally {
       await NodeFSP.rm(tmpDir, { recursive: true, force: true });
     }

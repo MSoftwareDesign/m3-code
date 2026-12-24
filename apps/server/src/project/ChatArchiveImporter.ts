@@ -480,9 +480,11 @@ function isCandidateArchiveFile(relativePath: string): boolean {
 async function readZipArchiveConversations(zipPath: string): Promise<{
   readonly conversations: ParsedArchiveConversation[];
   readonly warnings: string[];
+  readonly sawTakeoutShell: boolean;
 }> {
   const conversations: ParsedArchiveConversation[] = [];
   const warnings: string[] = [];
+  let sawTakeoutShell = false;
 
   await new Promise<void>((resolve, reject) => {
     Yauzl.open(
@@ -509,6 +511,9 @@ async function readZipArchiveConversations(zipPath: string): Promise<{
         zipFile.on("end", () => resolve());
         zipFile.on("entry", (entry: Yauzl.Entry) => {
           scanned += 1;
+          if (/(^|\/)takeout\//i.test(entry.fileName)) {
+            sawTakeoutShell = true;
+          }
           if (/\/$/.test(entry.fileName) || !isCandidateArchiveFile(entry.fileName)) {
             readNext();
             return;
@@ -551,7 +556,7 @@ async function readZipArchiveConversations(zipPath: string): Promise<{
     );
   });
 
-  return { conversations, warnings };
+  return { conversations, warnings, sawTakeoutShell };
 }
 
 async function collectCandidateFilesInDirectory(
@@ -608,6 +613,11 @@ export async function loadChatArchiveFromPath(
       const zipResult = await readZipArchiveConversations(trimmed);
       conversations = zipResult.conversations;
       warnings.push(...zipResult.warnings);
+      if (conversations.length === 0 && zipResult.sawTakeoutShell) {
+        warnings.push(
+          'This Google Takeout archive does not include Gemini chat history. In Google Takeout, select "My Activity" → "All activity data included" → "Gemini Apps" (not the separate Gemini checkbox), then export again.',
+        );
+      }
     } else {
       if (stat.size > MAX_SINGLE_FILE_BYTES) {
         throw new Error("This export file is larger than 180 MB.");
@@ -725,6 +735,7 @@ export const importChatArchiveWithServices = (deps: {
     if (bundle.conversations.length === 0) {
       return yield* new ChatArchiveImportError({
         detail:
+          bundle.warnings[0] ??
           "No ChatGPT, Claude, or Gemini conversations were found in that file or folder. Choose the exported .zip, conversations.json, or Google Takeout Gemini folder.",
       });
     }
@@ -807,13 +818,18 @@ export const importChatArchiveWithServices = (deps: {
 
       const createdAt = DateTime.makeUnsafe(conv.createdAt);
       const updatedAt = DateTime.makeUnsafe(conv.updatedAt);
+      const sanitizedTitle =
+        conv.title
+          .replace(/[\r\n\t]+/g, " ")
+          .replace(/\s{2,}/g, " ")
+          .trim() || "Imported chat";
       const appThread: OrchestrationV2AppThread = {
         createdBy: "system",
         creationSource: "server",
         id: threadId,
         projectId: project.id,
-        title: conv.title.trim() || "Imported chat",
-        group: { id: `archive:${conv.source}`, name: SOURCE_GROUP_LABEL[conv.source] },
+        title: sanitizedTitle,
+        group: { id: `archive-${conv.source}`, name: SOURCE_GROUP_LABEL[conv.source] },
         providerInstanceId: defaultModelSelection.instanceId,
         modelSelection: defaultModelSelection,
         runtimeMode: DEFAULT_RUNTIME_MODE,

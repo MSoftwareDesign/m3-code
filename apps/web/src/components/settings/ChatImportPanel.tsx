@@ -105,7 +105,7 @@ const WEB_PROVIDERS: ReadonlyArray<{
     hint: () =>
       m(
         msg(
-          "Choose Gemini Apps in Google Takeout and create a one-time export. Google emails a .zip download link.",
+          'In Google Takeout, select "My Activity" (not the separate Gemini checkbox), click "All activity data included", choose "Gemini Apps", and export. Google emails a .zip download link.',
         ),
       ),
     typicalWait: () => m(msg("Can take minutes to a few days")),
@@ -204,7 +204,8 @@ export function ChatImportPanel({
       setPreview(result.value);
       if (result.value.conversationCount === 0) {
         setError(
-          gt`No ChatGPT, Claude, or Gemini conversations were found there. Choose the exported .zip, conversations.json, or Google Takeout Gemini folder.`,
+          result.value.warnings[0] ??
+            gt`No ChatGPT, Claude, or Gemini conversations were found there. Choose the exported .zip, conversations.json, or Google Takeout Gemini folder.`,
         );
       }
     } finally {
