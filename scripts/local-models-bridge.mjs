@@ -320,6 +320,7 @@ const server = NodeHttp.createServer(async (request, response) => {
   }
 
   let body;
+  let loadOptions;
   if (isWrite) {
     try {
       const chunks = [];
@@ -401,8 +402,9 @@ const server = NodeHttp.createServer(async (request, response) => {
           if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86_400) {
             throw new Error("Invalid idle ttl (must be 60–86400 seconds).");
           }
-          loadPayload.ttl = ttl;
+          loadOptions = { model: value, contextLength: loadPayload.context_length, ttl };
         }
+        // LM Studio's REST /api/v1/models/load rejects `ttl` (strict schema); omit it from JSON body.
         body = JSON.stringify(loadPayload);
       } else {
         body = JSON.stringify({ [key]: value, quantization });
@@ -471,6 +473,25 @@ const server = NodeHttp.createServer(async (request, response) => {
     }
     const localPath = operation === "chat" ? "/v1/chat/completions" : `/api/v1${path}`;
     await ensureLocalServer();
+    if (operation === "load" && loadOptions?.ttl) {
+      try {
+        const lms = await resolveLmsBinary();
+        const cliArgs = ["load", loadOptions.model, "-y", "--ttl", String(loadOptions.ttl)];
+        if (loadOptions.contextLength) {
+          cliArgs.push("--context-length", String(loadOptions.contextLength));
+        }
+        await run(lms, cliArgs, { timeout: 120_000 });
+        respond(response, 200, {
+          ok: true,
+          model: loadOptions.model,
+          ttl: loadOptions.ttl,
+          ...(loadOptions.contextLength ? { context_length: loadOptions.contextLength } : {}),
+        });
+        return;
+      } catch {
+        // Fall through to REST /api/v1/models/load without `ttl`.
+      }
+    }
     const controller = new AbortController();
     if (operation === "chat") response.once("close", () => controller.abort());
     const upstream = await fetch(`${lmStudio}${localPath}`, {
