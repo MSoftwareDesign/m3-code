@@ -55,13 +55,15 @@ describe("PrivacyIncognitoHost", () => {
       await using screen = await render(<PrivacyIncognitoHost />);
       await expect.element(screen.getByText("Private Incognito Mode")).toBeVisible();
       await expect.element(screen.getByText("Local-Only · Zero Disk Logging")).toBeVisible();
-      await expect.element(screen.getByText("6/8 Checks")).toBeVisible();
+      await expect.element(screen.getByText("6/8 Passing")).toBeVisible();
 
       await screen.getByRole("button", { name: "Auto-Harden Now" }).click();
-      await expect.element(screen.getByText("8/8 Checks")).toBeVisible();
+      await expect.element(screen.getByText("8/8 Passing")).toBeVisible();
 
-      await screen.getByRole("button", { name: "Mac & Local AI Security Audit" }).click();
+      await screen.getByRole("button", { name: "Security Audit" }).click();
       await expect.element(screen.getByText("Zero LM Studio prompt logging")).toBeVisible();
+      await expect.element(screen.getByText("Local AI Runtime (LM Studio)")).toBeVisible();
+      await expect.element(screen.getByText("macOS System Hardening")).toBeVisible();
 
       await screen.getByRole("button", { name: "Wipe and close Private Mode" }).click();
       expect(document.querySelector('[data-testid="privacy-incognito-modal"]')).toBeNull();

@@ -1138,6 +1138,7 @@ export type DesktopNotificationRequest = typeof DesktopNotificationRequestSchema
 
 export const LocalSecurityAuditCheckSchema = Schema.Struct({
   id: Schema.String,
+  category: Schema.optionalKey(Schema.Literals(["local-ai", "app", "macos"])),
   title: Schema.String,
   status: Schema.Literals(["pass", "warn", "fail"]),
   summary: Schema.String,

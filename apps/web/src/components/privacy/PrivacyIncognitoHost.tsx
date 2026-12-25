@@ -1,8 +1,10 @@
-import type { LocalSecurityAuditReport } from "@t3tools/contracts";
+import type { LocalSecurityAuditCheck, LocalSecurityAuditReport } from "@t3tools/contracts";
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
   CopyIcon,
+  CpuIcon,
+  LaptopIcon,
   LockIcon,
   RefreshCwIcon,
   SendIcon,
@@ -10,11 +12,13 @@ import {
   ShieldOffIcon,
   SparklesIcon,
   Trash2Icon,
+  XCircleIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { create } from "zustand";
 
+import { cn } from "../../lib/utils";
 import { requestModels, type LocalModel } from "../chat/LocalModelLibrary";
 import { Button } from "../ui/button";
 
@@ -27,9 +31,9 @@ interface EphemeralMessage {
 const usePrivacyIncognitoStore = create<{
   readonly open: boolean;
   readonly tab: "chat" | "audit";
-}>(() => ({ open: false, tab: "chat" }));
+}>(() => ({ open: false, tab: "audit" }));
 
-export function openPrivacyIncognito(tab: "chat" | "audit" = "chat"): void {
+export function openPrivacyIncognito(tab: "chat" | "audit" = "audit"): void {
   usePrivacyIncognitoStore.setState({ open: true, tab });
 }
 
@@ -38,14 +42,48 @@ export function closePrivacyIncognito(): void {
 }
 
 const DEEP_AUDIT_PROMPT =
-  "Run a thorough read-only security audit on my Mac and local AI setup (LM Studio plaintext logging, ~/.lmstudio permissions, LM Link / Tailscale relay, local API loopback binding, model weight file formats .safetensors/.gguf vs pickle, macOS FileVault, Firewall & Stealth Mode) and guide me step-by-step on fixing any findings.";
+  "Run a thorough read-only security audit on my Mac and local AI setup (LM Studio plaintext logging, CORS & loopback 127.0.0.1 binding, ~/.lmstudio and ~/.m3-code/userdata permissions, LM Link / Tailscale relay, model weight file formats .safetensors/.gguf vs pickle, M3 Code server exposure, macOS FileVault, Firewall & Stealth Mode, SIP & Gatekeeper, and active SSH/Screen Sharing daemons) and guide me step-by-step on fixing any findings.";
+
+const AUDIT_SECTIONS: ReadonlyArray<{
+  readonly key: "local-ai" | "app" | "macos";
+  readonly title: string;
+  readonly description: string;
+  readonly icon: typeof CpuIcon;
+}> = [
+  {
+    key: "local-ai",
+    title: "Local AI Runtime (LM Studio)",
+    description: "Prompt logging, loopback/CORS isolation, file permissions, plugins, and weights.",
+    icon: CpuIcon,
+  },
+  {
+    key: "app",
+    title: "M3 Code Isolation",
+    description: "Local server exposure, userdata/secrets permissions, and RAM-only incognito mode.",
+    icon: LockIcon,
+  },
+  {
+    key: "macos",
+    title: "macOS System Hardening",
+    description: "FileVault disk encryption, Firewall & Stealth Mode, SIP/Gatekeeper, and sharing.",
+    icon: LaptopIcon,
+  },
+];
+
+function inferCategory(check: LocalSecurityAuditCheck): "local-ai" | "app" | "macos" {
+  if (check.category) return check.category;
+  if (check.id.startsWith("macos-")) return "macos";
+  if (check.id.startsWith("m3-")) return "app";
+  return "local-ai";
+}
 
 /**
  * Local-Only Privacy / Incognito Mode & Mac Security Audit overlay.
- * - Distinct obsidian ultra-dark UI so you always know you're in private local-only mode.
- * - Runs exclusively against local LM Studio loopback (127.0.0.1:1234) — ZERO cloud AI models.
- * - Messages live strictly in React memory (NEVER written to statev2.sqlite, localStorage, or disk).
- * - Verifies Mac & LM Studio privacy controls before chatting, with 1-click Auto-Harden.
+ * - Matches M3 Code's native design tokens, liquid-glass specular rim, buttons, and typography.
+ * - Private Chat switches to a deeper obsidian surface so you always know you're in RAM-only
+ *   local-only mode (127.0.0.1:1234, zero cloud AI, zero disk persistence).
+ * - Mac & Local AI Security Audit checks 13 controls across LM Studio, M3 Code, and macOS with
+ *   1-click Auto-Harden.
  */
 export function PrivacyIncognitoHost() {
   const open = usePrivacyIncognitoStore((s) => s.open);
@@ -87,7 +125,7 @@ export function PrivacyIncognitoHost() {
         setSelectedModel((loaded ?? models[0])!.key);
       }
     } catch {
-      // LM Studio bridge offline; user can still type a model key or start LM Studio.
+      // LM Studio bridge offline; user can still inspect audit or start LM Studio.
     }
   }, [selectedModel]);
 
@@ -122,7 +160,7 @@ export function PrivacyIncognitoHost() {
       setHardenNote(
         result.appliedSteps.length > 0
           ? result.appliedSteps.join(" ")
-          : "All auto-fixable checks are already hardened.",
+          : "All auto-fixable controls are already hardened.",
       );
     } finally {
       setHardening(false);
@@ -188,104 +226,135 @@ export function PrivacyIncognitoHost() {
   };
 
   const isReady = audit?.readyForPrivacyMode ?? false;
+  const autoFixableCount = (audit?.checks ?? []).filter((c) => c.autoFixable).length;
+  const passPercent =
+    audit && audit.totalCount > 0 ? Math.round((audit.passedCount / audit.totalCount) * 100) : 0;
+  const isChatTab = tab === "chat";
 
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="M3 Code Private Local-Only Mode"
+      aria-label="M3 Code Security Audit and Private Local-Only Mode"
       data-testid="privacy-incognito-modal"
-      className="fixed inset-0 z-[75] flex items-center justify-center bg-[#040407]/85 p-4 backdrop-blur-xl [-webkit-app-region:no-drag]"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/65 p-4 backdrop-blur-md [-webkit-app-region:no-drag]"
     >
-      <div className="flex h-[min(46rem,calc(100vh-2rem))] w-full max-w-[54rem] flex-col overflow-hidden rounded-[26px] border border-indigo-400/20 bg-[#0b0b12] text-zinc-100 shadow-[0_32px_90px_rgba(0,0,0,0.75)]">
-        {/* Ultra-dark Incognito Header */}
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0f101a] px-6 py-4">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex size-10 items-center justify-center rounded-2xl border border-indigo-400/30 bg-indigo-500/15 text-indigo-300">
-              <LockIcon className="size-5" aria-hidden />
+      <div
+        className={cn(
+          "flex h-[min(48rem,calc(100vh-2rem))] w-full max-w-[56rem] flex-col overflow-hidden rounded-[22px] border text-foreground shadow-[0_28px_80px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors duration-200",
+          isChatTab
+            ? "border-border/80 bg-[color-mix(in_srgb,var(--background)_84%,#000)]"
+            : "border-border bg-card",
+        )}
+      >
+        {/* Native M3 Header */}
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/60 px-6 py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className={cn(
+                "inline-flex size-9 shrink-0 items-center justify-center rounded-xl border",
+                isReady
+                  ? "border-success/30 bg-success/12 text-success"
+                  : "border-warning/35 bg-warning/12 text-warning",
+              )}
+            >
+              {isChatTab ? (
+                <LockIcon className="size-4" aria-hidden />
+              ) : (
+                <ShieldCheckIcon className="size-4" aria-hidden />
+              )}
             </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-semibold tracking-tight text-white">
-                  Private Incognito Mode
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold tracking-tight text-foreground">
+                  {isChatTab ? "Private Incognito Mode" : "Security Audit & Privacy"}
                 </h2>
-                <span className="rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2 py-0.5 text-[10.5px] font-medium text-indigo-200">
+                <span className="inline-flex items-center gap-1 rounded-full border border-border/80 bg-secondary/70 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+                  <span
+                    aria-hidden
+                    className={cn("size-1.5 rounded-full", isReady ? "bg-success" : "bg-warning")}
+                  />
                   Local-Only · Zero Disk Logging
                 </span>
               </div>
-              <p className="text-xs text-zinc-400">
-                Cloud AI models are completely blocked. Conversations live strictly in RAM and vanish
-                on close.
+              <p className="truncate text-xs text-muted-foreground">
+                {isChatTab
+                  ? "Cloud AI models are blocked. Prompts go strictly to 127.0.0.1:1234 and vanish on close."
+                  : "Audits LM Studio, M3 Code isolation, and macOS system hardening before private sessions."}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {audit ? (
               <button
                 type="button"
                 onClick={() => usePrivacyIncognitoStore.setState({ tab: "audit" })}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={cn(
+                  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
                   isReady
-                    ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-300"
-                    : "border-amber-400/35 bg-amber-500/15 text-amber-300"
-                }`}
+                    ? "border-success/30 bg-success/12 text-success hover:bg-success/18"
+                    : "border-warning/35 bg-warning/12 text-warning hover:bg-warning/18",
+                )}
               >
                 {isReady ? (
                   <ShieldCheckIcon className="size-3.5" aria-hidden />
                 ) : (
                   <AlertTriangleIcon className="size-3.5" aria-hidden />
                 )}
-                {audit.passedCount}/{audit.totalCount} Checks
+                {audit.passedCount}/{audit.totalCount} Passing
               </button>
             ) : null}
-            <button
-              type="button"
+            <Button
+              size="xs"
+              variant="outline"
               onClick={handleWipeAndClose}
               aria-label="Wipe and close Private Mode"
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 text-xs font-medium text-zinc-200 transition-colors hover:bg-red-500/20 hover:text-red-200"
+              className="rounded-full"
             >
-              <Trash2Icon className="size-3.5" aria-hidden />
+              <Trash2Icon className="mr-1.5 size-3" aria-hidden />
               Wipe &amp; Close
-            </button>
+            </Button>
           </div>
         </header>
 
-        {/* Sub-navigation */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0d0d16] px-6 py-2.5">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => usePrivacyIncognitoStore.setState({ tab: "chat" })}
-              className={`cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
-                tab === "chat"
-                  ? "bg-indigo-500/25 text-indigo-100 ring-1 ring-indigo-400/40"
-                  : "text-zinc-400 hover:bg-white/5 hover:text-zinc-200"
-              }`}
-            >
-              Private Local Chat
-            </button>
+        {/* M3 Segmented Control Bar */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/60 bg-background/35 px-6 py-2.5">
+          <div className="inline-flex items-center rounded-full border border-border/70 bg-secondary/50 p-0.5">
             <button
               type="button"
               onClick={() => usePrivacyIncognitoStore.setState({ tab: "audit" })}
-              className={`cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
+              className={cn(
+                "cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
                 tab === "audit"
-                  ? "bg-indigo-500/25 text-indigo-100 ring-1 ring-indigo-400/40"
-                  : "text-zinc-400 hover:bg-white/5 hover:text-zinc-200"
-              }`}
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
             >
-              Mac &amp; Local AI Security Audit
+              Security Audit
+            </button>
+            <button
+              type="button"
+              onClick={() => usePrivacyIncognitoStore.setState({ tab: "chat" })}
+              className={cn(
+                "cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                tab === "chat"
+                  ? "bg-card text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Private Local Chat
             </button>
           </div>
 
-          {tab === "chat" ? (
+          {isChatTab ? (
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-zinc-400">Local Model:</span>
+              <span className="text-muted-foreground">Local Model</span>
               <select
                 aria-label="Local model for Private Mode"
                 value={selectedModel}
                 onChange={(e) => setSelectedModel(e.target.value)}
-                className="h-7 rounded-full border border-white/15 bg-[#151624] px-3 text-xs text-zinc-100 outline-none focus:border-indigo-400"
+                className="h-7 rounded-full border border-border/80 bg-secondary/70 px-3 text-xs text-foreground outline-none transition-colors hover:border-border focus:border-primary"
               >
                 {localModels.length === 0 ? (
                   <option value="">No LM Studio models detected</option>
@@ -298,16 +367,53 @@ export function PrivacyIncognitoHost() {
                 )}
               </select>
             </div>
-          ) : null}
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={auditing}
+                onClick={() => void runAudit()}
+              >
+                <RefreshCwIcon className={cn("mr-1.5 size-3", auditing && "animate-spin")} />
+                Re-run
+              </Button>
+              <Button
+                size="xs"
+                variant="default"
+                disabled={hardening}
+                onClick={() => void handleAutoHarden()}
+              >
+                <SparklesIcon className="mr-1.5 size-3" aria-hidden />
+                {hardening
+                  ? "Hardening…"
+                  : autoFixableCount > 0
+                    ? `Auto-Harden (${autoFixableCount})`
+                    : "Auto-Harden"}
+              </Button>
+              <Button
+                size="xs"
+                variant="outline"
+                onClick={() => {
+                  void navigator.clipboard.writeText(DEEP_AUDIT_PROMPT);
+                  setCopiedPrompt(true);
+                  window.setTimeout(() => setCopiedPrompt(false), 1800);
+                }}
+              >
+                <CopyIcon className="mr-1.5 size-3" aria-hidden />
+                {copiedPrompt ? "Copied prompt" : "Copy Deep AI Audit Prompt"}
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Body */}
-        {tab === "chat" ? (
+        {isChatTab ? (
           <div className="flex min-h-0 flex-1 flex-col">
             {audit && !audit.readyForPrivacyMode ? (
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-amber-500/25 bg-amber-500/10 px-6 py-2.5 text-xs text-amber-200">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-warning/25 bg-warning/10 px-6 py-2.5 text-xs text-warning">
                 <div className="flex items-center gap-2">
-                  <ShieldOffIcon className="size-4 shrink-0 text-amber-400" aria-hidden />
+                  <ShieldOffIcon className="size-4 shrink-0" aria-hidden />
                   <span>
                     Security audit found critical privacy issues (such as LM Studio plaintext prompt
                     logging). Harden before entering sensitive data.
@@ -326,29 +432,30 @@ export function PrivacyIncognitoHost() {
 
             <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
               {messages.length === 0 ? (
-                <div className="mx-auto my-8 max-w-md space-y-3 rounded-2xl border border-white/10 bg-[#11121d] p-5 text-center">
-                  <ShieldCheckIcon className="mx-auto size-8 text-indigo-400" aria-hidden />
-                  <h3 className="text-sm font-semibold text-white">
+                <div className="mx-auto my-10 max-w-md space-y-3 rounded-2xl border border-border/70 bg-card/60 p-6 text-center shadow-xs">
+                  <ShieldCheckIcon className="mx-auto size-7 text-success" aria-hidden />
+                  <h3 className="text-sm font-semibold text-foreground">
                     Ephemeral Local-Only Session Ready
                   </h3>
-                  <p className="text-xs leading-relaxed text-zinc-400">
-                    Talk freely about private finances, health, or confidential notes. Prompts go
-                    strictly to <code className="text-indigo-300">127.0.0.1:1234</code>, never touch
-                    OpenAI/Google/Anthropic, and are never written to M3&apos;s database.
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Ask privately about finances, health, or confidential notes. Prompts go strictly
+                    to <code className="rounded bg-secondary px-1 py-0.5 text-foreground">127.0.0.1:1234</code>,
+                    never touch cloud AI providers, and are never written to M3&apos;s database.
                   </p>
                 </div>
               ) : (
                 messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                    className={cn("flex", msg.role === "user" ? "justify-end" : "justify-start")}
                   >
                     <div
-                      className={`max-w-[82%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
+                      className={cn(
+                        "max-w-[82%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
                         msg.role === "user"
-                          ? "border border-indigo-400/30 bg-indigo-500/20 text-white"
-                          : "border border-white/10 bg-[#141523] text-zinc-100"
-                      }`}
+                          ? "border border-border bg-secondary text-foreground"
+                          : "border border-border/70 bg-card/80 text-foreground",
+                      )}
                     >
                       {msg.content}
                     </div>
@@ -356,7 +463,7 @@ export function PrivacyIncognitoHost() {
                 ))
               )}
               {chatError ? (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+                <div className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 text-xs text-warning">
                   {chatError}
                 </div>
               ) : null}
@@ -367,20 +474,20 @@ export function PrivacyIncognitoHost() {
                 e.preventDefault();
                 void handleSend();
               }}
-              className="flex shrink-0 items-center gap-2 border-t border-white/10 bg-[#0f101a] px-6 py-4"
+              className="flex shrink-0 items-center gap-2 border-t border-border/70 bg-background/60 px-6 py-3.5"
             >
               <input
                 type="text"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 placeholder="Ask your local model privately (never saved to disk or sent to cloud)…"
-                className="h-10 min-w-0 flex-1 rounded-full border border-white/15 bg-[#151624] px-4 text-sm text-white placeholder:text-zinc-500 outline-none focus:border-indigo-400"
+                className="h-10 min-w-0 flex-1 rounded-full border border-border/80 bg-card/80 px-4 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:border-primary"
               />
               <Button
                 type="submit"
                 size="sm"
                 disabled={sending || !draft.trim()}
-                className="h-10 rounded-full bg-indigo-500 px-4 text-white hover:bg-indigo-400"
+                className="h-10 rounded-full px-4"
               >
                 <SendIcon className="mr-1.5 size-3.5" aria-hidden />
                 {sending ? "Thinking locally…" : "Send"}
@@ -388,94 +495,117 @@ export function PrivacyIncognitoHost() {
             </form>
           </div>
         ) : (
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#121320] p-4">
-              <div>
-                <div className="text-sm font-semibold text-white">
-                  Mac &amp; Local AI Privacy Audit
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+            {/* Summary Readiness Card */}
+            <div className="rounded-2xl border border-border/80 bg-background/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <span>
+                      {isReady
+                        ? "Ready for Private Local-Only Mode"
+                        : "Action Recommended Before Private Mode"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {audit
+                      ? `${audit.passedCount} of ${audit.totalCount} security controls passing (${passPercent}%).`
+                      : "Running security checks…"}
+                  </p>
                 </div>
-                <p className="text-xs text-zinc-400">
-                  Checks LM Studio plaintext logging, permissions, remote relays, loopback isolation,
-                  safe model formats, FileVault, and macOS Firewall.
-                </p>
+                <Button
+                  size="sm"
+                  variant={isReady ? "default" : "outline"}
+                  onClick={() => usePrivacyIncognitoStore.setState({ tab: "chat" })}
+                  className="rounded-full"
+                >
+                  <LockIcon className="mr-1.5 size-3.5" aria-hidden />
+                  Open Private Local Chat
+                </Button>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={auditing}
-                  onClick={() => void runAudit()}
-                >
-                  <RefreshCwIcon className={`mr-1.5 size-3.5 ${auditing ? "animate-spin" : ""}`} />
-                  Re-run audit
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={hardening}
-                  className="bg-indigo-500 text-white hover:bg-indigo-400"
-                  onClick={() => void handleAutoHarden()}
-                >
-                  <SparklesIcon className="mr-1.5 size-3.5" aria-hidden />
-                  {hardening ? "Hardening…" : "Auto-Harden LM Studio"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(DEEP_AUDIT_PROMPT);
-                    setCopiedPrompt(true);
-                    window.setTimeout(() => setCopiedPrompt(false), 1800);
-                  }}
-                >
-                  <CopyIcon className="mr-1.5 size-3.5" aria-hidden />
-                  {copiedPrompt ? "Copied AI prompt" : "Copy Deep AI Audit Prompt"}
-                </Button>
+              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                <div
+                  className={cn(
+                    "h-full rounded-full transition-all duration-300",
+                    isReady ? "bg-success" : "bg-warning",
+                  )}
+                  style={{ width: `${passPercent}%` }}
+                />
               </div>
             </div>
 
             {hardenNote ? (
-              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+              <div className="rounded-xl border border-success/30 bg-success/10 px-4 py-2.5 text-xs text-success">
                 {hardenNote}
               </div>
             ) : null}
 
-            <div className="space-y-2">
-              {(audit?.checks ?? []).map((check) => (
-                <div
-                  key={check.id}
-                  className="flex items-start justify-between gap-4 rounded-xl border border-white/10 bg-[#11121d] px-4 py-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                      {check.status === "pass" ? (
-                        <CheckCircle2Icon className="size-4 text-emerald-400" aria-hidden />
-                      ) : (
-                        <AlertTriangleIcon
-                          className={`size-4 ${check.status === "fail" ? "text-red-400" : "text-amber-400"}`}
-                          aria-hidden
-                        />
-                      )}
-                      {check.title}
+            {/* Grouped Audit Sections */}
+            {AUDIT_SECTIONS.map((section) => {
+              const SectionIcon = section.icon;
+              const items = (audit?.checks ?? []).filter((c) => inferCategory(c) === section.key);
+              if (items.length === 0) return null;
+              const sectionPassed = items.filter((c) => c.status === "pass").length;
+
+              return (
+                <section key={section.key} className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      <SectionIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                      <h3 className="text-xs font-semibold tracking-tight text-foreground">
+                        {section.title}
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground">
+                        · {section.description}
+                      </span>
                     </div>
-                    <p className="text-xs text-zinc-400">{check.summary}</p>
-                    {check.remediation ? (
-                      <p className="text-[11.5px] text-indigo-300">{check.remediation}</p>
-                    ) : null}
+                    <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                      {sectionPassed}/{items.length}
+                    </span>
                   </div>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold uppercase ${
-                      check.status === "pass"
-                        ? "bg-emerald-500/15 text-emerald-300"
-                        : check.status === "fail"
-                          ? "bg-red-500/20 text-red-300"
-                          : "bg-amber-500/20 text-amber-300"
-                    }`}
-                  >
-                    {check.status}
-                  </span>
-                </div>
-              ))}
-            </div>
+
+                  <div className="divide-y divide-border/60 overflow-hidden rounded-2xl border border-border/80 bg-background/50">
+                    {items.map((check) => (
+                      <div
+                        key={check.id}
+                        className="flex items-start justify-between gap-4 px-4 py-3"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                            {check.status === "pass" ? (
+                              <CheckCircle2Icon className="size-3.5 shrink-0 text-success" aria-hidden />
+                            ) : check.status === "fail" ? (
+                              <XCircleIcon className="size-3.5 shrink-0 text-destructive" aria-hidden />
+                            ) : (
+                              <AlertTriangleIcon className="size-3.5 shrink-0 text-warning" aria-hidden />
+                            )}
+                            <span>{check.title}</span>
+                          </div>
+                          <p className="pl-5.5 text-xs text-muted-foreground">{check.summary}</p>
+                          {check.remediation ? (
+                            <p className="pl-5.5 text-[11.5px] font-medium text-foreground/85">
+                              {check.remediation}
+                            </p>
+                          ) : null}
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                            check.status === "pass"
+                              ? "border-success/25 bg-success/10 text-success"
+                              : check.status === "fail"
+                                ? "border-destructive/30 bg-destructive/12 text-destructive"
+                                : "border-warning/30 bg-warning/12 text-warning",
+                          )}
+                        >
+                          {check.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         )}
       </div>

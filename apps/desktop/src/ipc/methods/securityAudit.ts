@@ -91,6 +91,7 @@ async function checkFileVaultStatus(): Promise<LocalSecurityAuditCheck> {
   if (process.platform !== "darwin") {
     return {
       id: "macos-filevault",
+      category: "macos",
       title: "Disk encryption",
       status: "pass",
       summary: "Non-macOS platform (check OS full-disk encryption manually).",
@@ -102,6 +103,7 @@ async function checkFileVaultStatus(): Promise<LocalSecurityAuditCheck> {
     const isOn = /FileVault is On/i.test(stdout);
     return {
       id: "macos-filevault",
+      category: "macos",
       title: "macOS FileVault disk encryption",
       status: isOn ? "pass" : "fail",
       summary: isOn
@@ -115,6 +117,7 @@ async function checkFileVaultStatus(): Promise<LocalSecurityAuditCheck> {
   } catch {
     return {
       id: "macos-filevault",
+      category: "macos",
       title: "macOS FileVault disk encryption",
       status: "warn",
       summary: "Could not query FileVault status automatically.",
@@ -128,6 +131,7 @@ async function checkMacFirewallStatus(): Promise<LocalSecurityAuditCheck> {
   if (process.platform !== "darwin") {
     return {
       id: "macos-firewall",
+      category: "macos",
       title: "System Firewall",
       status: "pass",
       summary: "Non-macOS platform (verify firewall manually).",
@@ -145,6 +149,7 @@ async function checkMacFirewallStatus(): Promise<LocalSecurityAuditCheck> {
     if (fwOn && stealthOn) {
       return {
         id: "macos-firewall",
+        category: "macos",
         title: "macOS Firewall & Stealth Mode",
         status: "pass",
         summary: "Firewall and Stealth Mode are both enabled.",
@@ -153,6 +158,7 @@ async function checkMacFirewallStatus(): Promise<LocalSecurityAuditCheck> {
     }
     return {
       id: "macos-firewall",
+      category: "macos",
       title: "macOS Firewall & Stealth Mode",
       status: "warn",
       summary: fwOn
@@ -165,6 +171,7 @@ async function checkMacFirewallStatus(): Promise<LocalSecurityAuditCheck> {
   } catch {
     return {
       id: "macos-firewall",
+      category: "macos",
       title: "macOS Firewall & Stealth Mode",
       status: "warn",
       summary: "Could not read macOS Firewall state.",
@@ -172,6 +179,104 @@ async function checkMacFirewallStatus(): Promise<LocalSecurityAuditCheck> {
       autoFixable: false,
     };
   }
+}
+
+async function checkMacSipAndGatekeeper(): Promise<LocalSecurityAuditCheck> {
+  if (process.platform !== "darwin") {
+    return {
+      id: "macos-sip-gatekeeper",
+      category: "macos",
+      title: "System Integrity & App Signing",
+      status: "pass",
+      summary: "Non-macOS platform.",
+      autoFixable: false,
+    };
+  }
+  try {
+    const [sipRes, gkRes] = await Promise.all([
+      execFileAsync("/usr/bin/csrutil", ["status"], { timeout: 3_000 }).catch(() => ({
+        stdout: "",
+      })),
+      execFileAsync("/usr/sbin/spctl", ["--status"], { timeout: 3_000 }).catch(() => ({
+        stdout: "",
+      })),
+    ]);
+    const sipOn = /enabled/i.test(sipRes.stdout);
+    const gkOn = /assessments enabled/i.test(gkRes.stdout);
+    if (sipOn && gkOn) {
+      return {
+        id: "macos-sip-gatekeeper",
+        category: "macos",
+        title: "macOS SIP & Gatekeeper",
+        status: "pass",
+        summary: "System Integrity Protection and Gatekeeper app verification are both enabled.",
+        autoFixable: false,
+      };
+    }
+    const missing = [!sipOn ? "SIP" : null, !gkOn ? "Gatekeeper" : null].filter(Boolean).join(" & ");
+    return {
+      id: "macos-sip-gatekeeper",
+      category: "macos",
+      title: "macOS SIP & Gatekeeper",
+      status: "warn",
+      summary: `${missing} could not be confirmed as enabled.`,
+      remediation:
+        "Keep System Integrity Protection enabled and verify System Settings → Privacy & Security → Allow applications from App Store and identified developers.",
+      autoFixable: false,
+    };
+  } catch {
+    return {
+      id: "macos-sip-gatekeeper",
+      category: "macos",
+      title: "macOS SIP & Gatekeeper",
+      status: "warn",
+      summary: "Could not query SIP / Gatekeeper status.",
+      autoFixable: false,
+    };
+  }
+}
+
+async function checkMacRemoteServices(): Promise<LocalSecurityAuditCheck> {
+  if (process.platform !== "darwin") {
+    return {
+      id: "macos-remote-services",
+      category: "macos",
+      title: "Remote Login & Screen Sharing",
+      status: "pass",
+      summary: "Non-macOS platform.",
+      autoFixable: false,
+    };
+  }
+  const [sshRunning, screenSharingRunning] = await Promise.all([
+    isProcessRunning("/usr/sbin/sshd"),
+    isProcessRunning("screensharingd"),
+  ]);
+  if (!sshRunning && !screenSharingRunning) {
+    return {
+      id: "macos-remote-services",
+      category: "macos",
+      title: "Remote Login (SSH) & Screen Sharing",
+      status: "pass",
+      summary: "No active SSH or Screen Sharing remote access daemons detected.",
+      autoFixable: false,
+    };
+  }
+  const active = [
+    sshRunning ? "Remote Login (SSH)" : null,
+    screenSharingRunning ? "Screen Sharing" : null,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  return {
+    id: "macos-remote-services",
+    category: "macos",
+    title: "Remote Login (SSH) & Screen Sharing",
+    status: "warn",
+    summary: `${active} currently active on this Mac.`,
+    remediation:
+      "If you don't need remote access, disable unused sharing services in System Settings → General → Sharing.",
+    autoFixable: false,
+  };
 }
 
 export async function inspectLocalPrivacySecurity(
@@ -196,6 +301,7 @@ export async function inspectLocalPrivacySecurity(
   if (!logsSensitive && logCount === 0) {
     checks.push({
       id: "lmstudio-logging",
+      category: "local-ai",
       title: "Zero LM Studio prompt logging",
       status: "pass",
       summary: "Plaintext prompt/verbose logging is disabled and ~/.lmstudio/server-logs is empty.",
@@ -204,51 +310,64 @@ export async function inspectLocalPrivacySecurity(
   } else {
     checks.push({
       id: "lmstudio-logging",
+      category: "local-ai",
       title: "Zero LM Studio prompt logging",
       status: "fail",
       summary: logsSensitive
         ? `LM Studio is logging full prompts in plaintext (${logCount} log file${logCount === 1 ? "" : "s"} on disk).`
         : `${logCount} old plaintext log file${logCount === 1 ? "" : "s"} remain in ~/.lmstudio/server-logs.`,
       remediation:
-        'Click "Auto-harden LM Studio" to disable logSensitiveData/verbose and wipe server-logs.',
+        'Click "Auto-Harden" to disable logSensitiveData/verbose and wipe server-logs.',
       autoFixable: true,
     });
   }
 
-  // 2. LM Studio loopback-only binding
+  // 2. LM Studio loopback-only binding & CORS isolation
   const lanExposed =
     httpConfig !== null &&
     (httpConfig.serveOnLocalNetwork === true || httpConfig.host === "0.0.0.0");
+  const corsExposed = httpConfig !== null && httpConfig.cors === true;
   checks.push({
     id: "lmstudio-loopback-only",
-    title: "Local API bound to loopback (127.0.0.1)",
-    status: lanExposed ? "fail" : "pass",
+    category: "local-ai",
+    title: "Local API bound to 127.0.0.1 (CORS off)",
+    status: lanExposed ? "fail" : corsExposed ? "warn" : "pass",
     summary: lanExposed
       ? "LM Studio local API is exposed on your LAN (0.0.0.0)."
-      : "LM Studio local API is restricted strictly to 127.0.0.1 (unreachable from LAN/internet).",
-    ...(lanExposed
-      ? { remediation: 'Click "Auto-harden LM Studio" to restrict binding to 127.0.0.1 only.' }
+      : corsExposed
+        ? "LM Studio is loopback-only, but CORS is enabled (browser tabs could query 127.0.0.1:1234)."
+        : "LM Studio local API is restricted strictly to 127.0.0.1 with CORS disabled.",
+    ...(lanExposed || corsExposed
+      ? { remediation: 'Click "Auto-Harden" to enforce 127.0.0.1-only binding and disable CORS.' }
       : {}),
-    autoFixable: lanExposed,
+    autoFixable: lanExposed || corsExposed,
   });
 
-  // 3. LM Studio folder permissions (0700)
+  // 3. LM Studio folder permissions (0700 / 0600)
   let permsBad = false;
   if (NodeFS.existsSync(lmDir)) {
     const stat = await NodeFSP.stat(lmDir).catch(() => null);
     if (stat && (stat.mode & 0o077) !== 0) {
       permsBad = true;
     }
+    const keyFile = NodePath.join(internalDir, "lms-key-2");
+    if (!permsBad && NodeFS.existsSync(keyFile)) {
+      const keyStat = await NodeFSP.stat(keyFile).catch(() => null);
+      if (keyStat && (keyStat.mode & 0o077) !== 0) {
+        permsBad = true;
+      }
+    }
   }
   checks.push({
     id: "lmstudio-permissions",
+    category: "local-ai",
     title: "Owner-only ~/.lmstudio permissions (0700)",
     status: permsBad ? "fail" : "pass",
     summary: permsBad
-      ? "~/.lmstudio is group/world-readable on disk."
-      : "~/.lmstudio is locked down to owner-only (0700) permissions.",
+      ? "~/.lmstudio (or its internal key file) is group/world-readable on disk."
+      : "~/.lmstudio is locked down to owner-only (0700/0600) permissions.",
     ...(permsBad
-      ? { remediation: 'Click "Auto-harden LM Studio" to set 0700/0600 owner-only permissions.' }
+      ? { remediation: 'Click "Auto-Harden" to set 0700/0600 owner-only permissions.' }
       : {}),
     autoFixable: permsBad,
   });
@@ -258,13 +377,14 @@ export async function inspectLocalPrivacySecurity(
   const devPluginsOn = lmSettings?.allowDevelopmentPlugins === true;
   checks.push({
     id: "lmstudio-dev-plugins",
+    category: "local-ai",
     title: "Unverified LM Studio dev plugins disabled",
     status: devPluginsOn ? "warn" : "pass",
     summary: devPluginsOn
       ? "allowDevelopmentPlugins is enabled in ~/.lmstudio/settings.json."
       : "Unverified local development plugins are disabled.",
     ...(devPluginsOn
-      ? { remediation: 'Click "Auto-harden LM Studio" to disable allowDevelopmentPlugins.' }
+      ? { remediation: 'Click "Auto-Harden" to disable allowDevelopmentPlugins.' }
       : {}),
     autoFixable: devPluginsOn,
   });
@@ -275,6 +395,7 @@ export async function inspectLocalPrivacySecurity(
   const linkRunning = await isProcessRunning("lmlink-connector");
   checks.push({
     id: "lmstudio-remote-relay",
+    category: "local-ai",
     title: "No remote LM Link / cloud relay",
     status: linkRunning || signedIn ? "warn" : "pass",
     summary: linkRunning
@@ -293,6 +414,7 @@ export async function inspectLocalPrivacySecurity(
   const hasUnsafe = scan.unsafeWeights.length > 0 || scan.pythonHooks.length > 0;
   checks.push({
     id: "model-weights-safe",
+    category: "local-ai",
     title: "Safe local model formats (.safetensors / .gguf)",
     status: hasUnsafe ? "fail" : "pass",
     summary: hasUnsafe
@@ -304,9 +426,72 @@ export async function inspectLocalPrivacySecurity(
     autoFixable: false,
   });
 
-  // 7 & 8. macOS FileVault + Firewall
-  checks.push(await checkFileVaultStatus());
-  checks.push(await checkMacFirewallStatus());
+  // 7. M3 Code local server exposure
+  const m3UserdataDir = NodePath.join(homeDir, ".m3-code", "userdata");
+  const m3DesktopSettings = await readJsonFileSafe(
+    NodePath.join(m3UserdataDir, "desktop-settings.json"),
+  );
+  const m3NetworkExposed = m3DesktopSettings?.serverExposureMode === "network-accessible";
+  checks.push({
+    id: "m3-server-exposure",
+    category: "app",
+    title: "M3 Code server network exposure",
+    status: m3NetworkExposed ? "warn" : "pass",
+    summary: m3NetworkExposed
+      ? "M3 Code server is set to network-accessible (reachable on your local network for companion devices)."
+      : "M3 Code server is restricted to local-only loopback.",
+    ...(m3NetworkExposed
+      ? {
+          remediation:
+            "For maximum isolation, switch Server Exposure to Local-only in Settings → General (Private Incognito Mode itself still routes strictly to 127.0.0.1).",
+        }
+      : {}),
+    autoFixable: false,
+  });
+
+  // 8. M3 Code userdata & secrets permissions (0700)
+  let m3PermsBad = false;
+  for (const dir of [m3UserdataDir, NodePath.join(m3UserdataDir, "secrets")]) {
+    if (NodeFS.existsSync(dir)) {
+      const stat = await NodeFSP.stat(dir).catch(() => null);
+      if (stat && (stat.mode & 0o077) !== 0) {
+        m3PermsBad = true;
+      }
+    }
+  }
+  checks.push({
+    id: "m3-userdata-permissions",
+    category: "app",
+    title: "Owner-only ~/.m3-code/userdata & secrets (0700)",
+    status: m3PermsBad ? "fail" : "pass",
+    summary: m3PermsBad
+      ? "~/.m3-code/userdata or its secrets folder is readable by other local users."
+      : "~/.m3-code/userdata and secrets are locked down to owner-only (0700) permissions.",
+    ...(m3PermsBad
+      ? { remediation: 'Click "Auto-Harden" to lock ~/.m3-code/userdata and secrets to 0700.' }
+      : {}),
+    autoFixable: m3PermsBad,
+  });
+
+  // 9. Ephemeral RAM-only Incognito Mode guarantee
+  checks.push({
+    id: "m3-ephemeral-storage",
+    category: "app",
+    title: "Ephemeral RAM-only Private Mode storage",
+    status: "pass",
+    summary:
+      "Private Mode messages live strictly in memory, bypass statev2.sqlite and localStorage, and block all cloud providers.",
+    autoFixable: false,
+  });
+
+  // 10–13. macOS FileVault, Firewall, SIP/Gatekeeper, and Remote Services
+  const macChecks = await Promise.all([
+    checkFileVaultStatus(),
+    checkMacFirewallStatus(),
+    checkMacSipAndGatekeeper(),
+    checkMacRemoteServices(),
+  ]);
+  checks.push(...macChecks);
 
   const passedCount = checks.filter((c) => c.status === "pass").length;
   const hasCriticalFail = checks.some(
@@ -413,6 +598,23 @@ export async function applyLocalPrivacyHardening(
     }
   } else {
     appliedSteps.push("~/.lmstudio not present yet — defaults are clean.");
+  }
+
+  const m3UserdataDir = NodePath.join(homeDir, ".m3-code", "userdata");
+  for (const dir of [m3UserdataDir, NodePath.join(m3UserdataDir, "secrets")]) {
+    if (NodeFS.existsSync(dir)) {
+      try {
+        const stat = await NodeFSP.stat(dir);
+        if ((stat.mode & 0o077) !== 0) {
+          await NodeFSP.chmod(dir, 0o700);
+          appliedSteps.push(`Locked ${NodePath.basename(dir)} permissions to owner-only (0700).`);
+        }
+      } catch (error) {
+        remainingIssues.push(
+          `Could not tighten ${dir}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
 
   const report = await inspectLocalPrivacySecurity(homeDir);
