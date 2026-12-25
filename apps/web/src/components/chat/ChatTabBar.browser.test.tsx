@@ -96,6 +96,50 @@ describe("ChatTabBar browser interactions", () => {
     );
     expect(newTab).toHaveBeenCalledTimes(1);
   });
+
+  it("shows a live preview tab at the exact insertion slot while dragging a popped-out chat back into the top bar", async () => {
+    const refA = scopeThreadRef(ENV, ThreadId.make("thread-a"));
+    const refB = scopeThreadRef(ENV, ThreadId.make("thread-b"));
+    const refC = scopeThreadRef(ENV, ThreadId.make("thread-c"));
+    useChatTabsStore.getState().openTab(refA, { title: "Alpha Design" });
+    useChatTabsStore.getState().openTab(refB, { title: "Beta Debug" });
+
+    await using _screen = await render(
+      <ChatTabBar
+        activeThreadRef={refA}
+        activeThreadTitle="Alpha Design"
+        isServerThread
+        hasActiveSideChat={false}
+        onOpenTab={() => {}}
+      />,
+    );
+
+    useChatTabsStore.getState().setIncomingDockDrag({
+      key: `${ENV}:thread-c`,
+      title: "Gamma Popout",
+      insertIndex: 1,
+      overTabBar: true,
+    });
+
+    await vi.waitFor(() => {
+      const tabBar = document.querySelector('[data-testid="chat-tab-bar"]');
+      expect(tabBar?.getAttribute("data-dock-target")).toBe("active");
+      const preview = document.querySelector('[data-testid="chat-tab-dock-preview"]');
+      expect(preview?.textContent).toContain("Gamma Popout");
+      const allTabElements = Array.from(tabBar?.querySelectorAll('[data-chat-tab="true"]') ?? []);
+      expect(allTabElements.length).toBe(3);
+      expect(allTabElements[1]?.getAttribute("data-testid")).toBe("chat-tab-dock-preview");
+    });
+
+    // Dropping at insertIndex 1 places Gamma Popout between Alpha Design and Beta Debug.
+    useChatTabsStore.getState().setIncomingDockDrag(null);
+    useChatTabsStore.getState().openTab(refC, { title: "Gamma Popout", insertIndex: 1 });
+    expect(useChatTabsStore.getState().tabs.map((t) => t.threadId)).toEqual([
+      "thread-a",
+      "thread-c",
+      "thread-b",
+    ]);
+  });
 });
 
 describe("ComputerUsePreview FaceTime corner PiP", () => {

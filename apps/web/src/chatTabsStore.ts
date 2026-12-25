@@ -62,40 +62,65 @@ function persistTabs(tabs: readonly OpenChatTab[]): void {
   }
 }
 
+export interface IncomingDockDrag {
+  readonly key: string;
+  readonly title: string;
+  readonly insertIndex: number;
+  readonly overTabBar: boolean;
+}
+
 interface ChatTabsState {
   readonly tabs: readonly OpenChatTab[];
+  readonly incomingDockDrag: IncomingDockDrag | null;
   readonly openTab: (
     ref: ScopedThreadRef,
-    meta?: { readonly title?: string | undefined; readonly projectTitle?: string | undefined },
+    meta?: {
+      readonly title?: string | undefined;
+      readonly projectTitle?: string | undefined;
+      readonly insertIndex?: number | undefined;
+    },
   ) => void;
   readonly updateTabTitle: (ref: ScopedThreadRef, title: string, projectTitle?: string) => void;
   readonly closeTab: (key: string, activeKey?: string | null) => OpenChatTab | null;
   readonly closeOtherTabs: (keepKey: string) => void;
   readonly reorderTab: (fromKey: string, toKey: string) => void;
+  readonly setIncomingDockDrag: (drag: IncomingDockDrag | null) => void;
   readonly resetTabsForTests: () => void;
 }
 
 export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
   tabs: readInitialTabs(),
+  incomingDockDrag: null,
 
   openTab(ref, meta) {
     const key = scopedThreadKey(ref);
     const title = meta?.title?.trim() || "Untitled chat";
     const projectTitle = meta?.projectTitle?.trim() || undefined;
+    const rawInsertIndex = meta?.insertIndex;
     const current = get().tabs;
     const existingIndex = current.findIndex((tab) => tab.key === key);
     if (existingIndex >= 0) {
       const existing = current[existingIndex]!;
       const nextTitle = meta?.title?.trim() ? title : existing.title;
       const nextProjectTitle = projectTitle ?? existing.projectTitle;
+      const updatedTab: OpenChatTab = {
+        ...existing,
+        title: nextTitle,
+        projectTitle: nextProjectTitle,
+      };
+      if (typeof rawInsertIndex === "number") {
+        const without = current.filter((_, index) => index !== existingIndex);
+        const clamped = Math.max(0, Math.min(rawInsertIndex, without.length));
+        const next = [...without];
+        next.splice(clamped, 0, updatedTab);
+        persistTabs(next);
+        set({ tabs: next });
+        return;
+      }
       if (existing.title === nextTitle && existing.projectTitle === nextProjectTitle) {
         return;
       }
-      const next = current.map((tab, index) =>
-        index === existingIndex
-          ? { ...tab, title: nextTitle, projectTitle: nextProjectTitle }
-          : tab,
-      );
+      const next = current.map((tab, index) => (index === existingIndex ? updatedTab : tab));
       persistTabs(next);
       set({ tabs: next });
       return;
@@ -107,7 +132,17 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
       title,
       ...(projectTitle ? { projectTitle } : {}),
     };
-    const next = [...current, appended].slice(-MAX_OPEN_TABS);
+    let next: OpenChatTab[];
+    if (typeof rawInsertIndex === "number") {
+      const clamped = Math.max(0, Math.min(rawInsertIndex, current.length));
+      next = [...current];
+      next.splice(clamped, 0, appended);
+      if (next.length > MAX_OPEN_TABS) {
+        next = next.slice(-MAX_OPEN_TABS);
+      }
+    } else {
+      next = [...current, appended].slice(-MAX_OPEN_TABS);
+    }
     persistTabs(next);
     set({ tabs: next });
   },
@@ -165,8 +200,24 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
     set({ tabs: next });
   },
 
+  setIncomingDockDrag(drag) {
+    const prev = get().incomingDockDrag;
+    if (
+      prev === drag ||
+      (prev &&
+        drag &&
+        prev.key === drag.key &&
+        prev.title === drag.title &&
+        prev.insertIndex === drag.insertIndex &&
+        prev.overTabBar === drag.overTabBar)
+    ) {
+      return;
+    }
+    set({ incomingDockDrag: drag });
+  },
+
   resetTabsForTests() {
     persistTabs([]);
-    set({ tabs: [] });
+    set({ tabs: [], incomingDockDrag: null });
   },
 }));

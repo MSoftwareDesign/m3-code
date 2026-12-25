@@ -27,7 +27,7 @@ export function popOutThread(threadRef: ScopedThreadRef): void {
  * For the chat a thread pop-out shows: closes the window and shows its thread in the main window,
  * which comes to the front. Null in the main window, which has nowhere to return to.
  */
-export function useReturnToMainWindow(): ((title?: string | null) => void) | null {
+export function useReturnToMainWindow(): ((title?: string | null, insertIndex?: number) => void) | null {
   const view = useOwnerWindow();
   // In a pop-out this is the pop-out's router, which brings the main window forward.
   const navigate = useNavigate();
@@ -35,9 +35,11 @@ export function useReturnToMainWindow(): ((title?: string | null) => void) | nul
     (state) => state.popouts.find((popout) => popout.window === view)?.threadRef,
   );
   if (threadRef === undefined) return null;
-  return (title?: string | null) => {
+  return (title?: string | null, insertIndex?: number) => {
+    useChatTabsStore.getState().setIncomingDockDrag(null);
     useChatTabsStore.getState().openTab(threadRef, {
       title: title?.trim() || undefined,
+      insertIndex,
     });
     closeThreadPopout(threadRef);
     void window.desktopBridge?.revealWindow();

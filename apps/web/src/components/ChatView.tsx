@@ -4205,8 +4205,9 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : !embedded && poppedOut && returnToMainWindow ? (
           <PopoutChatTabBar
+            threadKey={activeThreadKey ?? activeThread?.id ?? "popout"}
             title={activeThread?.title ?? gt`Chat`}
-            onDockBack={() => returnToMainWindow(activeThread?.title)}
+            onDockBack={(insertIndex) => returnToMainWindow(activeThread?.title, insertIndex)}
           />
         ) : null}
         {sideChatParentRef && activeThreadRef ? (

@@ -68,6 +68,7 @@ export function ChatTabBar({
 }: ChatTabBarProps) {
   const gt = useGT();
   const tabs = useChatTabsStore((state) => state.tabs);
+  const incomingDockDrag = useChatTabsStore((state) => state.incomingDockDrag);
   const openTab = useChatTabsStore((state) => state.openTab);
   const closeTab = useChatTabsStore((state) => state.closeTab);
   const closeOtherTabs = useChatTabsStore((state) => state.closeOtherTabs);
@@ -106,35 +107,45 @@ export function ChatTabBar({
     });
   }, [activeProjectTitle, activeThreadRef, activeThreadTitle, isServerThread, openTab]);
 
-  // FLIP-animate neighboring tabs smoothly when tab order changes (and keep dragged tab glued to pointer).
+  // FLIP-animate neighboring tabs smoothly when tab order changes or an incoming pop-out tab
+  // hovers into the top tab bar (and keep an actively dragged tab glued to the pointer).
   useLayoutEffect(() => {
     const prevRects = prevRectsRef.current;
-    if (prevRects.size === 0) return;
-
     const origin = dragOriginRef.current;
+    const nextRects = new Map<string, DOMRect>();
+
     for (const [key, node] of tabNodesRef.current.entries()) {
       const prev = prevRects.get(key);
-      if (!prev) continue;
-      const next = node.getBoundingClientRect();
 
       if (origin && origin.active && origin.key === key) {
-        // Compensate origin.startX for the new DOM slot so the dragged tab never jumps.
-        const prevSlotLeft = prev.left - (origin.lastClientX - origin.startX);
-        const nextSlotLeft = next.left - (origin.lastClientX - origin.startX);
-        const slotDelta = nextSlotLeft - prevSlotLeft;
-        if (Math.abs(slotDelta) > 0.5) {
-          origin.startX += slotDelta;
-          setDragState({
-            key: origin.key,
-            dx: origin.lastClientX - origin.startX,
-            dy: origin.lastClientY - origin.startY,
-          });
+        const next = node.getBoundingClientRect();
+        nextRects.set(key, next);
+        if (prev) {
+          // Compensate origin.startX for the new DOM slot so the dragged tab never jumps.
+          const prevSlotLeft = prev.left - (origin.lastClientX - origin.startX);
+          const nextSlotLeft = next.left - (origin.lastClientX - origin.startX);
+          const slotDelta = nextSlotLeft - prevSlotLeft;
+          if (Math.abs(slotDelta) > 0.5) {
+            origin.startX += slotDelta;
+            setDragState({
+              key: origin.key,
+              dx: origin.lastClientX - origin.startX,
+              dy: origin.lastClientY - origin.startY,
+            });
+          }
         }
         continue;
       }
 
-      const deltaX = prev.left - next.left;
-      if (Math.abs(deltaX) > 0.5) {
+      const visualRect = node.getBoundingClientRect();
+      node.style.transition = "none";
+      node.style.transform = "";
+      const targetRect = node.getBoundingClientRect();
+      nextRects.set(key, targetRect);
+
+      if (prev && Math.abs(prev.left - targetRect.left) > 0.5) {
+        const startDeltaX = visualRect.left - targetRect.left;
+        const deltaX = Math.abs(startDeltaX) > 0.5 ? startDeltaX : prev.left - targetRect.left;
         node.style.transition = "none";
         node.style.transform = `translate3d(${deltaX}px, 0, 0)`;
         // Force synchronous reflow so the browser starts the transition from deltaX -> 0.
@@ -143,8 +154,8 @@ export function ChatTabBar({
         node.style.transform = "translate3d(0, 0, 0)";
       }
     }
-    prevRectsRef.current = new Map();
-  }, [tabs]);
+    prevRectsRef.current = nextRects;
+  }, [tabs, incomingDockDrag?.key, incomingDockDrag?.insertIndex]);
 
   // Build quick status/title lookup from live thread shells.
   const shellByKey = new Map<string, (typeof threadShells)[number]>();
@@ -410,15 +421,49 @@ export function ChatTabBar({
       });
   };
 
+  const showDockPreview =
+    incomingDockDrag !== null && !tabs.some((tab) => tab.key === incomingDockDrag.key);
+  const clampedDockIndex = showDockPreview
+    ? Math.max(0, Math.min(incomingDockDrag.insertIndex, tabs.length))
+    : -1;
+
+  const renderDockPreviewTab = () => {
+    if (!showDockPreview || !incomingDockDrag) return null;
+    return (
+      <div
+        key={`__dock-preview__${incomingDockDrag.key}`}
+        role="presentation"
+        aria-hidden
+        data-chat-tab="true"
+        data-chat-tab-ghost="true"
+        data-testid="chat-tab-dock-preview"
+        className={cn(
+          "pointer-events-none flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs font-medium transition-all duration-150",
+          incomingDockDrag.overTabBar
+            ? "border-primary/65 bg-primary/15 text-foreground shadow-sm ring-1 ring-primary/35"
+            : "border-dashed border-primary/45 bg-primary/8 text-foreground/80",
+        )}
+      >
+        <PanelTopIcon className="size-3 shrink-0 text-primary" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">{incomingDockDrag.title}</span>
+      </div>
+    );
+  };
+
   return (
     <div
       role="tablist"
       aria-label={gt`Open chats`}
       data-testid="chat-tab-bar"
       data-chat-tab-bar=""
-      className="relative flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/50 px-3 [-webkit-app-region:no-drag] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      data-dock-target={incomingDockDrag?.overTabBar ? "active" : undefined}
+      className={cn(
+        "relative flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/50 px-3 transition-shadow [-webkit-app-region:no-drag] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        incomingDockDrag?.overTabBar &&
+          "border-b-primary/60 bg-primary/5 shadow-[inset_0_-2px_0_0_color-mix(in_srgb,var(--primary)_60%,transparent)]",
+      )}
     >
-      {tabs.map((tab) => {
+      {tabs.map((tab, index) => {
         const isActive = tab.key === activeKey;
         const shell = shellByKey.get(tab.key);
         const liveTitle = shell?.title?.trim() || tab.title;
@@ -438,96 +483,99 @@ export function ChatTabBar({
         const isDraggingThis = dragState?.key === tab.key;
 
         return (
-          <div
-            key={tab.key}
-            ref={(el) => {
-              if (el) tabNodesRef.current.set(tab.key, el);
-              else tabNodesRef.current.delete(tab.key);
-            }}
-            role="tab"
-            tabIndex={isActive ? 0 : -1}
-            aria-selected={isActive}
-            data-chat-tab="true"
-            data-chat-tab-key={tab.key}
-            data-active={isActive ? "true" : "false"}
-            onPointerDown={(event) => handleTabPointerDown(tab, event)}
-            onPointerMove={handleTabPointerMove}
-            onPointerUp={(event) => finishTabDrag(event)}
-            onPointerCancel={() => finishTabDrag()}
-            onContextMenu={(event) => handleTabContextMenu(tab, event)}
-            onClick={(event) => {
-              if ((event.target as HTMLElement).closest("button")) return;
-              if (!isActive) {
-                onOpenTab(scopeThreadRef(tab.environmentId, tab.threadId));
-              }
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
+          <div key={tab.key} className="contents">
+            {showDockPreview && clampedDockIndex === index ? renderDockPreviewTab() : null}
+            <div
+              ref={(el) => {
+                if (el) tabNodesRef.current.set(tab.key, el);
+                else tabNodesRef.current.delete(tab.key);
+              }}
+              role="tab"
+              tabIndex={isActive ? 0 : -1}
+              aria-selected={isActive}
+              data-chat-tab="true"
+              data-chat-tab-key={tab.key}
+              data-active={isActive ? "true" : "false"}
+              onPointerDown={(event) => handleTabPointerDown(tab, event)}
+              onPointerMove={handleTabPointerMove}
+              onPointerUp={(event) => finishTabDrag(event)}
+              onPointerCancel={() => finishTabDrag()}
+              onContextMenu={(event) => handleTabContextMenu(tab, event)}
+              onClick={(event) => {
+                if ((event.target as HTMLElement).closest("button")) return;
                 if (!isActive) {
                   onOpenTab(scopeThreadRef(tab.environmentId, tab.threadId));
                 }
-              }
-            }}
-            style={
-              isDraggingThis
-                ? {
-                    transform: `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.02)`,
-                    transition: "none",
-                    willChange: "transform",
-                    zIndex: 30,
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  if (!isActive) {
+                    onOpenTab(scopeThreadRef(tab.environmentId, tab.threadId));
                   }
-                : undefined
-            }
-            className={cn(
-              "group/tab relative flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition-colors",
-              isActive
-                ? "border-transparent text-foreground"
-                : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",
-              isDraggingThis &&
-                "cursor-grabbing border-primary/50 bg-card/95 text-foreground shadow-md ring-1 ring-primary/30",
-            )}
-          >
-            {tabDot ? (
-              <span
-                aria-hidden
-                data-tab-status-dot={tabDot}
-                className={cn("size-1.5 shrink-0 rounded-full", TAB_DOT_CLASS_NAME[tabDot])}
-              />
-            ) : null}
-            <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
-            <div className="flex shrink-0 items-center gap-0.5">
-              {threadPopoutsSupported ? (
-                <button
-                  type="button"
-                  aria-label={gt`Pop out ${{ title: liveTitle }} to window`}
-                  title={gt`Pop out to window (or drag tab out)`}
-                  onClick={() => handlePopOutTab(tab)}
-                  className="hidden size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground group-hover/tab:inline-flex"
-                >
-                  <ExternalLinkIcon className="size-2.5" aria-hidden />
-                </button>
+                }
+              }}
+              style={
+                isDraggingThis
+                  ? {
+                      transform: `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.02)`,
+                      transition: "none",
+                      willChange: "transform",
+                      zIndex: 30,
+                    }
+                  : undefined
+              }
+              className={cn(
+                "group/tab relative flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition-colors",
+                isActive
+                  ? "border-transparent text-foreground"
+                  : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",
+                isDraggingThis &&
+                  "cursor-grabbing border-primary/50 bg-card/95 text-foreground shadow-md ring-1 ring-primary/30",
+              )}
+            >
+              {tabDot ? (
+                <span
+                  aria-hidden
+                  data-tab-status-dot={tabDot}
+                  className={cn("size-1.5 shrink-0 rounded-full", TAB_DOT_CLASS_NAME[tabDot])}
+                />
               ) : null}
-              {tabs.length > 1 ? (
-                <button
-                  type="button"
-                  aria-label={gt`Close tab ${{ title: liveTitle }}`}
-                  title={gt`Close tab (⌘W)`}
-                  onClick={() => handleCloseTab(tab)}
-                  className={cn(
-                    "inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
-                    isActive
-                      ? "opacity-70 hover:opacity-100"
-                      : "opacity-0 group-hover/tab:opacity-100",
-                  )}
-                >
-                  <XIcon className="size-3" aria-hidden />
-                </button>
-              ) : null}
+              <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
+              <div className="flex shrink-0 items-center gap-0.5">
+                {threadPopoutsSupported ? (
+                  <button
+                    type="button"
+                    aria-label={gt`Pop out ${{ title: liveTitle }} to window`}
+                    title={gt`Pop out to window (or drag tab out)`}
+                    onClick={() => handlePopOutTab(tab)}
+                    className="hidden size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground group-hover/tab:inline-flex"
+                  >
+                    <ExternalLinkIcon className="size-2.5" aria-hidden />
+                  </button>
+                ) : null}
+                {tabs.length > 1 ? (
+                  <button
+                    type="button"
+                    aria-label={gt`Close tab ${{ title: liveTitle }}`}
+                    title={gt`Close tab (⌘W)`}
+                    onClick={() => handleCloseTab(tab)}
+                    className={cn(
+                      "inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
+                      isActive
+                        ? "opacity-70 hover:opacity-100"
+                        : "opacity-0 group-hover/tab:opacity-100",
+                    )}
+                  >
+                    <XIcon className="size-3" aria-hidden />
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
         );
       })}
+      {showDockPreview && clampedDockIndex === tabs.length ? renderDockPreviewTab() : null}
 
       {onNewTab ? (
         <button
@@ -553,25 +601,93 @@ export function ChatTabBar({
   );
 }
 
+function computeMainTabBarDockHit(screenX: number, screenY: number): {
+  readonly overTabBar: boolean;
+  readonly insertIndex: number;
+} {
+  const totalTabs = useChatTabsStore.getState().tabs.length;
+  if (typeof window === "undefined") {
+    return { overTabBar: false, insertIndex: totalTabs };
+  }
+  const tabBarEl = window.document.querySelector<HTMLElement>('[data-testid="chat-tab-bar"]');
+  if (!tabBarEl) {
+    return { overTabBar: false, insertIndex: totalTabs };
+  }
+
+  const barRect = tabBarEl.getBoundingClientRect();
+  const chromeOffsetX = Math.max(0, window.outerWidth - window.innerWidth);
+  const chromeOffsetY = Math.max(0, window.outerHeight - window.innerHeight);
+  const barScreenLeft = window.screenX + chromeOffsetX + barRect.left;
+  const barScreenRight = barScreenLeft + barRect.width;
+  const barScreenTop = window.screenY + chromeOffsetY + barRect.top;
+  const barScreenBottom = barScreenTop + barRect.height;
+
+  // Generous magnetic hit zone spanning the main window's top header + tab bar.
+  const overTabBar =
+    screenX >= barScreenLeft - 36 &&
+    screenX <= barScreenRight + 36 &&
+    screenY >= barScreenTop - 56 &&
+    screenY <= barScreenBottom + 56;
+
+  if (!overTabBar) {
+    return { overTabBar: false, insertIndex: totalTabs };
+  }
+
+  const realTabs = Array.from(
+    tabBarEl.querySelectorAll<HTMLElement>('[data-chat-tab="true"]:not([data-chat-tab-ghost="true"])'),
+  );
+  let insertIndex = realTabs.length;
+  for (let i = 0; i < realTabs.length; i += 1) {
+    const rect = realTabs[i]!.getBoundingClientRect();
+    const midScreenX = window.screenX + chromeOffsetX + rect.left + rect.width / 2;
+    if (screenX < midScreenX) {
+      insertIndex = i;
+      break;
+    }
+  }
+  return { overTabBar: true, insertIndex };
+}
+
 /**
  * Detached single-tab strip shown in a popped-out chat window so the user can pull or click
- * the chat right back into the main window's browser tab bar, just like a browser window.
+ * the chat right back into the main window's browser tab bar, seeing a live preview slot
+ * open up in the main top bar as they drag — just like a browser window.
  */
 export function PopoutChatTabBar({
+  threadKey,
   title,
   onDockBack,
 }: {
+  readonly threadKey: string;
   readonly title: string;
-  readonly onDockBack: () => void;
+  readonly onDockBack: (insertIndex?: number) => void;
 }) {
   const gt = useGT();
+  const setIncomingDockDrag = useChatTabsStore((state) => state.setIncomingDockDrag);
   const [dragOffset, setDragOffset] = useState<{ readonly x: number; readonly y: number } | null>(
     null,
   );
   const [dockArmed, setDockArmed] = useState(false);
+  const [overMainTabBar, setOverMainTabBar] = useState(false);
   const originRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const pendingInsertIndexRef = useRef<number | undefined>(undefined);
 
   const DOCK_THRESHOLD_PX = 44;
+
+  useEffect(() => {
+    return () => {
+      setIncomingDockDrag(null);
+    };
+  }, [setIncomingDockDrag]);
+
+  const clearDrag = () => {
+    originRef.current = null;
+    pendingInsertIndexRef.current = undefined;
+    setDragOffset(null);
+    setDockArmed(false);
+    setOverMainTabBar(false);
+    setIncomingDockDrag(null);
+  };
 
   return (
     <div
@@ -584,8 +700,8 @@ export function PopoutChatTabBar({
         aria-selected
         data-chat-tab="true"
         data-active="true"
-        title={gt`Drag or double-click to dock back into main window tabs`}
-        onDoubleClick={onDockBack}
+        title={gt`Drag into the main window's top bar (or double-click) to dock back into tabs`}
+        onDoubleClick={() => onDockBack()}
         onPointerDown={(event) => {
           if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
           originRef.current = { x: event.clientX, y: event.clientY };
@@ -597,25 +713,36 @@ export function PopoutChatTabBar({
           const dy = event.clientY - originRef.current.y;
           if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
             setDragOffset({ x: dx, y: dy });
-            setDockArmed(Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX);
+            const hit = computeMainTabBarDockHit(event.screenX, event.screenY);
+            const armed = hit.overTabBar || Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX;
+            setDockArmed(armed);
+            setOverMainTabBar(hit.overTabBar);
+            pendingInsertIndexRef.current = hit.insertIndex;
+            if (armed) {
+              setIncomingDockDrag({
+                key: threadKey,
+                title,
+                insertIndex: hit.insertIndex,
+                overTabBar: hit.overTabBar,
+              });
+            } else {
+              setIncomingDockDrag(null);
+            }
           }
         }}
         onPointerUp={(event) => {
           if (!originRef.current) return;
           const dx = event.clientX - originRef.current.x;
           const dy = event.clientY - originRef.current.y;
-          originRef.current = null;
-          setDragOffset(null);
-          setDockArmed(false);
-          if (Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX) {
-            onDockBack();
+          const hit = computeMainTabBarDockHit(event.screenX, event.screenY);
+          const shouldDock = hit.overTabBar || Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX;
+          const targetIndex = hit.overTabBar ? hit.insertIndex : pendingInsertIndexRef.current;
+          clearDrag();
+          if (shouldDock) {
+            onDockBack(targetIndex);
           }
         }}
-        onPointerCancel={() => {
-          originRef.current = null;
-          setDragOffset(null);
-          setDockArmed(false);
-        }}
+        onPointerCancel={clearDrag}
         style={
           dragOffset
             ? {
@@ -636,7 +763,7 @@ export function PopoutChatTabBar({
 
       <button
         type="button"
-        onClick={onDockBack}
+        onClick={() => onDockBack()}
         className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-secondary/60 px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground"
       >
         <PanelTopIcon className="size-3" aria-hidden />
@@ -648,7 +775,9 @@ export function PopoutChatTabBar({
           role="status"
           className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full border border-primary/40 bg-card/95 px-3 py-1 text-xs font-medium text-foreground shadow-lg"
         >
-          {gt`Release to dock back into main window tabs`}
+          {overMainTabBar
+            ? gt`Release to drop into the highlighted top bar slot`
+            : gt`Release to dock back into main window tabs`}
         </span>
       ) : null}
     </div>
