@@ -2743,6 +2743,72 @@ describe("linked timeline resources", () => {
     });
   });
 
+  it("still shows Waiting on 1 subagent below a parked assistant reply even after a completed read and turnEnded", () => {
+    const child = (id: string): TimelineEntry => ({
+      id,
+      kind: "event",
+      createdAt: "2026-09-08T10:00:01Z",
+      projectedItem: {
+        item: {
+          id,
+          runId,
+          type: "subagent",
+          origin: "app_owned",
+          status: "running",
+          subagentId: id,
+          role: "Holiday Portrait Image Editor",
+          prompt: id,
+          childThreadId: null,
+        },
+      } as OrchestrationV2ProjectedTurnItem,
+    });
+    const completedRead: TimelineEntry = {
+      id: "read-img",
+      kind: "work",
+      createdAt: "2026-09-08T10:00:02Z",
+      entry: {
+        id: "read-img",
+        runId,
+        createdAt: "2026-09-08T10:00:02Z",
+        label: "Read image.png",
+        tone: "tool",
+        itemType: "read",
+        toolLifecycleStatus: "completed",
+      },
+    };
+    const parkedReply: TimelineEntry = {
+      id: "parked-reply",
+      kind: "message",
+      createdAt: "2026-09-08T10:00:03Z",
+      message: {
+        id: MessageId.make("parked-reply"),
+        role: "assistant",
+        text: "Testing it now—I'll share the image right away if it goes through.",
+        runId,
+        streaming: false,
+        createdAt: "2026-09-08T10:00:03Z",
+        updatedAt: "2026-09-08T10:00:03Z",
+      },
+    };
+    const rows = deriveMessagesTimelineRows({
+      ...common,
+      isWorking: true,
+      runningRunId: runId,
+      latestRun: {
+        runId,
+        status: "running",
+        startedAt: "2026-09-08T10:00:00Z",
+        completedAt: null,
+        turnEnded: true,
+      },
+      timelineEntries: [child("img-editor"), completedRead, parkedReply],
+    });
+    expect(rows.at(-1)).toMatchObject({
+      kind: "thinking",
+      label: "Waiting on a subagent",
+    });
+  });
+
   it("keeps created-chat summaries after the final answer and folds only their timeline rows", () => {
     const timelineEntries = [
       {

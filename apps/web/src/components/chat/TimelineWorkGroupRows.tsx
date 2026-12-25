@@ -489,6 +489,30 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
   );
 }
 
+/**
+ * Fallback live shimmering indicator rendered at the bottom of the timeline whenever the thread
+ * is still actively working (e.g. waiting on a background task or provider wakeup after an
+ * interim assistant message) and no live thinking/tool/streaming row is already at the tail.
+ */
+export function WorkingFallbackFooterRow({ createdAt }: { createdAt: string | null }) {
+  return (
+    <LiveActivityRow
+      label={
+        createdAt ? (
+          <T>
+            Working for <WorkingTimer createdAt={createdAt} />
+          </T>
+        ) : (
+          <T>Working…</T>
+        )
+      }
+      iconName="brain"
+      active
+      shimmer
+    />
+  );
+}
+
 function LiveActivityRow({
   label,
   iconName,

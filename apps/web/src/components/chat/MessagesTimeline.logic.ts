@@ -1753,6 +1753,15 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
     ) {
       continue;
     }
+    // Completed work (e.g. reading a file) between spawning a subagent and parking on it
+    // should not hide the live subagent still running in the same run.
+    if (
+      entry.kind === "work" &&
+      entry.entry.runId === runId &&
+      entry.entry.toolLifecycleStatus !== "inProgress"
+    ) {
+      continue;
+    }
     if (entry.kind !== "event") break;
     const { item } = entry.projectedItem;
     if (item.type !== "subagent" || item.runId !== runId) break;
@@ -2706,17 +2715,28 @@ export function deriveMessagesTimelineRows(
   if (input.isWorking && !hasWorkingRow && activeTurnHeaderIndex === timelineEntries.length) {
     appendWorkingRow();
   }
+  const waitingOnSubagents =
+    input.isWorking && unsettledRunId !== null
+      ? runningSubagentsAtRunTail(
+          withoutSubagentDelegationRows(input.timelineEntries),
+          unsettledRunId,
+        )
+      : 0;
+  const waitingOnLiveSubagents =
+    waitingOnSubagents > 0 && !input.pendingApprovalRequestIds?.size;
   if (
     input.isWorking &&
-    input.latestRun?.turnEnded !== true &&
+    (input.latestRun?.turnEnded !== true || waitingOnLiveSubagents) &&
     !replyIsStreaming &&
     !setupOwnsWorkingSlot &&
     !hasActiveCompaction &&
     !compactionOnlyRunFinished &&
-    (latestToolFailed || (!hasActivityRow && !input.pendingApprovalRequestIds?.size))
+    (waitingOnLiveSubagents ||
+      latestToolFailed ||
+      (!hasActivityRow && !input.pendingApprovalRequestIds?.size))
   ) {
     const failedGroupAnchor = latestToolFailed ? activeWorkAnchor : undefined;
-    if (failedGroupAnchor) {
+    if (failedGroupAnchor && !waitingOnLiveSubagents) {
       const groupId = workGroupId(failedGroupAnchor.id);
       const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
       const groupedEntries = visibleActiveToolEntries.map((entry) => entry.entry);
@@ -2732,18 +2752,13 @@ export function deriveMessagesTimelineRows(
       }
       nextRows.push(...viewedImagesRows(groupId, failedGroupAnchor.createdAt, groupedEntries));
     } else {
-      const waitingOn =
-        unsettledRunId === null
-          ? 0
-          : runningSubagentsAtRunTail(
-              withoutSubagentDelegationRows(input.timelineEntries),
-              unsettledRunId,
-            );
       nextRows.push({
         kind: "thinking",
         id: LIVE_ACTIVITY_ROW_ID,
         createdAt: input.activeTurnStartedAt ?? null,
-        ...(waitingOn > 0 ? { label: waitingOnSubagentsLabel(waitingOn, resolve) } : {}),
+        ...(waitingOnSubagents > 0
+          ? { label: waitingOnSubagentsLabel(waitingOnSubagents, resolve) }
+          : {}),
       });
     }
   }

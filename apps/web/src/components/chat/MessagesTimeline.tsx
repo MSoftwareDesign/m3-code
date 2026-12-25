@@ -138,6 +138,7 @@ import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts
 import {
   WorkGroupSection,
   WorkingTimelineRow,
+  WorkingFallbackFooterRow,
   ThinkingTimelineRow,
   LiveWorkEntryTimelineRow,
   WorkGroupToggleTimelineRow,
@@ -1653,6 +1654,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
+  const lastTimelineRow = rows.at(-1);
+  const tailHasLiveActivity =
+    lastTimelineRow?.kind === "thinking" ||
+    lastTimelineRow?.kind === "working" ||
+    lastTimelineRow?.kind === "work-live" ||
+    (lastTimelineRow?.kind === "work" && lastTimelineRow.active) ||
+    (lastTimelineRow?.kind === "message" &&
+      lastTimelineRow.message.role === "assistant" &&
+      lastTimelineRow.message.streaming);
+  const showFallbackWorkingFooter =
+    isWorking &&
+    pendingApprovals.size === 0 &&
+    !isCompacting &&
+    !isPreparingWorktree &&
+    !tailHasLiveActivity;
+
   const timelineListFooter = (
     <TimelineListFooter
       composerInset={anchoredEndSpace ? 0 : contentInsetEndAdjustment}
@@ -1660,6 +1677,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
       status={footerStatus}
     >
       {gapControls(null)}
+      {showFallbackWorkingFooter ? (
+        <div className="messages-timeline-row-frame" data-testid="working-fallback-footer">
+          <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
+            <WorkLogBlock>
+              <WorkingFallbackFooterRow createdAt={activeTurnStartedAt ?? null} />
+            </WorkLogBlock>
+          </div>
+        </div>
+      ) : null}
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
         <TimelineRowCtx value={sharedState}>
