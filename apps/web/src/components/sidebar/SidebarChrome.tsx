@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, LockIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -38,6 +38,7 @@ import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
+import { openPrivacyIncognito } from "../privacy/PrivacyIncognitoHost";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import {
   SidebarAppUpdateBanner,
@@ -277,6 +278,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          <SidebarUtilityItem
+            icon={<LockIcon />}
+            label={gt`Private Local Mode (Incognito & Security Audit)`}
+            onClick={() => {
+              closeMobileSidebar();
+              openPrivacyIncognito("chat");
+            }}
+          />
         </>
       )}
       <SidebarThreadUndoNotice />

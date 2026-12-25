@@ -79,6 +79,11 @@ import {
   showContextMenu,
 } from "./methods/window.ts";
 import { checkLmStudioSetup, configureLmStudio, openLmStudioApp } from "./methods/lmStudioSetup.ts";
+import {
+  hardenLocalPrivacy,
+  runLocalSecurityAudit,
+  sendIncognitoLocalPrompt,
+} from "./methods/securityAudit.ts";
 import { pickChatArchivePath } from "./methods/chatImport.ts";
 import { showDesktopNotification } from "./methods/desktopNotification.ts";
 import {
@@ -190,6 +195,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(openSystemSettings);
   yield* ipc.handle(checkSystemPermission);
   yield* ipc.handle(checkPeekabooStatus);
+  yield* ipc.handle(runLocalSecurityAudit);
+  yield* ipc.handle(hardenLocalPrivacy);
+  yield* ipc.handle(sendIncognitoLocalPrompt);
   yield* ipc.handle(checkLmStudioSetup);
   yield* ipc.handle(configureLmStudio);
   yield* ipc.handle(openLmStudioApp);

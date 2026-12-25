@@ -1136,6 +1136,50 @@ export const DesktopNotificationRequestSchema = Schema.Struct({
 });
 export type DesktopNotificationRequest = typeof DesktopNotificationRequestSchema.Type;
 
+export const LocalSecurityAuditCheckSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  status: Schema.Literals(["pass", "warn", "fail"]),
+  summary: Schema.String,
+  remediation: Schema.optionalKey(Schema.String),
+  autoFixable: Schema.Boolean,
+});
+export type LocalSecurityAuditCheck = typeof LocalSecurityAuditCheckSchema.Type;
+
+export const LocalSecurityAuditReportSchema = Schema.Struct({
+  checkedAt: Schema.String,
+  passedCount: Schema.Number,
+  totalCount: Schema.Number,
+  readyForPrivacyMode: Schema.Boolean,
+  checks: Schema.Array(LocalSecurityAuditCheckSchema),
+});
+export type LocalSecurityAuditReport = typeof LocalSecurityAuditReportSchema.Type;
+
+export const LocalPrivacyHardenResultSchema = Schema.Struct({
+  appliedSteps: Schema.Array(Schema.String),
+  remainingIssues: Schema.Array(Schema.String),
+  report: LocalSecurityAuditReportSchema,
+});
+export type LocalPrivacyHardenResult = typeof LocalPrivacyHardenResultSchema.Type;
+
+export const IncognitoLocalPromptRequestSchema = Schema.Struct({
+  model: Schema.String,
+  messages: Schema.Array(
+    Schema.Struct({
+      role: Schema.Literals(["system", "user", "assistant"]),
+      content: Schema.String,
+    }),
+  ),
+});
+export type IncognitoLocalPromptRequest = typeof IncognitoLocalPromptRequestSchema.Type;
+
+export const IncognitoLocalPromptResultSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  reply: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
+});
+export type IncognitoLocalPromptResult = typeof IncognitoLocalPromptResultSchema.Type;
+
 export const PeekabooPermissionStatusSchema = Schema.Struct({
   name: Schema.String,
   isRequired: Schema.Boolean,
@@ -1334,6 +1378,11 @@ export interface DesktopBridge {
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   checkPeekabooStatus?: () => Promise<PeekabooHealthStatus>;
+  runLocalSecurityAudit?: () => Promise<LocalSecurityAuditReport>;
+  hardenLocalPrivacy?: () => Promise<LocalPrivacyHardenResult>;
+  sendIncognitoLocalPrompt?: (
+    input: IncognitoLocalPromptRequest,
+  ) => Promise<IncognitoLocalPromptResult>;
   checkLmStudioSetup?: () => Promise<LmStudioSetupStatus>;
   configureLmStudio?: () => Promise<LmStudioConfigureResult>;
   openLmStudioApp?: () => Promise<boolean>;
