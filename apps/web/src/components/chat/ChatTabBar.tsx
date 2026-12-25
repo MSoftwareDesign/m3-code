@@ -622,17 +622,25 @@ function computeMainTabBarDockHit(screenX: number, screenY: number): {
   const barScreenTop = window.screenY + chromeOffsetY + barRect.top;
   const barScreenBottom = barScreenTop + barRect.height;
 
-  // Generous magnetic hit zone spanning the main window's top header + tab bar.
-  const overTabBar =
+  const overTopBarBand =
     screenX >= barScreenLeft - 36 &&
     screenX <= barScreenRight + 36 &&
     screenY >= barScreenTop - 56 &&
     screenY <= barScreenBottom + 56;
 
+  const overMainWindow =
+    screenX >= window.screenX - 36 &&
+    screenX <= window.screenX + window.outerWidth + 36 &&
+    screenY >= window.screenY - 56 &&
+    screenY <= window.screenY + window.outerHeight + 36;
+
+  const overTabBar = overTopBarBand || overMainWindow;
   if (!overTabBar) {
     return { overTabBar: false, insertIndex: totalTabs };
   }
 
+  // Compute exact slot between existing tabs from the cursor's horizontal screen coordinate,
+  // so dragging anywhere over the main window or top bar lets you drop between any two tabs.
   const realTabs = Array.from(
     tabBarEl.querySelectorAll<HTMLElement>('[data-chat-tab="true"]:not([data-chat-tab-ghost="true"])'),
   );

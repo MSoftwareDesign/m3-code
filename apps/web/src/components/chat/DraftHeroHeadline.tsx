@@ -11,7 +11,7 @@ import {
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";
-import { FolderPlusIcon, ListTreeIcon } from "lucide-react";
+import { ChevronDownIcon, FolderPlusIcon, ListTreeIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
 
@@ -143,9 +143,11 @@ export function DraftHeroHeadline({
     : activeProjectTitle;
   const scratchTargetEnvironmentId = scratchEnvironmentId(activeProjectRef?.environmentId ?? null);
   const scratchWorkspaceRoot = scratchWorkspaceRootFor(scratchTargetEnvironmentId);
+  const isLegacyNoProject = resolvedProjectTitle?.trim().toLowerCase() === "no project";
   const isScratchDraft =
-    activeProject !== null &&
-    isScratchProject(activeProject, scratchWorkspaceRootFor(activeProject.environmentId));
+    isLegacyNoProject ||
+    (activeProject !== null &&
+      isScratchProject(activeProject, scratchWorkspaceRootFor(activeProject.environmentId)));
 
   // The picker can change the draft's target while the no-project home is
   // still being opened; a stale continuation must not retarget it again. Picking
@@ -235,7 +237,7 @@ export function DraftHeroHeadline({
       </Tooltip>
     ) : null;
 
-  if (isScratchDraft && isTriageDraftPrompt) {
+  if (isScratchDraft && isTriageDraftPrompt && activeProject !== null) {
     const environment = environments.find(
       (entry) => entry.environmentId === activeProject.environmentId,
     );
@@ -331,8 +333,9 @@ function DraftHeroProjectPicker({
     : EMPTY_PICKER_ENTRY_MAP;
   const menuEntries = hasPopupContent
     ? projectPickerEntries.filter(
-        ({ targetProject }) =>
-          !isScratchProject(targetProject, scratchWorkspaceRootFor(targetProject.environmentId)),
+        ({ targetProject, group }) =>
+          !isScratchProject(targetProject, scratchWorkspaceRootFor(targetProject.environmentId)) &&
+          group.displayName.trim().toLowerCase() !== "no project",
       )
     : [];
   // The active project always leads buildSidebarProjectPickerEntries, so seeding it while closed
@@ -427,11 +430,23 @@ function DraftHeroProjectPicker({
               // A combobox is named only by attributes, never by the project name inside it.
               aria-label={triggerLabel}
               data-draft-project-trigger=""
-              className="pointer-events-auto min-w-0 max-w-full align-baseline"
+              className={
+                isScratchDraft
+                  ? "pointer-events-auto inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-secondary/50 px-3 py-1 text-xs font-medium text-foreground/85 no-underline transition-colors hover:border-border hover:bg-secondary hover:text-foreground"
+                  : "pointer-events-auto inline-flex min-w-0 max-w-full items-center gap-1 align-baseline"
+              }
             />
           }
         >
           <DraftProjectName value={triggerLabel} singleLine />
+          <ChevronDownIcon
+            aria-hidden="true"
+            className={
+              isScratchDraft
+                ? "size-3.5 shrink-0 text-muted-foreground"
+                : "size-5 shrink-0 translate-y-0.5 text-muted-foreground/70"
+            }
+          />
         </TooltipTrigger>
         {resolvedProjectTitle && !isScratchDraft ? (
           <TooltipPopup side="top">{resolvedProjectTitle}</TooltipPopup>
