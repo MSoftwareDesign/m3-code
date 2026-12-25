@@ -11,6 +11,8 @@ import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
 vi.mock("electron", () => ({
+  app: { dock: { setMenu: vi.fn() } },
+  Menu: { buildFromTemplate: vi.fn(() => ({})) },
   webContents: { getAllWebContents: vi.fn(() => []), getFocusedWebContents: vi.fn() },
 }));
 
@@ -400,6 +402,17 @@ describe("DesktopApplicationMenu", () => {
         availableVersion: "0.1.7",
       });
       assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
+    }),
+  );
+  it.effect("explicitly tells the user their installed version is the latest version", () =>
+    Effect.gen(function* () {
+      const dialog = yield* checkForUpdatesFromMacMenu({
+        status: "up-to-date",
+        currentVersion: "0.1.46",
+      });
+      assert.include(dialog.title ?? "", "latest version");
+      assert.include(dialog.message, "currently running M3 Code 0.1.46");
+      assert.include(dialog.message, "latest version");
     }),
   );
 });

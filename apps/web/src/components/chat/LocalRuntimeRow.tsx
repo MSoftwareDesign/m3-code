@@ -192,3 +192,168 @@ export function LocalRuntimeRow({
     </div>
   );
 }
+
+/** Compact ellipse-styled pill in the composer footer showing local model loading/loaded/unloading state. */
+export function LocalRuntimePill({
+  environmentId,
+  model,
+  loading = false,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly model: string | null;
+  readonly loading?: boolean;
+}) {
+  const gt = useGT();
+  const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
+    reportFailure: false,
+  });
+  const configured = localModelLibraryConfigured();
+  const [snapshot, setSnapshot] = useState<LocalRuntimeSnapshot | null>(null);
+  const [unloading, setUnloading] = useState(false);
+
+  const isLoadingModel =
+    !unloading && loading && (snapshot === null || snapshot.state !== "loaded");
+  const pollIntervalMs = isLoadingModel || unloading ? POLL_LOADING_MS : POLL_IDLE_MS;
+
+  const pollOnce = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!configured) return;
+      try {
+        const data = await requestModels<InventoryPayload>("", undefined, signal);
+        if (signal?.aborted) return;
+        setSnapshot(
+          summarizeLocalRuntime({
+            reachable: true,
+            models: data.models ?? [],
+            ramBytes: data.ramBytes,
+            selectedModel: model,
+          }),
+        );
+      } catch {
+        if (signal?.aborted) return;
+        setSnapshot(
+          summarizeLocalRuntime({
+            reachable: false,
+            models: [],
+            selectedModel: model,
+          }),
+        );
+      }
+    },
+    [configured, model],
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- poll local LM Studio runtime only while visible
+  useEffect(() => {
+    if (!configured) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const tick = () => {
+      if (controller.signal.aborted || document.visibilityState !== "visible") return;
+      void pollOnce(controller.signal).finally(() => {
+        if (!controller.signal.aborted && document.visibilityState === "visible") {
+          timer = setTimeout(tick, pollIntervalMs);
+        }
+      });
+    };
+    const onVisibility = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (document.visibilityState === "visible") tick();
+    };
+    tick();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      controller.abort();
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [configured, pollIntervalMs, pollOnce]);
+
+  if (!configured) return null;
+
+  const handleUnload = async () => {
+    if (!snapshot?.loadedInstanceId || unloading) return;
+    setUnloading(true);
+    try {
+      await requestModels("/unload", { instance_id: snapshot.loadedInstanceId });
+      await pollOnce();
+      void refreshProviders({
+        environmentId,
+        input: { instanceId: OPENCODE_LM_STUDIO_ID, fresh: true },
+      });
+    } finally {
+      setUnloading(false);
+    }
+  };
+
+  const transitionTone = unloading ? "unloading" : isLoadingModel ? "loading" : null;
+  const dotClass =
+    transitionTone === "unloading"
+      ? "animate-pulse bg-amber-500"
+      : transitionTone === "loading"
+        ? "animate-pulse bg-emerald-500"
+        : snapshot?.state === "loaded"
+          ? "bg-emerald-500"
+          : snapshot?.state === "other_loaded"
+            ? "bg-amber-500"
+            : "bg-muted-foreground/50";
+
+  const displayLabel = unloading
+    ? gt`Unloading…`
+    : isLoadingModel
+      ? gt`Loading model…`
+      : (snapshot?.value ?? gt`Checking local…`);
+
+  return (
+    <div
+      data-local-runtime-pill="visible"
+      data-local-runtime-state={
+        unloading ? "unloading" : isLoadingModel ? "loading" : (snapshot?.state ?? "checking")
+      }
+      className={cn(
+        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors",
+        transitionTone === "unloading"
+          ? "border-amber-500/35 bg-amber-500/10 text-foreground"
+          : transitionTone === "loading" || snapshot?.state === "loaded"
+            ? "border-emerald-500/30 bg-emerald-500/8 text-foreground"
+            : "border-border/70 bg-secondary/60 text-foreground/85",
+      )}
+    >
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden />
+              <span className="max-w-32 truncate text-2xs font-medium">{displayLabel}</span>
+              {transitionTone ? <MiniProgressBar tone={transitionTone} /> : null}
+            </div>
+          }
+        />
+        <TooltipPopup side="top" sideOffset={8} className="max-w-xs space-y-0.5 text-xs">
+          {unloading ? (
+            <div>{gt`Releasing model memory from LM Studio…`}</div>
+          ) : isLoadingModel ? (
+            <div>{gt`Starting LM Studio and loading the selected model into memory…`}</div>
+          ) : snapshot ? (
+            snapshot.details.map((line) => <div key={line}>{line}</div>)
+          ) : (
+            <div>{gt`Checking LM Studio runtime status…`}</div>
+          )}
+        </TooltipPopup>
+      </Tooltip>
+      {snapshot?.loadedInstanceId && !unloading ? (
+        <button
+          type="button"
+          data-testid="local-runtime-unload"
+          onClick={() => void handleUnload()}
+          className="ml-0.5 inline-flex h-5 cursor-pointer items-center rounded-full border border-border/60 bg-background/60 px-2 text-[10.5px] font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+        >
+          {gt`Unload`}
+        </button>
+      ) : null}
+    </div>
+  );
+}

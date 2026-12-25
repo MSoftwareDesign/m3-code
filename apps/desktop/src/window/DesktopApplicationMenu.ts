@@ -91,9 +91,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   if (updateState.status === "up-to-date") {
     yield* electronDialog.showMessageBox({
       type: "info",
-      title: m(msg("You're up to date!")),
+      title: m(msg("You're on the latest version")),
       message: m(
-        msg`M3 Code ${{ version: updateState.currentVersion }} is currently the newest version available.`,
+        msg`You're currently running M3 Code ${{ version: updateState.currentVersion }}, which is the latest version available.`,
       ),
       buttons: [m(msg("OK"))],
     });

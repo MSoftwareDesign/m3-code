@@ -382,6 +382,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { ChatTabBar } from "./chat/ChatTabBar";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -4179,6 +4180,29 @@ export default function ChatView(props: ChatViewProps) {
             />
           </header>
         )}
+        {!embedded && !poppedOut ? (
+          <ChatTabBar
+            activeThreadRef={activeThreadRef}
+            activeThreadTitle={activeThread?.title ?? null}
+            activeProjectTitle={activeProject?.title}
+            isServerThread={isServerThread}
+            hasActiveSideChat={Boolean(
+              rightPanelOpen && renderedRightPanelSurface?.kind === "thread",
+            )}
+            onOpenTab={(ref) => {
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(ref),
+              });
+            }}
+            onCloseSideChat={
+              rightPanelOpen && renderedRightPanelSurface?.kind === "thread"
+                ? () => closeRightPanelSurfaceStable(renderedRightPanelSurface)
+                : undefined
+            }
+            onNewTab={handleNewThreadInActiveProjectStable}
+          />
+        ) : null}
         {sideChatParentRef && activeThreadRef ? (
           <SideChatBanner
             title={activeThread?.title ?? gt`Side chat`}
@@ -4534,12 +4558,14 @@ export default function ChatView(props: ChatViewProps) {
                                 footerUsageSlot={
                                   activeProviderInstanceId !== null ? (
                                     <ComposerUsageRings
+                                      environmentId={environmentId}
                                       providerInstanceId={activeProviderInstanceId}
                                       model={activeUsageModel}
                                       providers={providerStatuses}
                                       sources={
                                         serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES
                                       }
+                                      loading={phase === "running" || isSendBusy}
                                       onOpenUsage={
                                         usageLimitsOffered && usageLimitsKey !== null
                                           ? openResetCredits

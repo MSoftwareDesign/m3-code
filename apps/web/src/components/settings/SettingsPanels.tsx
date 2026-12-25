@@ -184,7 +184,7 @@ const QUIT_CONFIRMATION_MODE_LABELS: Record<QuitConfirmationMode, string> = {
 };
 
 const DEFAULT_DRIVER_KIND = ProviderDriverKind.make("codex");
-const T3_RELEASE_NOTES_URL = "https://github.com/pingdotgg/t3code/releases/latest";
+const T3_RELEASE_NOTES_URL = "https://github.com/MSoftwareDesign/m3-code/releases/latest";
 
 function AboutVersionSection() {
   const setting = useSearchableSetting();
@@ -367,7 +367,7 @@ function AboutVersionSection() {
     gt`Check for Updates`;
   const description = usesM3Updater ? (
     <>
-      <T>This installation checks official T3 releases through the M3 updater.</T>{" "}
+      <T>This installation checks M3 Code releases (including synced T3 updates) automatically.</T>{" "}
       <a
         href={T3_RELEASE_NOTES_URL}
         target="_blank"
@@ -378,7 +378,14 @@ function AboutVersionSection() {
       </a>
     </>
   ) : action === "download" || action === "install" ? (
-    gt`Update available.`
+    (() => {
+      const nextVer = updateState?.downloadedVersion ?? updateState?.availableVersion;
+      return nextVer
+        ? gt`M3 Code ${{ version: nextVer }} is available (includes the latest M3 & T3 updates).`
+        : gt`A newer version of M3 Code is available.`;
+    })()
+  ) : updateState?.status === "up-to-date" && !appOffTrack ? (
+    gt`You're currently running M3 Code ${{ version: updateState.currentVersion }}, which is the latest version.`
   ) : (
     (disabledReason ?? gt`Current version of the application.`)
   );

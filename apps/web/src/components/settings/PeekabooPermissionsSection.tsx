@@ -40,6 +40,8 @@ function StatusBadge({ ok, label }: { readonly ok: boolean; readonly label: stri
   );
 }
 
+const PEEKABOO_APP_RELEASES_URL = "https://github.com/openclaw/Peekaboo/releases/latest";
+
 export function PeekabooPermissionsSection({
   configs,
 }: {
@@ -94,21 +96,47 @@ export function PeekabooPermissionsSection({
       title={gt`GUI control permissions (Peekaboo)`}
       description={gt`Peekaboo lets M3 and your local models view windows, click buttons, drag, and type in native Mac apps (such as Shapr3D). macOS requires both privacy switches below for Peekaboo — you can turn them off anytime.`}
       headerAction={
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={checking}
-          onClick={() => void runHealthCheck()}
-        >
-          <ActivityIcon aria-hidden className="size-3.5" />
-          {checking ? gt`Checking…` : gt`Check Peekaboo status`}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              if (window.desktopBridge?.openExternal) {
+                void window.desktopBridge.openExternal(PEEKABOO_APP_RELEASES_URL);
+              } else {
+                window.open(PEEKABOO_APP_RELEASES_URL, "_blank", "noopener");
+              }
+            }}
+          >
+            <ExternalLinkIcon aria-hidden className="size-3.5" />
+            {gt`Download Peekaboo.app`}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={checking}
+            onClick={() => void runHealthCheck()}
+          >
+            <ActivityIcon aria-hidden className="size-3.5" />
+            {checking ? gt`Checking…` : gt`Check Peekaboo status`}
+          </Button>
+        </div>
       }
     >
       {status || checkError ? (
         <div className="space-y-2 border-b border-border/60 bg-muted/20 px-4 py-3 text-xs sm:px-5">
           {status ? (
             <div className="flex flex-wrap items-center gap-2">
+              {status.appInstalled !== undefined ? (
+                <StatusBadge
+                  ok={status.appInstalled}
+                  label={
+                    status.appInstalled
+                      ? gt`Peekaboo.app installed`
+                      : gt`Peekaboo.app not installed`
+                  }
+                />
+              ) : null}
               {status.permissions.map((perm) => (
                 <StatusBadge
                   key={perm.name}
@@ -128,7 +156,11 @@ export function PeekabooPermissionsSection({
               />
             </div>
           ) : null}
-          {status && !status.bridgeConnected && status.available ? (
+          {status && status.appInstalled === false ? (
+            <p className="text-muted-foreground">
+              {gt`Install Peekaboo.app from GitHub Releases into /Applications and open it once — macOS grants Screen Recording & Accessibility to the app bundle, not the standalone CLI.`}
+            </p>
+          ) : status && !status.bridgeConnected && status.available ? (
             <p className="text-muted-foreground">
               {gt`Open /Applications/Peekaboo.app so Peekaboo connects over bridge.sock and carries your granted macOS permissions.`}
             </p>

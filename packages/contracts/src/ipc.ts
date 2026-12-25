@@ -1147,6 +1147,8 @@ export type PeekabooPermissionStatus = typeof PeekabooPermissionStatusSchema.Typ
 export const PeekabooHealthStatusSchema = Schema.Struct({
   available: Schema.Boolean,
   binaryPath: Schema.String,
+  appInstalled: Schema.optionalKey(Schema.Boolean),
+  appPath: Schema.optionalKey(Schema.String),
   bridgeConnected: Schema.Boolean,
   socketName: Schema.optionalKey(Schema.String),
   permissions: Schema.Array(PeekabooPermissionStatusSchema),

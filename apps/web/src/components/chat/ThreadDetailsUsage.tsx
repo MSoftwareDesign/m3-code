@@ -36,7 +36,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
-import { LocalRuntimeRow } from "./LocalRuntimeRow";
+import { LocalRuntimePill, LocalRuntimeRow } from "./LocalRuntimeRow";
 import { isLocalProviderOrModel } from "./localModelRuntime.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
@@ -811,18 +811,22 @@ interface UsageRingItem {
 const RING_RADIUS = 6;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-/** Compact two-ring usage ellipses (5h + Weekly) with reset countdown in the composer footer. */
+/** Compact two-ring usage ellipses (5h + Weekly) or local runtime pill in the composer footer. */
 export function ComposerUsageRings({
+  environmentId,
   providerInstanceId,
   model,
   providers,
   sources,
+  loading = false,
   onOpenUsage,
 }: {
+  readonly environmentId?: EnvironmentId | undefined;
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
+  readonly loading?: boolean | undefined;
   readonly onOpenUsage?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -831,6 +835,10 @@ export function ComposerUsageRings({
   const now = Date.parse(`${nowMinute}:00Z`);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+
+  if (isLocalProviderOrModel(providerInstanceId, model) && environmentId) {
+    return <LocalRuntimePill environmentId={environmentId} model={model} loading={loading} />;
+  }
 
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);

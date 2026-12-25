@@ -41,6 +41,7 @@ const TUTORIAL_STORAGE_KEY = "m3.setupTutorialCompleted.v1";
 const PEEKABOO_PREF_KEY = "m3.peekabooSetupChoice.v1";
 const LM_STUDIO_PREF_KEY = "m3.lmStudioSetupChoice.v1";
 const IMPORT_PREF_KEY = "m3.chatImportSetupChoice.v1";
+const PEEKABOO_APP_RELEASES_URL = "https://github.com/openclaw/Peekaboo/releases/latest";
 const PEEKABOO_INSTALL_CMD = "brew install peekaboo";
 
 type OptionalToolChoice = "skip" | "install";
@@ -253,9 +254,7 @@ export function M3SetupTutorialHost() {
       const target = event.target as HTMLElement | null;
       if (
         target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
       ) {
         return;
       }
@@ -527,43 +526,85 @@ export function M3SetupTutorialHost() {
 
                 {peekabooChoice === "install" ? (
                   <div
-                    className="space-y-2 border-t pt-2.5"
+                    className="space-y-2.5 border-t pt-2.5"
                     style={{
                       borderColor: "color-mix(in oklab, var(--foreground) 8%, transparent)",
                     }}
                   >
-                    <div
-                      className="flex items-center gap-2 rounded-xl border px-3 py-2 font-mono text-[11.5px]"
-                      style={{
-                        background: "color-mix(in oklab, var(--background) 60%, transparent)",
-                        borderColor: "color-mix(in oklab, var(--foreground) 12%, transparent)",
-                      }}
-                    >
-                      <TerminalIcon className="size-3.5 shrink-0 text-primary" />
-                      <code className="min-w-0 flex-1 truncate text-foreground">
-                        {PEEKABOO_INSTALL_CMD}
-                      </code>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 gap-1 rounded-lg px-2 text-[11px]"
-                        onClick={() => void copyInstallCommand()}
-                      >
-                        {copiedCmd ? (
-                          <>
-                            <CheckIcon className="size-3 text-emerald-500" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <CopyIcon className="size-3" />
-                            Copy
-                          </>
-                        )}
-                      </Button>
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                        <span className="font-medium text-foreground">
+                          1. Install &amp; open Peekaboo.app{" "}
+                          <span className="font-normal text-foreground/65">
+                            (required for Mac privacy switches)
+                          </span>
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 rounded-xl px-2.5 text-xs"
+                          onClick={() => {
+                            if (window.desktopBridge?.openExternal) {
+                              void window.desktopBridge.openExternal(PEEKABOO_APP_RELEASES_URL);
+                            } else {
+                              window.open(PEEKABOO_APP_RELEASES_URL, "_blank", "noopener");
+                            }
+                          }}
+                        >
+                          Download Peekaboo.app
+                        </Button>
+                      </div>
+                      <p className="text-[11.5px] text-foreground/65">
+                        Download the <strong className="text-foreground/85">.dmg</strong>, drag{" "}
+                        <strong className="text-foreground/85">Peekaboo.app</strong> to
+                        Applications, and launch it once so macOS shows Peekaboo in Screen Recording
+                        &amp; Accessibility.
+                      </p>
                     </div>
+
+                    <div className="space-y-1">
+                      <div className="text-[12px] font-medium text-foreground">
+                        2. Install the CLI bridge{" "}
+                        <span className="font-normal text-foreground/65">
+                          (lets M3 agents talk to Peekaboo.app)
+                        </span>
+                      </div>
+                      <div
+                        className="flex items-center gap-2 rounded-xl border px-3 py-2 font-mono text-[11.5px]"
+                        style={{
+                          background: "color-mix(in oklab, var(--background) 60%, transparent)",
+                          borderColor: "color-mix(in oklab, var(--foreground) 12%, transparent)",
+                        }}
+                      >
+                        <TerminalIcon className="size-3.5 shrink-0 text-primary" />
+                        <code className="min-w-0 flex-1 truncate text-foreground">
+                          {PEEKABOO_INSTALL_CMD}
+                        </code>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 gap-1 rounded-lg px-2 text-[11px]"
+                          onClick={() => void copyInstallCommand()}
+                        >
+                          {copiedCmd ? (
+                            <>
+                              <CheckIcon className="size-3 text-emerald-500" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <CopyIcon className="size-3" />
+                              Copy
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-foreground/70">
-                      <span>Run in Terminal (macOS 15+), enable switches above, then check:</span>
+                      <span>
+                        3. Turn on Screen Recording &amp; Accessibility above, then check:
+                      </span>
                       <Button
                         size="sm"
                         variant="outline"
@@ -577,19 +618,32 @@ export function M3SetupTutorialHost() {
                         Check status
                       </Button>
                     </div>
-                    {peekabooStatus && !permError ? (
-                      <div className="inline-flex items-center gap-1.5 text-[12px] text-foreground/80">
+                    {peekabooStatus ? (
+                      <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${
+                            peekabooStatus.appInstalled
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                              : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          }`}
+                        >
+                          {peekabooStatus.appInstalled
+                            ? "Peekaboo.app found"
+                            : "Peekaboo.app missing"}
+                        </span>
                         {peekabooStatus.available &&
                         peekabooStatus.permissions.every((p) => !p.isRequired || p.isGranted) ? (
-                          <>
+                          <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-300">
                             <CheckCircle2Icon className="size-3.5 text-emerald-500" />
                             Ready ({peekabooStatus.socketName ?? "local"})
-                          </>
+                          </span>
                         ) : (
-                          <>
+                          <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
                             <CircleAlertIcon className="size-3.5 text-amber-500" />
-                            Permissions still needed
-                          </>
+                            {peekabooStatus.appInstalled === false
+                              ? "Install & open Peekaboo.app first"
+                              : "Permissions still needed"}
+                          </span>
                         )}
                       </div>
                     ) : null}
@@ -780,10 +834,12 @@ export function M3SetupTutorialHost() {
               <div className="divide-y rounded-2xl border" style={GLASS_TILE_STYLE}>
                 {(
                   [
-                    ["Open chat in a new window", ["⌘", "⇧", "N"]],
+                    ["Close active side chat or chat tab", ["⌘", "W"]],
+                    ["Open a new chat tab", ["⌘", "T"]],
+                    ["Switch open chat tabs", ["⌘", "1–9"]],
+                    ["Open chat in a new window (or drag tab out)", ["⌘", "⇧", "N"]],
                     ["Start a side chat (even in a pop-out)", ["/side"]],
                     ["Capture anything on screen (SnapShot)", ["⇧", "⇧"]],
-                    ["Reload interface", ["⌘", "R"]],
                   ] as const
                 ).map(([label, keys], index) => (
                   <div

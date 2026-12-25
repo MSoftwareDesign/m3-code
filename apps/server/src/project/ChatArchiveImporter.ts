@@ -118,6 +118,10 @@ function extractChatGptMessageText(content: unknown): string {
   if (typeof content === "string") return content.trim();
   if (!content || typeof content !== "object") return "";
   const record = content as Record<string, unknown>;
+  const contentType = typeof record.content_type === "string" ? record.content_type : "";
+  if (contentType === "thoughts" || contentType === "reasoning_recap") {
+    return "";
+  }
   if (Array.isArray(record.parts)) {
     const pieces: string[] = [];
     for (const part of record.parts) {
@@ -276,6 +280,7 @@ export function parseClaudeConversations(
       });
     }
     if (messages.length === 0) continue;
+    messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 
     const rawId =
       (typeof conv.uuid === "string" && conv.uuid.trim()) ||
@@ -298,12 +303,261 @@ export function parseClaudeConversations(
   return results;
 }
 
-/** Parses Google Takeout Gemini `MyActivity.json` export data. */
+interface RawGeminiTurn {
+  readonly explicitConversationId?: string | undefined;
+  readonly promptText: string;
+  readonly assistantText: string;
+  readonly createdAt: string;
+  readonly timestampMs: number;
+  readonly sourceIndex: number;
+}
+
+const GEMINI_FOLLOWUP_START_PATTERN =
+  /^(?:and|also|but|so|then|now|next|wait|ok|okay|yes|yeah|yep|no|nope|nope,|thanks|thank you|got it|great|nice|cool|sure|alright|continue|go on|keep going|elaborate|expand|more|again|retry|try again|summarize|rewrite|shorter|longer|simplify|clarify|explain|why|how about|what about|can't they|can they|could they|do they|does it|is it|is that|are they|are those|can you|could you|would you|please|make it|change it|update it|fix it|add|remove|convert|translate|compare|instead|actually|follow[- ]?up)\b/i;
+
+const GEMINI_STOPWORDS = new Set([
+  "about",
+  "after",
+  "again",
+  "also",
+  "been",
+  "before",
+  "being",
+  "between",
+  "both",
+  "could",
+  "does",
+  "doing",
+  "done",
+  "down",
+  "each",
+  "from",
+  "give",
+  "good",
+  "have",
+  "here",
+  "into",
+  "just",
+  "know",
+  "like",
+  "make",
+  "many",
+  "more",
+  "most",
+  "much",
+  "need",
+  "only",
+  "other",
+  "over",
+  "please",
+  "really",
+  "same",
+  "should",
+  "some",
+  "such",
+  "sure",
+  "take",
+  "tell",
+  "than",
+  "thank",
+  "thanks",
+  "that",
+  "their",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "thing",
+  "things",
+  "think",
+  "this",
+  "those",
+  "through",
+  "time",
+  "very",
+  "want",
+  "well",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "will",
+  "with",
+  "without",
+  "work",
+  "would",
+  "write",
+  "your",
+]);
+
+function extractGeminiConversationIdFromUrl(url: unknown): string | undefined {
+  if (typeof url !== "string" || !url.trim()) return undefined;
+  const match = /gemini\.google\.com\/(?:u\/\d+\/)?(?:app|gem\/[^/]+)\/([a-zA-Z0-9_-]{6,})/i.exec(
+    url,
+  );
+  return match?.[1];
+}
+
+function extractDistinctiveTokens(text: string): Set<string> {
+  const tokens = new Set<string>();
+  const matches = text.toLowerCase().match(/[a-z0-9]{4,}/g);
+  if (!matches) return tokens;
+  for (const token of matches) {
+    if (!GEMINI_STOPWORDS.has(token) && !/^\d+$/.test(token)) {
+      tokens.add(token);
+    }
+  }
+  return tokens;
+}
+
+function countTokenOverlap(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
+  let count = 0;
+  for (const token of a) {
+    if (b.has(token)) count += 1;
+  }
+  return count;
+}
+
+function cleanConversationTitle(prompt: string): string {
+  const oneLine = prompt
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (oneLine.length <= 80) return oneLine;
+  const slice = oneLine.slice(0, 80);
+  const lastSpace = slice.lastIndexOf(" ");
+  return lastSpace >= 40 ? `${slice.slice(0, lastSpace)}…` : `${slice}…`;
+}
+
+const GEMINI_SHORT_GAP_MS = 10 * 60 * 1000; // 10 minutes: back-to-back turns in the same chat
+const GEMINI_MEDIUM_GAP_MS = 45 * 60 * 1000; // 45 minutes: follow-up cues or topic overlap
+const GEMINI_LONG_GAP_MS = 6 * 60 * 60 * 1000; // 6 hours: strong multi-keyword topic continuation
+
+function shouldMergeGeminiTurn(
+  sessionTurns: readonly RawGeminiTurn[],
+  sessionTokens: ReadonlySet<string>,
+  nextTurn: RawGeminiTurn,
+): boolean {
+  if (sessionTurns.length * 2 >= MAX_MESSAGES_PER_CONVERSATION) return false;
+  const prev = sessionTurns[sessionTurns.length - 1]!;
+  const gapMs = nextTurn.timestampMs - prev.timestampMs;
+  if (!Number.isFinite(gapMs) || gapMs < 0) return false;
+  if (gapMs > GEMINI_LONG_GAP_MS) return false;
+
+  const nextTokens = extractDistinctiveTokens(nextTurn.promptText);
+  const overlap = countTokenOverlap(nextTokens, sessionTokens);
+  const startsAsFollowUp = GEMINI_FOLLOWUP_START_PATTERN.test(nextTurn.promptText.trim());
+  const isShortReply = nextTurn.promptText.trim().length <= 60;
+
+  if (gapMs <= GEMINI_SHORT_GAP_MS) {
+    return true;
+  }
+  if (gapMs <= GEMINI_MEDIUM_GAP_MS) {
+    return startsAsFollowUp || overlap >= 1 || isShortReply;
+  }
+  // 45m–6h: merge only when clearly resuming the exact same topic.
+  return overlap >= 2 || (overlap >= 1 && startsAsFollowUp);
+}
+
+/**
+ * Reconstructs multi-turn Gemini conversations from flat Google Takeout `MyActivity` turns
+ * without AI assistance:
+ * 1. Turns sharing an explicit Gemini `/app/<id>` URL are grouped together directly.
+ * 2. Remaining flat turns are sorted chronologically and grouped into coherent multi-turn
+ *    sessions by time proximity, follow-up phrasing, and topic overlap.
+ */
+function reconstructGeminiConversations(
+  rawTurns: readonly RawGeminiTurn[],
+  formatTag: "json" | "html",
+): ParsedArchiveConversation[] {
+  if (rawTurns.length === 0) return [];
+
+  const byExplicitId = new Map<string, RawGeminiTurn[]>();
+  const flatTurns: RawGeminiTurn[] = [];
+  for (const turn of rawTurns) {
+    if (turn.explicitConversationId) {
+      const list = byExplicitId.get(turn.explicitConversationId) ?? [];
+      list.push(turn);
+      byExplicitId.set(turn.explicitConversationId, list);
+    } else {
+      flatTurns.push(turn);
+    }
+  }
+
+  const grouped: Array<{ readonly key: string; readonly turns: RawGeminiTurn[] }> = [];
+
+  for (const [convId, turns] of byExplicitId.entries()) {
+    turns.sort((a, b) => a.timestampMs - b.timestampMs || b.sourceIndex - a.sourceIndex);
+    grouped.push({ key: `id:${convId}`, turns });
+  }
+
+  // Google Takeout lists newest items first, so reversing ties preserves true chronological order.
+  flatTurns.sort((a, b) => a.timestampMs - b.timestampMs || b.sourceIndex - a.sourceIndex);
+
+  let currentTurns: RawGeminiTurn[] = [];
+  let currentTokens = new Set<string>();
+
+  const flushCurrent = () => {
+    if (currentTurns.length === 0) return;
+    const first = currentTurns[0]!;
+    grouped.push({
+      key: `session:${first.createdAt}\n${first.promptText}`,
+      turns: currentTurns,
+    });
+    currentTurns = [];
+    currentTokens = new Set<string>();
+  };
+
+  for (const turn of flatTurns) {
+    if (currentTurns.length === 0) {
+      currentTurns = [turn];
+      currentTokens = extractDistinctiveTokens(`${turn.promptText} ${turn.assistantText}`);
+      continue;
+    }
+    if (shouldMergeGeminiTurn(currentTurns, currentTokens, turn)) {
+      currentTurns.push(turn);
+      for (const tok of extractDistinctiveTokens(`${turn.promptText} ${turn.assistantText}`)) {
+        currentTokens.add(tok);
+      }
+    } else {
+      flushCurrent();
+      currentTurns = [turn];
+      currentTokens = extractDistinctiveTokens(`${turn.promptText} ${turn.assistantText}`);
+    }
+  }
+  flushCurrent();
+
+  return grouped.map(({ key, turns }) => {
+    const first = turns[0]!;
+    const last = turns[turns.length - 1]!;
+    const messages: ParsedArchiveMessage[] = [];
+    for (const turn of turns) {
+      messages.push({ role: "user", text: turn.promptText, createdAt: turn.createdAt });
+      if (turn.assistantText) {
+        messages.push({ role: "assistant", text: turn.assistantText, createdAt: turn.createdAt });
+      }
+    }
+    const digest = NodeCrypto.createHash("sha256").update(key).digest("hex").slice(0, 24);
+    return {
+      source: "gemini" as const,
+      externalId: `gemini-${formatTag}-${digest}`,
+      title: cleanConversationTitle(first.promptText),
+      createdAt: first.createdAt,
+      updatedAt: last.createdAt,
+      messages: messages.slice(-MAX_MESSAGES_PER_CONVERSATION),
+    };
+  });
+}
+
+/** Parses Google Takeout Gemini `MyActivity.json` export data into multi-turn conversations. */
 export function parseGeminiTakeoutJson(
   entries: ReadonlyArray<unknown>,
   fallbackIso = "2025-01-01T00:00:00.000Z",
 ): ParsedArchiveConversation[] {
-  const results: ParsedArchiveConversation[] = [];
+  const rawTurns: RawGeminiTurn[] = [];
   for (let index = 0; index < entries.length; index += 1) {
     const raw = entries[index];
     if (!raw || typeof raw !== "object") continue;
@@ -322,8 +576,6 @@ export function parseGeminiTakeoutJson(
     if (!promptText) continue;
 
     const createdAt = toIsoTimestamp(item.time, fallbackIso);
-    const messages: ParsedArchiveMessage[] = [{ role: "user", text: promptText, createdAt }];
-
     const responseParts: string[] = [];
     if (Array.isArray(item.safeHtmlItem)) {
       for (const htmlItem of item.safeHtmlItem) {
@@ -345,35 +597,31 @@ export function parseGeminiTakeoutJson(
       }
     }
     const assistantText = clampText(responseParts.join("\n\n"));
-    if (assistantText) {
-      messages.push({ role: "assistant", text: assistantText, createdAt });
-    }
+    const explicitConversationId = extractGeminiConversationIdFromUrl(item.titleUrl);
 
-    const digest = NodeCrypto.createHash("sha256")
-      .update(`${createdAt}\n${promptText}`)
-      .digest("hex")
-      .slice(0, 20);
-    results.push({
-      source: "gemini",
-      externalId: `gemini-json-${digest}-${index}`,
-      title: promptText.slice(0, 80),
+    rawTurns.push({
+      explicitConversationId,
+      promptText,
+      assistantText,
       createdAt,
-      updatedAt: createdAt,
-      messages,
+      timestampMs: Date.parse(createdAt),
+      sourceIndex: index,
     });
   }
-  return results;
+  return reconstructGeminiConversations(rawTurns, "json");
 }
 
-/** Parses Google Takeout Gemini `MyActivity.html` export data. */
+/** Parses Google Takeout Gemini `MyActivity.html` export data into multi-turn conversations. */
 export function parseGeminiTakeoutHtml(
   html: string,
   fallbackIso = "2025-01-01T00:00:00.000Z",
 ): ParsedArchiveConversation[] {
-  const results: ParsedArchiveConversation[] = [];
+  const rawTurns: RawGeminiTurn[] = [];
   const blocks = html.split(/<div[^>]*class="[^"]*outer-cell[^"]*"[^>]*>/i).slice(1);
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index] ?? "";
+    const hrefMatch = /href="([^"]*gemini\.google\.com[^"]*)"/i.exec(block);
+    const explicitConversationId = extractGeminiConversationIdFromUrl(hrefMatch?.[1]);
     const plain = htmlToPlainText(block);
     const promptedMatch = /Prompted\s+([\s\S]+)/i.exec(plain);
     if (!promptedMatch) continue;
@@ -402,24 +650,16 @@ export function parseGeminiTakeoutHtml(
         .join("\n"),
     );
 
-    const messages: ParsedArchiveMessage[] = [{ role: "user", text: promptText, createdAt }];
-    if (assistantText) {
-      messages.push({ role: "assistant", text: assistantText, createdAt });
-    }
-    const digest = NodeCrypto.createHash("sha256")
-      .update(`${createdAt}\n${promptText}`)
-      .digest("hex")
-      .slice(0, 20);
-    results.push({
-      source: "gemini",
-      externalId: `gemini-html-${digest}-${index}`,
-      title: promptText.slice(0, 80),
+    rawTurns.push({
+      explicitConversationId,
+      promptText,
+      assistantText,
       createdAt,
-      updatedAt: createdAt,
-      messages,
+      timestampMs: Date.parse(createdAt),
+      sourceIndex: index,
     });
   }
-  return results;
+  return reconstructGeminiConversations(rawTurns, "html");
 }
 
 export function parseJsonArchiveContent(

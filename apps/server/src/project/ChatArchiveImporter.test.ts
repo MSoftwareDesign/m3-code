@@ -229,7 +229,11 @@ describe("ChatArchiveImporter", () => {
           getThreadRecords: () => Effect.fail(new Error("not found")),
         } as never,
         eventSink: {
-          write: ({ events }: { readonly events: ReadonlyArray<{ readonly type: string; readonly payload: unknown }> }) =>
+          write: ({
+            events,
+          }: {
+            readonly events: ReadonlyArray<{ readonly type: string; readonly payload: unknown }>;
+          }) =>
             Effect.sync(() => {
               writtenEvents.push(...events);
             }),
@@ -268,10 +272,7 @@ describe("ChatArchiveImporter", () => {
       normalizeArchiveInputPath("  ~/Downloads/GiminiTakeout.zip  "),
       NodePath.join(home, "Downloads/GiminiTakeout.zip"),
     );
-    assert.equal(
-      normalizeArchiveInputPath('"/tmp/export.zip"'),
-      "/tmp/export.zip",
-    );
+    assert.equal(normalizeArchiveInputPath('"/tmp/export.zip"'), "/tmp/export.zip");
     assert.equal(
       normalizeArchiveInputPath("'~/Downloads/claude.zip'"),
       NodePath.join(home, "Downloads/claude.zip"),
@@ -329,5 +330,88 @@ describe("ChatArchiveImporter", () => {
     } finally {
       await NodeFSP.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("reconstructs multi-turn Gemini Takeout conversations without splitting long chats", () => {
+    // Google Takeout lists newest turns first.
+    const parsed = parseGeminiTakeoutJson([
+      {
+        header: "Gemini Apps",
+        title: "Prompted Give me a sourdough focaccia recipe",
+        time: "2026-03-11T18:00:00.000Z",
+        safeHtmlItem: [{ html: "<p>Mix 500g bread flour, 400g water, and 100g starter.</p>" }],
+      },
+      {
+        header: "Gemini Apps",
+        title: "Prompted okay summarize the e-filing deadlines for those returns",
+        time: "2026-03-10T16:30:00.000Z",
+        safeHtmlItem: [{ html: "<p>Federal e-filing deadline is April 15.</p>" }],
+      },
+      {
+        header: "Gemini Apps",
+        title: "Prompted can't they electronically file the returns?",
+        time: "2026-03-10T15:18:00.000Z",
+        safeHtmlItem: [{ html: "<p>Yes, most tax returns can be e-filed directly.</p>" }],
+      },
+      {
+        header: "Gemini Apps",
+        title: "Prompted How should I prepare my 2025 federal tax returns?",
+        time: "2026-03-10T15:00:00.000Z",
+        safeHtmlItem: [{ html: "<p>Gather your W-2, 1099 forms, and deduction receipts.</p>" }],
+      },
+    ]);
+
+    assert.equal(parsed.length, 2);
+    const taxChat = parsed.find((c) => c.title.includes("federal tax returns"));
+    const breadChat = parsed.find((c) => c.title.includes("sourdough focaccia"));
+    assert.isDefined(taxChat);
+    assert.isDefined(breadChat);
+    // All 3 tax turns merged in true chronological order (6 messages total).
+    assert.equal(taxChat!.messages.length, 6);
+    assert.equal(taxChat!.messages[0]!.text, "How should I prepare my 2025 federal tax returns?");
+    assert.equal(taxChat!.messages[2]!.text, "can't they electronically file the returns?");
+    assert.equal(
+      taxChat!.messages[4]!.text,
+      "okay summarize the e-filing deadlines for those returns",
+    );
+    assert.equal(breadChat!.messages.length, 2);
+  });
+
+  it("groups Gemini turns sharing an explicit /app/<id> URL even across days", () => {
+    const parsed = parseGeminiTakeoutJson([
+      {
+        header: "Gemini Apps",
+        title: "Prompted Follow up a week later",
+        titleUrl: "https://gemini.google.com/app/conv_abc12345",
+        time: "2026-03-18T10:00:00.000Z",
+        safeHtmlItem: [{ html: "<p>Continuing our earlier thread.</p>" }],
+      },
+      {
+        header: "Gemini Apps",
+        title: "Prompted Start a long architecture discussion",
+        titleUrl: "https://gemini.google.com/app/conv_abc12345",
+        time: "2026-03-10T10:00:00.000Z",
+        safeHtmlItem: [{ html: "<p>Let's design it step by step.</p>" }],
+      },
+    ]);
+
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0]!.title, "Start a long architecture discussion");
+    assert.equal(parsed[0]!.messages.length, 4);
+  });
+
+  it("reconstructs multi-turn Gemini HTML exports chronologically", () => {
+    const parsed = parseGeminiTakeoutHtml(`
+      <div class="outer-cell">
+        <div class="content-cell">Prompted And what about the second stanza?<br>Mar 10, 2026, 3:08:00 PM UTC<br><p>Leaves bend under silver weight</p></div>
+      </div>
+      <div class="outer-cell">
+        <div class="content-cell">Prompted Write a haiku about rain<br>Mar 10, 2026, 3:05:00 PM UTC<br><p>Soft drops on glass roofs</p></div>
+      </div>
+    `);
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0]!.title, "Write a haiku about rain");
+    assert.equal(parsed[0]!.messages.length, 4);
+    assert.equal(parsed[0]!.messages[2]!.text, "And what about the second stanza?");
   });
 });

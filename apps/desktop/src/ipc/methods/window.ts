@@ -764,17 +764,38 @@ export const checkSystemPermission = DesktopIpc.makeIpcMethod({
 
 const runPeekabooExec = promisify(nodeExecFile);
 
+function resolvePeekabooAppPath(): string | undefined {
+  const candidates = [
+    "/Applications/Peekaboo.app",
+    join(homedir(), "Applications", "Peekaboo.app"),
+  ];
+  return candidates.find((candidate) => existsSync(candidate));
+}
+
+function resolvePeekabooBinaryPath(): string {
+  const candidates = [
+    join(homedir(), ".local", "opt", "peekaboo", "current", "peekaboo"),
+    "/opt/homebrew/bin/peekaboo",
+    "/usr/local/bin/peekaboo",
+    "/Applications/Peekaboo.app/Contents/MacOS/peekaboo",
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? "peekaboo";
+}
+
 export const checkPeekabooStatus = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.CHECK_PEEKABOO_STATUS_CHANNEL,
   payload: Schema.Void,
   result: PeekabooHealthStatusSchema,
   handler: Effect.fn("desktop.ipc.window.checkPeekabooStatus")(function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    const binaryPath = join(homedir(), ".local", "opt", "peekaboo", "current", "peekaboo");
+    const binaryPath = resolvePeekabooBinaryPath();
+    const appPath = resolvePeekabooAppPath();
+    const appInstalled = appPath !== undefined;
     if (environment.platform !== "darwin") {
       return {
         available: false,
         binaryPath,
+        appInstalled: false,
         bridgeConnected: false,
         permissions: [],
         error: "Peekaboo is only available on macOS.",
@@ -821,18 +842,32 @@ export const checkPeekabooStatus = DesktopIpc.makeIpcMethod({
       return {
         available: true,
         binaryPath,
+        appInstalled,
+        ...(appPath ? { appPath } : {}),
         bridgeConnected,
         ...(socketName ? { socketName } : {}),
         permissions,
+        ...(!appInstalled
+          ? {
+              error:
+                "Peekaboo CLI is installed, but /Applications/Peekaboo.app was not found. Install and open Peekaboo.app so macOS lists it in Privacy & Security.",
+            }
+          : {}),
       };
     }).pipe(
       Effect.catch((error) =>
         Effect.succeed<PeekabooHealthStatus>({
           available: false,
           binaryPath,
+          appInstalled,
+          ...(appPath ? { appPath } : {}),
           bridgeConnected: false,
           permissions: [],
-          error: error instanceof Error ? error.message : String(error),
+          error: !appInstalled
+            ? "Install Peekaboo.app into /Applications (and run `brew install peekaboo` for the CLI), then launch Peekaboo.app."
+            : error instanceof Error
+              ? error.message
+              : String(error),
         }),
       ),
     );

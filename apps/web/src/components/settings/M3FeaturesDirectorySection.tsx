@@ -28,8 +28,8 @@ export function M3FeaturesDirectorySection() {
       to: "/settings/maintenance",
     },
     {
-      title: gt`Pop-out windows & upgraded side chats`,
-      description: gt`Open any chat in its own window (⌘⇧N or drag off the sidebar), and use /side for split or pop-out side chats with silent context refresh.`,
+      title: gt`Browser-style chat tabs, pop-outs & side chats`,
+      description: gt`Switch active chats in a tab bar (⌘1–9, ⌘⇧[ / ], ⌘T, ⌘W), drag a tab out to pop it into its own window, and use /side for split or pop-out side chats.`,
       actionLabel: gt`Chat settings`,
       to: "/settings/chat",
     },

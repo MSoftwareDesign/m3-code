@@ -12,7 +12,7 @@ import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
-const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "MSoftwareDesign/m3-code";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 
 function isValidRepositorySegment(value: string | undefined): value is string {
@@ -186,7 +186,9 @@ export function getDesktopUpdateButtonTooltip(
       msg`This ${{ build: channelSwitchLabel(buildChannel, resolve) }} build ignores ${{ track: channelSwitchLabel(state.channel, resolve) }} releases. Review the update track in Settings to finish the switch.`,
     );
   }
-  return resolve(msg("Up to date"));
+  return resolve(
+    msg`You're currently running the latest version (M3 Code ${{ version: state.currentVersion }}).`,
+  );
 }
 
 /** The hover card prints the version on its own line, so the plain titles leave it out. */

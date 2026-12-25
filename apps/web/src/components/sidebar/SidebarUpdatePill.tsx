@@ -1,7 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
-import { TriangleAlertIcon } from "lucide-react";
+import { ArrowDownToLineIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -195,6 +195,113 @@ export async function installLocalUpdate(
     );
     return false;
   }
+}
+
+export function SidebarAppUpdateBanner() {
+  return isElectron ? <SidebarAppUpdateBannerContent /> : null;
+}
+
+function SidebarAppUpdateBannerContent() {
+  const state = useDesktopUpdateState();
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+
+  if (!state) return null;
+  const action = resolveDesktopUpdateButtonAction(state);
+  const isDownloading = state.status === "downloading";
+  if (action === "none" && !isDownloading) return null;
+
+  const targetVersion = state.downloadedVersion ?? state.availableVersion;
+  const percent =
+    typeof state.downloadPercent === "number" && Number.isFinite(state.downloadPercent)
+      ? Math.max(0, Math.min(100, Math.round(state.downloadPercent)))
+      : null;
+
+  const handleClick = async () => {
+    const bridge = window.desktopBridge;
+    if (!bridge || pending || isDownloading) return;
+    setPending(true);
+    try {
+      if (action === "download") {
+        await downloadLocalUpdate(bridge, { notifyDownloaded: true });
+      } else if (action === "install") {
+        const confirmed = await ensureLocalApi().dialogs.confirm(
+          getDesktopUpdateInstallConfirmationMessage(state),
+          { initialFocus: "confirm" },
+        );
+        if (confirmed) {
+          await installLocalUpdate(bridge);
+        }
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const label = isDownloading
+    ? percent !== null
+      ? gt`Downloading M3 ${{ version: targetVersion ?? "" }} (${{ percent }}%)`
+      : gt`Downloading M3 update…`
+    : action === "install"
+      ? targetVersion
+        ? gt`Restart to install v${{ version: targetVersion }}`
+        : gt`Restart to install update`
+      : targetVersion
+        ? gt`Update available · v${{ version: targetVersion }}`
+        : gt`App update available`;
+
+  const actionChip = isDownloading ? null : action === "install" ? gt`Restart` : gt`Update`;
+
+  return (
+    <button
+      type="button"
+      data-testid="sidebar-app-update-banner"
+      disabled={pending || isDownloading}
+      onClick={() => void handleClick()}
+      className={cn(
+        "relative mx-(--sidebar-row-content-inset) flex min-h-8 shrink-0 items-center gap-2 overflow-hidden rounded-xl border px-2.5 py-1.5 text-left text-2xs leading-4 font-medium transition-colors",
+        action === "install"
+          ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/18 dark:text-emerald-300"
+          : "border-primary/30 bg-primary/10 text-sidebar-foreground hover:bg-primary/16",
+        (pending || isDownloading) && "cursor-default opacity-85",
+        !pending && !isDownloading && "cursor-pointer",
+      )}
+    >
+      {isDownloading && percent !== null ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 bg-primary/15 transition-[width] duration-300 ease-out"
+          style={{ width: `${percent}%` }}
+        />
+      ) : null}
+      <span className="relative flex size-4 shrink-0 items-center justify-center">
+        {action === "install" ? (
+          <RotateCwIcon className="size-3.5" aria-hidden />
+        ) : (
+          <ArrowDownToLineIcon className="size-3.5 text-primary" aria-hidden />
+        )}
+        {action === "download" && !isDownloading ? (
+          <span
+            aria-hidden
+            className="absolute -top-0.5 -right-0.5 size-1.5 animate-pulse rounded-full bg-primary"
+          />
+        ) : null}
+      </span>
+      <span className="relative min-w-0 flex-1 truncate">{label}</span>
+      {actionChip ? (
+        <span
+          className={cn(
+            "relative shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold",
+            action === "install"
+              ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200"
+              : "bg-primary/15 text-primary",
+          )}
+        >
+          {actionChip}
+        </span>
+      ) : null}
+    </button>
+  );
 }
 
 export function SidebarUpdatePill() {
