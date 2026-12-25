@@ -199,15 +199,15 @@ export function ChatTabBar({
         return;
       }
 
-      if (!isModKey(event)) return;
+      if (!isModKey(event) || event.altKey) return;
 
       const lowerKey = event.key.toLowerCase();
 
-      // ⌘⌥1–⌘⌥9: jump directly to browser tab 1..8 (or last tab for 9), leaving ⌘1–⌘9 for sidebar badges.
-      if (event.altKey && !event.shiftKey && /^Digit[1-9]$/.test(event.code)) {
+      // ⌘1–⌘9: jump directly to browser tab 1..8 (or last tab for ⌘9), matching Brave/Chrome/Safari.
+      if (!event.shiftKey && /^[1-9]$/.test(event.key)) {
         const currentTabs = useChatTabsStore.getState().tabs;
         if (currentTabs.length < 2) return;
-        const digit = Number(event.code.slice("Digit".length));
+        const digit = Number(event.key);
         const target =
           digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[digit - 1];
         if (target) {
@@ -217,8 +217,6 @@ export function ChatTabBar({
         }
         return;
       }
-
-      if (event.altKey) return;
 
       // ⌘W: close active side chat first, else close current chat tab (when >1 tab is open).
       if (!event.shiftKey && lowerKey === "w") {
