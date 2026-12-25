@@ -1677,13 +1677,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     >
       {gapControls(null)}
       {showFallbackWorkingFooter ? (
-        <div className="messages-timeline-row-frame" data-testid="working-fallback-footer">
-          <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
-            <WorkLogBlock>
-              <WorkingFallbackFooterRow createdAt={activeTurnStartedAt ?? null} />
-            </WorkLogBlock>
+        <TimelineRowCtx value={sharedState}>
+          <div className="messages-timeline-row-frame" data-testid="working-fallback-footer">
+            <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
+              <WorkLogBlock>
+                <WorkingFallbackFooterRow createdAt={activeTurnStartedAt ?? null} />
+              </WorkLogBlock>
+            </div>
           </div>
-        </div>
+        </TimelineRowCtx>
       ) : null}
       {footer}
       {unmatchedPendingApprovals.length > 0 ? (
