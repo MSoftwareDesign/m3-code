@@ -44,13 +44,13 @@ function writeStoredCorner(corner: PipCorner): void {
 function cornerPositionClass(corner: PipCorner): string {
   switch (corner) {
     case "bottom-left":
-      return "bottom-5 left-5";
+      return "bottom-24 left-5";
     case "top-right":
       return "top-24 right-5";
     case "top-left":
       return "top-24 left-5";
     default:
-      return "bottom-5 right-5";
+      return "bottom-24 right-5";
   }
 }
 
