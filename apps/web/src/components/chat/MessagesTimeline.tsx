@@ -1658,14 +1658,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const tailHasLiveActivity =
     lastTimelineRow?.kind === "thinking" ||
     lastTimelineRow?.kind === "working" ||
-    lastTimelineRow?.kind === "work-live" ||
-    (lastTimelineRow?.kind === "work" && lastTimelineRow.active) ||
+    (lastTimelineRow?.kind === "work-live" && lastTimelineRow.active) ||
     (lastTimelineRow?.kind === "message" &&
       lastTimelineRow.message.role === "assistant" &&
       lastTimelineRow.message.streaming);
   const showFallbackWorkingFooter =
     isWorking &&
-    pendingApprovals.size === 0 &&
+    pendingApprovals.length === 0 &&
     !isCompacting &&
     !isPreparingWorktree &&
     !tailHasLiveActivity;

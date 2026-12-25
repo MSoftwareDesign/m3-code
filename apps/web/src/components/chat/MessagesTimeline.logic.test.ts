@@ -2760,7 +2760,7 @@ describe("linked timeline resources", () => {
           prompt: id,
           childThreadId: null,
         },
-      } as OrchestrationV2ProjectedTurnItem,
+      } as unknown as OrchestrationV2ProjectedTurnItem,
     });
     const completedRead: TimelineEntry = {
       id: "read-img",
@@ -2772,7 +2772,7 @@ describe("linked timeline resources", () => {
         createdAt: "2026-09-08T10:00:02Z",
         label: "Read image.png",
         tone: "tool",
-        itemType: "read",
+        itemType: "dynamic_tool",
         toolLifecycleStatus: "completed",
       },
     };
