@@ -215,6 +215,7 @@ import {
   threadActionRequiresOperate,
   type ThreadActionMenuId,
 } from "./threadActionMenu.logic";
+import { useChatTabsStore } from "../chatTabsStore";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
@@ -1947,8 +1948,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
+  const hasMultipleBrowserTabs = useChatTabsStore((state) => state.tabs.length >= 2);
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
+    // When multiple browser chat tabs are open, ⌘1–⌘9 jump between tabs rather than sidebar order.
+    if (hasMultipleBrowserTabs) return mapping;
     for (const [index, rowKey] of jumpRowKeys.entries()) {
       if (rowKey === undefined) continue;
       const jumpCommand = threadJumpCommandForIndex(index);
