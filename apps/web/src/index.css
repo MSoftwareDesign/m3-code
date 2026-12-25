@@ -2927,8 +2927,7 @@ code {
       transparent 56%
     ),
     radial-gradient(ellipse at 100% 52%, var(--glass-highlight), transparent 54%),
-    color-mix(in oklab, var(--sidebar) 74%, transparent);
-  backdrop-filter: blur(24px) saturate(1.4);
+    color-mix(in oklab, var(--sidebar) 92%, var(--background));
   box-shadow:
     inset 0 1px var(--glass-highlight),
     inset 1px 0 var(--glass-highlight),
@@ -2940,9 +2939,8 @@ code {
 [data-slot="sidebar-inner"]
   :is([data-project-folder], [data-sidebar-instant], [data-archive-folder] > :is(button, div)) {
   border-radius: 10px;
-  background-color: color-mix(in oklab, var(--sidebar) 58%, transparent);
+  background-color: color-mix(in oklab, var(--sidebar) 66%, transparent);
   background-image: linear-gradient(180deg, var(--glass-folder-top), var(--glass-folder-bottom));
-  backdrop-filter: blur(14px) saturate(1.25);
   box-shadow:
     inset 0 1px color-mix(in oklab, var(--glass-highlight) 96%, transparent),
     inset 0 -1px color-mix(in oklab, var(--sidebar-foreground) 24%, transparent),
@@ -2952,6 +2950,48 @@ code {
   transition:
     background-color 140ms ease,
     box-shadow 140ms ease;
+}
+
+/* Liquid-glass browser chat tabs (zero backdrop-filter blur so idle GPU stays ~0%). */
+[data-chat-tab-bar] {
+  --tab-glass-highlight: color-mix(in oklab, white 56%, transparent);
+  --tab-glass-rim: color-mix(in oklab, var(--foreground) 16%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--sidebar) 55%, var(--background)),
+    color-mix(in oklab, var(--background) 96%, transparent)
+  );
+}
+
+.dark [data-chat-tab-bar] {
+  --tab-glass-highlight: color-mix(in oklab, white 16%, transparent);
+  --tab-glass-rim: color-mix(in oklab, white 10%, transparent);
+}
+
+[data-chat-tab="true"][data-active="true"] {
+  background-color: color-mix(in oklab, var(--card) 78%, transparent);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--tab-glass-highlight) 92%, transparent),
+    color-mix(in oklab, var(--foreground) 3%, transparent)
+  );
+  box-shadow:
+    inset 0 1px color-mix(in oklab, var(--tab-glass-highlight) 100%, transparent),
+    inset 0 -1px color-mix(in oklab, var(--foreground) 18%, transparent),
+    inset 1px 0 color-mix(in oklab, var(--tab-glass-highlight) 55%, transparent),
+    inset -1px 0 var(--tab-glass-rim),
+    0 1px 3px color-mix(in oklab, black 12%, transparent);
+}
+
+[data-chat-tab="true"][data-active="false"]:hover {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--tab-glass-highlight) 52%, transparent),
+    color-mix(in oklab, var(--foreground) 2%, transparent)
+  );
+  box-shadow:
+    inset 0 1px color-mix(in oklab, var(--tab-glass-highlight) 65%, transparent),
+    inset 0 -1px color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 [data-slot="sidebar-inner"]

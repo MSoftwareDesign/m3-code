@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
+import { ExternalLinkIcon, PanelTopIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -385,7 +385,8 @@ export function ChatTabBar({
       role="tablist"
       aria-label={gt`Open chats`}
       data-testid="chat-tab-bar"
-      className="relative flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/50 bg-background/75 px-3 backdrop-blur-md [-webkit-app-region:no-drag] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      data-chat-tab-bar=""
+      className="relative flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border/50 px-3 [-webkit-app-region:no-drag] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {tabs.map((tab) => {
         const isActive = tab.key === activeKey;
@@ -405,6 +406,7 @@ export function ChatTabBar({
             role="tab"
             tabIndex={isActive ? 0 : -1}
             aria-selected={isActive}
+            data-chat-tab="true"
             data-chat-tab-key={tab.key}
             data-active={isActive ? "true" : "false"}
             onPointerDown={(event) => handleTabPointerDown(tab, event)}
@@ -431,15 +433,16 @@ export function ChatTabBar({
                 ? {
                     transform: `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.02)`,
                     transition: "none",
+                    willChange: "transform",
                     zIndex: 30,
                   }
                 : undefined
             }
             className={cn(
-              "group/tab relative flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors will-change-transform",
+              "group/tab relative flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition-colors",
               isActive
-                ? "border-border/80 bg-card/90 text-foreground shadow-xs"
-                : "border-transparent bg-transparent text-muted-foreground hover:border-border/50 hover:bg-muted/50 hover:text-foreground",
+                ? "border-transparent text-foreground"
+                : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",
               isDraggingThis &&
                 "cursor-grabbing border-primary/50 bg-card/95 text-foreground shadow-md ring-1 ring-primary/30",
             )}
@@ -496,9 +499,111 @@ export function ChatTabBar({
       {popoutArmed ? (
         <span
           role="status"
-          className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full border border-primary/40 bg-card/95 px-3 py-1 text-xs font-medium text-foreground shadow-lg backdrop-blur-xl"
+          className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full border border-primary/40 bg-card/95 px-3 py-1 text-xs font-medium text-foreground shadow-lg"
         >
           {gt`Release to pop out into a separate window`}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Detached single-tab strip shown in a popped-out chat window so the user can pull or click
+ * the chat right back into the main window's browser tab bar, just like a browser window.
+ */
+export function PopoutChatTabBar({
+  title,
+  onDockBack,
+}: {
+  readonly title: string;
+  readonly onDockBack: () => void;
+}) {
+  const gt = useGT();
+  const [dragOffset, setDragOffset] = useState<{ readonly x: number; readonly y: number } | null>(
+    null,
+  );
+  const [dockArmed, setDockArmed] = useState(false);
+  const originRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+
+  const DOCK_THRESHOLD_PX = 44;
+
+  return (
+    <div
+      data-chat-tab-bar=""
+      data-testid="popout-chat-tab-bar"
+      className="relative flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 [-webkit-app-region:no-drag]"
+    >
+      <div
+        role="tab"
+        aria-selected
+        data-chat-tab="true"
+        data-active="true"
+        title={gt`Drag or double-click to dock back into main window tabs`}
+        onDoubleClick={onDockBack}
+        onPointerDown={(event) => {
+          if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+          originRef.current = { x: event.clientX, y: event.clientY };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (!originRef.current) return;
+          const dx = event.clientX - originRef.current.x;
+          const dy = event.clientY - originRef.current.y;
+          if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+            setDragOffset({ x: dx, y: dy });
+            setDockArmed(Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX);
+          }
+        }}
+        onPointerUp={(event) => {
+          if (!originRef.current) return;
+          const dx = event.clientX - originRef.current.x;
+          const dy = event.clientY - originRef.current.y;
+          originRef.current = null;
+          setDragOffset(null);
+          setDockArmed(false);
+          if (Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX) {
+            onDockBack();
+          }
+        }}
+        onPointerCancel={() => {
+          originRef.current = null;
+          setDragOffset(null);
+          setDockArmed(false);
+        }}
+        style={
+          dragOffset
+            ? {
+                transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) scale(1.02)`,
+                transition: "none",
+                willChange: "transform",
+                zIndex: 30,
+              }
+            : undefined
+        }
+        className={cn(
+          "flex h-7 max-w-[16rem] min-w-[7rem] cursor-grab select-none items-center gap-1.5 rounded-[10px] border border-transparent px-2.5 text-xs text-foreground transition-colors",
+          dragOffset && "cursor-grabbing border-primary/50 shadow-md ring-1 ring-primary/30",
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
+      </div>
+
+      <button
+        type="button"
+        onClick={onDockBack}
+        className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-secondary/60 px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground"
+      >
+        <PanelTopIcon className="size-3" aria-hidden />
+        {gt`Dock to tabs`}
+      </button>
+
+      {dockArmed ? (
+        <span
+          role="status"
+          className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full border border-primary/40 bg-card/95 px-3 py-1 text-xs font-medium text-foreground shadow-lg"
+        >
+          {gt`Release to dock back into main window tabs`}
         </span>
       ) : null}
     </div>

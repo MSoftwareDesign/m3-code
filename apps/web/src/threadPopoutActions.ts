@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
+import { useChatTabsStore } from "./chatTabsStore";
 import { toastManager } from "./components/ui/toast";
 import { m } from "./i18n/messages";
 import { useOwnerWindow } from "./lib/ownerWindow";
@@ -26,7 +27,7 @@ export function popOutThread(threadRef: ScopedThreadRef): void {
  * For the chat a thread pop-out shows: closes the window and shows its thread in the main window,
  * which comes to the front. Null in the main window, which has nowhere to return to.
  */
-export function useReturnToMainWindow(): (() => void) | null {
+export function useReturnToMainWindow(): ((title?: string | null) => void) | null {
   const view = useOwnerWindow();
   // In a pop-out this is the pop-out's router, which brings the main window forward.
   const navigate = useNavigate();
@@ -34,8 +35,12 @@ export function useReturnToMainWindow(): (() => void) | null {
     (state) => state.popouts.find((popout) => popout.window === view)?.threadRef,
   );
   if (threadRef === undefined) return null;
-  return () => {
+  return (title?: string | null) => {
+    useChatTabsStore.getState().openTab(threadRef, {
+      title: title?.trim() || undefined,
+    });
     closeThreadPopout(threadRef);
+    void window.desktopBridge?.revealWindow();
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
   };
 }

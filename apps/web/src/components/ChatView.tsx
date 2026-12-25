@@ -278,7 +278,7 @@ import {
 } from "~/lib/sideChatPane";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { closeThreadPopout, useThreadPopoutStore } from "~/threadPopoutStore";
-import { popOutThread } from "~/threadPopoutActions";
+import { popOutThread, useReturnToMainWindow } from "~/threadPopoutActions";
 import {
   NO_PROVIDER_MODEL_SELECTION,
   providerInstanceEntriesFor,
@@ -382,7 +382,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
-import { ChatTabBar } from "./chat/ChatTabBar";
+import { ChatTabBar, PopoutChatTabBar } from "./chat/ChatTabBar";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -620,6 +620,7 @@ export default function ChatView(props: ChatViewProps) {
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
   // only the main window's chat follows the app's route and takes app-wide actions.
   const poppedOut = !embedded && view !== window;
+  const returnToMainWindow = useReturnToMainWindow();
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -4201,6 +4202,11 @@ export default function ChatView(props: ChatViewProps) {
                 : undefined
             }
             onNewTab={handleNewThreadInActiveProjectStable}
+          />
+        ) : !embedded && poppedOut && returnToMainWindow ? (
+          <PopoutChatTabBar
+            title={activeThread?.title ?? gt`Chat`}
+            onDockBack={() => returnToMainWindow(activeThread?.title)}
           />
         ) : null}
         {sideChatParentRef && activeThreadRef ? (
