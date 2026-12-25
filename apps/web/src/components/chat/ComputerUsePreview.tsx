@@ -1,8 +1,20 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { T, useGT } from "gt-react";
-import { ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MonitorIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  ExternalLinkIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  MonitorIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "../../lib/utils";
@@ -13,6 +25,11 @@ type LiveWindowStatus = "connecting" | "playing" | "permission" | "window" | "st
 type PipCorner = "bottom-right" | "bottom-left" | "top-right" | "top-left";
 
 const PIP_CORNER_STORAGE_KEY = "m3.facetimePipCorner.v1";
+const PIP_EDGE_X = 20;
+const PIP_TOP_INSET = 96;
+const PIP_BOTTOM_INSET = 96;
+const PIP_SPRING_TRANSITION =
+  "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)";
 
 function readStoredCorner(): PipCorner {
   if (typeof window === "undefined") return "bottom-right";
@@ -41,23 +58,32 @@ function writeStoredCorner(corner: PipCorner): void {
   }
 }
 
-function cornerPositionClass(corner: PipCorner): string {
+function computeCornerCoords(
+  corner: PipCorner,
+  width: number,
+  height: number,
+): { readonly x: number; readonly y: number } {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const maxX = Math.max(PIP_EDGE_X, vw - width - PIP_EDGE_X);
+  const maxY = Math.max(PIP_TOP_INSET, vh - height - PIP_BOTTOM_INSET);
   switch (corner) {
     case "bottom-left":
-      return "bottom-24 left-5";
+      return { x: PIP_EDGE_X, y: maxY };
     case "top-right":
-      return "top-24 right-5";
+      return { x: maxX, y: PIP_TOP_INSET };
     case "top-left":
-      return "top-24 left-5";
+      return { x: PIP_EDGE_X, y: PIP_TOP_INSET };
     default:
-      return "bottom-24 right-5";
+      return { x: maxX, y: maxY };
   }
 }
 
 /**
  * Subtle FaceTime-style floating Picture-in-Picture corner window showing a smooth live 24 fps
  * video stream of what the AI agent is currently viewing on your display.
- * No stacked static screenshots — just one quiet, corner-snappable live preview.
+ * Uses a single GPU-composited translate3d(x, y, 0) coordinate system so snapping to any corner
+ * glides smoothly with an Apple-style spring curve instead of jumping.
  */
 export function ComputerUsePreview({
   observation,
@@ -74,8 +100,17 @@ export function ComputerUsePreview({
   const [expanded, setExpanded] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [liveStatus, setLiveStatus] = useState<LiveWindowStatus>("connecting");
-  const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(null);
-  const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const [dragOffset, setDragOffset] = useState<{ readonly x: number; readonly y: number } | null>(
+    null,
+  );
+  const [pipSize, setPipSize] = useState<{ readonly w: number; readonly h: number }>({
+    w: 264,
+    h: 165,
+  });
+  const [viewportTick, setViewportTick] = useState(0);
+
+  const asideRef = useRef<HTMLElement>(null);
+  const dragOriginRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
 
   const target =
     observations.findLast(({ item }) => {
@@ -88,7 +123,37 @@ export function ComputerUsePreview({
     !!liveTarget && liveTarget !== "__frontmost__" && !!window.desktopBridge?.computerWindow;
   const isPlaying = liveStatus === "playing";
 
+  // Keep corner coordinates accurate as the PiP resizes (compact/expanded/minimized) or window resizes.
+  useLayoutEffect(() => {
+    const node = asideRef.current;
+    if (!node) return;
+    const measure = () => {
+      const rect = node.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setPipSize((prev) =>
+          Math.abs(prev.w - rect.width) > 1 || Math.abs(prev.h - rect.height) > 1
+            ? { w: rect.width, h: rect.height }
+            : prev,
+        );
+      }
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    const onResize = () => setViewportTick((t) => t + 1);
+    window.addEventListener("resize", onResize);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", onResize);
+    };
+  }, [dismissed, expanded, isPlaying, minimized]);
+
   if (dismissed || typeof document === "undefined") return null;
+
+  void viewportTick;
+  const baseCoords = computeCornerCoords(corner, pipSize.w, pipSize.h);
+  const liveX = baseCoords.x + (dragOffset?.x ?? 0);
+  const liveY = baseCoords.y + (dragOffset?.y ?? 0);
 
   const focusViewedApp = async () => {
     if (!liveTarget || liveTarget === "__frontmost__" || !window.desktopBridge?.computerWindow) {
@@ -114,12 +179,14 @@ export function ComputerUsePreview({
     });
   };
 
-  const handleDragPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const handleDragPointerUp = () => {
     if (!dragOriginRef.current) return;
     dragOriginRef.current = null;
-    if (dragOffset && (Math.abs(dragOffset.x) > 36 || Math.abs(dragOffset.y) > 36)) {
-      const horizontal = event.clientX < window.innerWidth / 2 ? "left" : "right";
-      const vertical = event.clientY < window.innerHeight / 2 ? "top" : "bottom";
+    if (dragOffset && (Math.abs(dragOffset.x) > 24 || Math.abs(dragOffset.y) > 24)) {
+      const centerX = baseCoords.x + dragOffset.x + pipSize.w / 2;
+      const centerY = baseCoords.y + dragOffset.y + pipSize.h / 2;
+      const horizontal = centerX < window.innerWidth / 2 ? "left" : "right";
+      const vertical = centerY < window.innerHeight / 2 ? "top" : "bottom";
       const nextCorner: PipCorner = `${vertical}-${horizontal}`;
       setCorner(nextCorner);
       writeStoredCorner(nextCorner);
@@ -129,6 +196,7 @@ export function ComputerUsePreview({
 
   const pipContent = (
     <aside
+      ref={asideRef}
       aria-label={gt`Live screen preview`}
       data-testid="facetime-live-pip"
       data-pip-corner={corner}
@@ -140,17 +208,14 @@ export function ComputerUsePreview({
         dragOriginRef.current = null;
         setDragOffset(null);
       }}
-      style={
-        dragOffset
-          ? {
-              transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)`,
-              transition: "none",
-            }
-          : undefined
-      }
+      style={{
+        left: 0,
+        top: 0,
+        transform: `translate3d(${Math.round(liveX)}px, ${Math.round(liveY)}px, 0)`,
+        transition: dragOffset ? "none" : PIP_SPRING_TRANSITION,
+      }}
       className={cn(
-        "fixed z-40 select-none overflow-hidden border border-white/15 bg-black/80 text-white shadow-2xl shadow-black/40 backdrop-blur-2xl transition-[width,transform,opacity] duration-200 ease-out [-webkit-app-region:no-drag]",
-        cornerPositionClass(corner),
+        "fixed z-40 select-none overflow-hidden border border-white/15 bg-black/80 text-white shadow-2xl shadow-black/40 backdrop-blur-2xl will-change-transform [-webkit-app-region:no-drag]",
         minimized || !isPlaying
           ? "w-auto max-w-[17rem] rounded-full"
           : expanded
@@ -324,8 +389,8 @@ function LiveObservedStream({
       if (appId !== "__frontmost__") {
         // Fall back smoothly to the active frontmost window so the live feed never drops blank.
         return (
-          (await bridge
-            .computerWindow?.({ appId: "__frontmost__", action: "source" })
+          (await bridge.computerWindow
+            ?.({ appId: "__frontmost__", action: "source" })
             .catch(() => null)) ?? null
         );
       }
