@@ -19,6 +19,8 @@ import { readLocalApi } from "../../localApi";
 import { useThreadShells } from "../../state/entities";
 import { popOutThread } from "../../threadPopoutActions";
 import { threadPopoutsSupported } from "../../threadPopoutStore";
+import { useUiStateStore } from "../../uiStateStore";
+import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 
 interface ChatTabBarProps {
   readonly activeThreadRef: ScopedThreadRef | null;
@@ -33,6 +35,13 @@ interface ChatTabBarProps {
 
 const POPOUT_DRAG_VERTICAL_THRESHOLD_PX = 54;
 const TAB_SLIDE_TRANSITION = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+
+const TAB_DOT_CLASS_NAME = {
+  working: "animate-pulse bg-info",
+  unread: "bg-success",
+  attention: "bg-warning",
+  failed: "bg-error",
+} as const;
 
 function isModKey(event: KeyboardEvent): boolean {
   const isMac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
@@ -64,6 +73,7 @@ export function ChatTabBar({
   const closeOtherTabs = useChatTabsStore((state) => state.closeOtherTabs);
   const reorderTab = useChatTabsStore((state) => state.reorderTab);
   const threadShells = useThreadShells();
+  const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   const [dragState, setDragState] = useState<{
     readonly key: string;
@@ -169,9 +179,46 @@ export function ChatTabBar({
         return;
       }
       if (isTerminalFocused() || isPreviewFocused()) return;
-      if (!isModKey(event) || event.altKey) return;
+
+      // Ctrl+Tab / Ctrl+Shift+Tab: cycle open chat tabs like a browser.
+      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab") {
+        const currentTabs = useChatTabsStore.getState().tabs;
+        if (currentTabs.length < 2) return;
+        const currentIndex = activeKey ? currentTabs.findIndex((t) => t.key === activeKey) : -1;
+        const delta = event.shiftKey ? -1 : 1;
+        const nextIndex =
+          currentIndex < 0
+            ? 0
+            : (currentIndex + delta + currentTabs.length) % currentTabs.length;
+        const target = currentTabs[nextIndex];
+        if (target) {
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenTab(scopeThreadRef(target.environmentId, target.threadId));
+        }
+        return;
+      }
+
+      if (!isModKey(event)) return;
 
       const lowerKey = event.key.toLowerCase();
+
+      // ⌘⌥1–⌘⌥9: jump directly to browser tab 1..8 (or last tab for 9), leaving ⌘1–⌘9 for sidebar badges.
+      if (event.altKey && !event.shiftKey && /^Digit[1-9]$/.test(event.code)) {
+        const currentTabs = useChatTabsStore.getState().tabs;
+        if (currentTabs.length < 2) return;
+        const digit = Number(event.code.slice("Digit".length));
+        const target =
+          digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[digit - 1];
+        if (target) {
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenTab(scopeThreadRef(target.environmentId, target.threadId));
+        }
+        return;
+      }
+
+      if (event.altKey) return;
 
       // ⌘W: close active side chat first, else close current chat tab (when >1 tab is open).
       if (!event.shiftKey && lowerKey === "w") {
@@ -215,21 +262,6 @@ export function ChatTabBar({
             ? 0
             : (currentIndex + delta + currentTabs.length) % currentTabs.length;
         const target = currentTabs[nextIndex];
-        if (target) {
-          event.preventDefault();
-          event.stopPropagation();
-          onOpenTab(scopeThreadRef(target.environmentId, target.threadId));
-        }
-        return;
-      }
-
-      // ⌘1–⌘9: jump straight to tab 1..8, or last tab for ⌘9.
-      if (!event.shiftKey && /^[1-9]$/.test(event.key)) {
-        const currentTabs = useChatTabsStore.getState().tabs;
-        if (currentTabs.length < 2) return;
-        const digit = Number(event.key);
-        const target =
-          digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[digit - 1];
         if (target) {
           event.preventDefault();
           event.stopPropagation();
@@ -392,8 +424,19 @@ export function ChatTabBar({
         const isActive = tab.key === activeKey;
         const shell = shellByKey.get(tab.key);
         const liveTitle = shell?.title?.trim() || tab.title;
-        const isWorking =
-          shell?.latestRun?.status === "running" || shell?.remoteWorking === true;
+        const rawDot = shell
+          ? resolveSidebarFolderDot([
+              {
+                ...shell,
+                lastVisitedAt: resolveThreadLastVisitedAt(
+                  shell.lastVisitedAt,
+                  localLastVisitedAtById[tab.key],
+                ),
+              },
+            ])
+          : null;
+        // Show blue dot while working, green dot when Done (unread), amber/red for attention/failed.
+        const tabDot = isActive && rawDot === "unread" ? null : rawDot;
         const isDraggingThis = dragState?.key === tab.key;
 
         return (
@@ -447,8 +490,12 @@ export function ChatTabBar({
                 "cursor-grabbing border-primary/50 bg-card/95 text-foreground shadow-md ring-1 ring-primary/30",
             )}
           >
-            {isWorking ? (
-              <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-info" />
+            {tabDot ? (
+              <span
+                aria-hidden
+                data-tab-status-dot={tabDot}
+                className={cn("size-1.5 shrink-0 rounded-full", TAB_DOT_CLASS_NAME[tabDot])}
+              />
             ) : null}
             <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
             <div className="flex shrink-0 items-center gap-0.5">

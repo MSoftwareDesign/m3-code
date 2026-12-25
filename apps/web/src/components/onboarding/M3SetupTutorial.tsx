@@ -836,7 +836,7 @@ export function M3SetupTutorialHost() {
                   [
                     ["Close active side chat or chat tab", ["⌘", "W"]],
                     ["Open a new chat tab", ["⌘", "T"]],
-                    ["Switch open chat tabs", ["⌘", "1–9"]],
+                    ["Switch open chat tabs", ["⌘", "⇧", "[ / ]"]],
                     ["Open chat in a new window (or drag tab out)", ["⌘", "⇧", "N"]],
                     ["Start a side chat (even in a pop-out)", ["/side"]],
                     ["Capture anything on screen (SnapShot)", ["⇧", "⇧"]],
