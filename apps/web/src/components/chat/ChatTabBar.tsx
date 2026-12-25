@@ -2,7 +2,13 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 import { useChatTabsStore, type OpenChatTab } from "../../chatTabsStore";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -26,6 +32,7 @@ interface ChatTabBarProps {
 }
 
 const POPOUT_DRAG_VERTICAL_THRESHOLD_PX = 54;
+const TAB_SLIDE_TRANSITION = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 function isModKey(event: KeyboardEvent): boolean {
   const isMac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
@@ -33,9 +40,10 @@ function isModKey(event: KeyboardEvent): boolean {
 }
 
 /**
- * Browser-style open chat tab strip.
+ * Browser-style open chat tab strip with Brave/Chrome-style smooth live cursor tracking
+ * and FLIP-animated neighbor sliding.
  * - Click tabs to switch chats instantly without needing separate windows.
- * - Drag tabs horizontally to reorder, or pull a tab downward/outward to pop it into a new window.
+ * - Drag tabs horizontally to smoothly slide & reorder, or pull downward/outward to pop out.
  * - Supports ⌘W (close active side chat first, else active tab), ⌘T (new chat tab),
  *   ⌘1–⌘9 (jump to tab), and ⌘⇧[ / ⌘⇧] (previous / next tab).
  */
@@ -57,13 +65,24 @@ export function ChatTabBar({
   const reorderTab = useChatTabsStore((state) => state.reorderTab);
   const threadShells = useThreadShells();
 
-  const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const [dragState, setDragState] = useState<{
+    readonly key: string;
+    readonly dx: number;
+    readonly dy: number;
+  } | null>(null);
   const [popoutArmed, setPopoutArmed] = useState(false);
+
+  const tabNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
   const dragOriginRef = useRef<{
     readonly key: string;
     readonly tab: OpenChatTab;
-    readonly startX: number;
-    readonly startY: number;
+    startX: number;
+    startY: number;
+    lastClientX: number;
+    lastClientY: number;
+    active: boolean;
+    didDrag: boolean;
   } | null>(null);
 
   const activeKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
@@ -76,6 +95,46 @@ export function ChatTabBar({
       projectTitle: activeProjectTitle,
     });
   }, [activeProjectTitle, activeThreadRef, activeThreadTitle, isServerThread, openTab]);
+
+  // FLIP-animate neighboring tabs smoothly when tab order changes (and keep dragged tab glued to pointer).
+  useLayoutEffect(() => {
+    const prevRects = prevRectsRef.current;
+    if (prevRects.size === 0) return;
+
+    const origin = dragOriginRef.current;
+    for (const [key, node] of tabNodesRef.current.entries()) {
+      const prev = prevRects.get(key);
+      if (!prev) continue;
+      const next = node.getBoundingClientRect();
+
+      if (origin && origin.active && origin.key === key) {
+        // Compensate origin.startX for the new DOM slot so the dragged tab never jumps.
+        const prevSlotLeft = prev.left - (origin.lastClientX - origin.startX);
+        const nextSlotLeft = next.left - (origin.lastClientX - origin.startX);
+        const slotDelta = nextSlotLeft - prevSlotLeft;
+        if (Math.abs(slotDelta) > 0.5) {
+          origin.startX += slotDelta;
+          setDragState({
+            key: origin.key,
+            dx: origin.lastClientX - origin.startX,
+            dy: origin.lastClientY - origin.startY,
+          });
+        }
+        continue;
+      }
+
+      const deltaX = prev.left - next.left;
+      if (Math.abs(deltaX) > 0.5) {
+        node.style.transition = "none";
+        node.style.transform = `translate3d(${deltaX}px, 0, 0)`;
+        // Force synchronous reflow so the browser starts the transition from deltaX -> 0.
+        void node.getBoundingClientRect();
+        node.style.transition = TAB_SLIDE_TRANSITION;
+        node.style.transform = "translate3d(0, 0, 0)";
+      }
+    }
+    prevRectsRef.current = new Map();
+  }, [tabs]);
 
   // Build quick status/title lookup from live thread shells.
   const shellByKey = new Map<string, (typeof threadShells)[number]>();
@@ -137,7 +196,7 @@ export function ChatTabBar({
         return;
       }
 
-      // ⌘T: open a new chat tab in the active project (skip when focus is inside an editable input only? No, browsers allow ⌘T everywhere!)
+      // ⌘T: open a new chat tab in the active project.
       if (!event.shiftKey && lowerKey === "t" && onNewTab) {
         event.preventDefault();
         event.stopPropagation();
@@ -152,7 +211,9 @@ export function ChatTabBar({
         const currentIndex = activeKey ? currentTabs.findIndex((t) => t.key === activeKey) : -1;
         const delta = event.code === "BracketLeft" ? -1 : 1;
         const nextIndex =
-          currentIndex < 0 ? 0 : (currentIndex + delta + currentTabs.length) % currentTabs.length;
+          currentIndex < 0
+            ? 0
+            : (currentIndex + delta + currentTabs.length) % currentTabs.length;
         const target = currentTabs[nextIndex];
         if (target) {
           event.preventDefault();
@@ -167,7 +228,8 @@ export function ChatTabBar({
         const currentTabs = useChatTabsStore.getState().tabs;
         if (currentTabs.length < 2) return;
         const digit = Number(event.key);
-        const target = digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[digit - 1];
+        const target =
+          digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[digit - 1];
         if (target) {
           event.preventDefault();
           event.stopPropagation();
@@ -181,6 +243,14 @@ export function ChatTabBar({
   }, [activeKey, hasActiveSideChat, onCloseSideChat, onNewTab, onOpenTab]);
 
   if (tabs.length === 0) return null;
+
+  const snapshotTabRects = () => {
+    const rects = new Map<string, DOMRect>();
+    for (const [key, node] of tabNodesRef.current.entries()) {
+      rects.set(key, node.getBoundingClientRect());
+    }
+    prevRectsRef.current = rects;
+  };
 
   const handleTabPointerDown = (tab: OpenChatTab, event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button === 1) {
@@ -196,46 +266,94 @@ export function ChatTabBar({
       tab,
       startX: event.clientX,
       startY: event.clientY,
+      lastClientX: event.clientX,
+      lastClientY: event.clientY,
+      active: false,
+      didDrag: false,
     };
   };
 
   const handleTabPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const origin = dragOriginRef.current;
     if (!origin) return;
+    origin.lastClientX = event.clientX;
+    origin.lastClientY = event.clientY;
     const dx = event.clientX - origin.startX;
     const dy = event.clientY - origin.startY;
-    if (!draggingKey && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
-      setDraggingKey(origin.key);
+
+    if (!origin.active && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
+      origin.active = true;
+      origin.didDrag = true;
       event.currentTarget.setPointerCapture(event.pointerId);
     }
-    if (draggingKey) {
-      const shouldPopOut =
-        threadPopoutsSupported && Math.abs(dy) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX;
-      setPopoutArmed(shouldPopOut);
-      if (!shouldPopOut) {
-        const el = document.elementFromPoint(event.clientX, event.clientY);
-        const hoveredTabKey = el?.closest<HTMLElement>("[data-chat-tab-key]")?.dataset.chatTabKey;
-        if (hoveredTabKey && hoveredTabKey !== origin.key) {
-          reorderTab(origin.key, hoveredTabKey);
+    if (!origin.active) return;
+
+    const shouldPopOut =
+      threadPopoutsSupported && Math.abs(dy) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX;
+    setPopoutArmed(shouldPopOut);
+    setDragState({
+      key: origin.key,
+      dx,
+      // Dampen tiny vertical wobble while reordering horizontally so tabs feel locked to the rail like Brave.
+      dy: shouldPopOut ? dy : Math.abs(dy) > 14 ? dy * 0.45 : 0,
+    });
+
+    if (!shouldPopOut) {
+      const currentTabs = useChatTabsStore.getState().tabs;
+      const fromIndex = currentTabs.findIndex((t) => t.key === origin.key);
+      if (fromIndex < 0) return;
+      const draggedNode = tabNodesRef.current.get(origin.key);
+      if (!draggedNode) return;
+      const draggedRect = draggedNode.getBoundingClientRect();
+      const draggedCenterX = draggedRect.left + draggedRect.width / 2;
+
+      for (let i = 0; i < currentTabs.length; i += 1) {
+        if (i === fromIndex) continue;
+        const candidate = currentTabs[i]!;
+        const node = tabNodesRef.current.get(candidate.key);
+        if (!node) continue;
+        const rect = node.getBoundingClientRect();
+        const midX = rect.left + rect.width / 2;
+        if ((i < fromIndex && draggedCenterX < midX) || (i > fromIndex && draggedCenterX > midX)) {
+          snapshotTabRects();
+          reorderTab(origin.key, candidate.key);
+          break;
         }
       }
     }
   };
 
-  const handleTabPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const finishTabDrag = (event?: ReactPointerEvent<HTMLDivElement>) => {
     const origin = dragOriginRef.current;
     dragOriginRef.current = null;
     if (!origin) return;
-    const dy = event.clientY - origin.startY;
-    const wasDragging = draggingKey !== null;
-    setDraggingKey(null);
+
+    const dy = event ? event.clientY - origin.startY : 0;
+    const wasActive = origin.active;
+    const releasedOffset = dragState;
+    setDragState(null);
     setPopoutArmed(false);
+
     if (
-      wasDragging &&
+      wasActive &&
+      event &&
       threadPopoutsSupported &&
       Math.abs(dy) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX
     ) {
       handlePopOutTab(origin.tab);
+      return;
+    }
+
+    // Smoothly settle the released tab back into its final slot from its exact drop offset.
+    if (wasActive && releasedOffset && (Math.abs(releasedOffset.dx) > 0.5 || Math.abs(releasedOffset.dy) > 0.5)) {
+      const node = tabNodesRef.current.get(origin.key);
+      if (node) {
+        node.style.transition = "none";
+        node.style.transform = `translate3d(${releasedOffset.dx}px, ${releasedOffset.dy}px, 0)`;
+        void node.getBoundingClientRect();
+        node.style.transition = TAB_SLIDE_TRANSITION;
+        node.style.transform = "translate3d(0, 0, 0)";
+      }
     }
   };
 
@@ -275,11 +393,15 @@ export function ChatTabBar({
         const liveTitle = shell?.title?.trim() || tab.title;
         const isWorking =
           shell?.latestRun?.status === "running" || shell?.remoteWorking === true;
-        const isDraggingThis = draggingKey === tab.key;
+        const isDraggingThis = dragState?.key === tab.key;
 
         return (
           <div
             key={tab.key}
+            ref={(el) => {
+              if (el) tabNodesRef.current.set(tab.key, el);
+              else tabNodesRef.current.delete(tab.key);
+            }}
             role="tab"
             tabIndex={isActive ? 0 : -1}
             aria-selected={isActive}
@@ -287,12 +409,8 @@ export function ChatTabBar({
             data-active={isActive ? "true" : "false"}
             onPointerDown={(event) => handleTabPointerDown(tab, event)}
             onPointerMove={handleTabPointerMove}
-            onPointerUp={handleTabPointerUp}
-            onPointerCancel={() => {
-              dragOriginRef.current = null;
-              setDraggingKey(null);
-              setPopoutArmed(false);
-            }}
+            onPointerUp={(event) => finishTabDrag(event)}
+            onPointerCancel={() => finishTabDrag()}
             onContextMenu={(event) => handleTabContextMenu(tab, event)}
             onClick={(event) => {
               if ((event.target as HTMLElement).closest("button")) return;
@@ -308,12 +426,22 @@ export function ChatTabBar({
                 }
               }
             }}
+            style={
+              isDraggingThis
+                ? {
+                    transform: `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.02)`,
+                    transition: "none",
+                    zIndex: 30,
+                  }
+                : undefined
+            }
             className={cn(
-              "group/tab relative flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-all",
+              "group/tab relative flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors will-change-transform",
               isActive
                 ? "border-border/80 bg-card/90 text-foreground shadow-xs"
                 : "border-transparent bg-transparent text-muted-foreground hover:border-border/50 hover:bg-muted/50 hover:text-foreground",
-              isDraggingThis && "opacity-75 ring-1 ring-primary/60",
+              isDraggingThis &&
+                "cursor-grabbing border-primary/50 bg-card/95 text-foreground shadow-md ring-1 ring-primary/30",
             )}
           >
             {isWorking ? (
