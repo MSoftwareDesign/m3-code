@@ -40,6 +40,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { isElementOfAnyWindow, useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
@@ -147,6 +148,7 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const gt = useGT();
   const m = useMessages();
+  const ownerWindow = useOwnerWindow();
   const navArea = workspaceAreaProps("settings-nav", 0, gt`Settings sections`);
   const navigate = useNavigate();
   const preloadSection = useSettingsSectionPrefetch();
@@ -194,11 +196,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
       const target = event.target;
       if (
-        target instanceof HTMLElement &&
+        isElementOfAnyWindow(target) &&
         ((isSlashShortcut &&
           (target.tagName === "INPUT" ||
             target.tagName === "TEXTAREA" ||
-            target.isContentEditable)) ||
+            ("isContentEditable" in target && Boolean(target.isContentEditable)))) ||
           target.closest(
             '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-context-menu="true"], [data-keybinding-capture]',
           ) !== null)
@@ -211,9 +213,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       searchInputRef.current?.focus();
       searchInputRef.current?.select();
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+    ownerWindow.addEventListener("keydown", handleKeyDown);
+    return () => ownerWindow.removeEventListener("keydown", handleKeyDown);
+  }, [ownerWindow]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remembers the active settings section so reopening Settings resumes here
   useEffect(() => {
@@ -303,7 +305,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       searchInputRef.current?.focus();
       return;
     }
-    if (!compactSearchOpen || isSearching || !window.matchMedia("(width < 48rem)").matches) return;
+    if (!compactSearchOpen || isSearching || !ownerWindow.matchMedia("(width < 48rem)").matches)
+      return;
     event.preventDefault();
     event.stopPropagation();
     flushSync(() => setCompactSearchOpen(false));
