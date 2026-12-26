@@ -37,6 +37,11 @@ import type * as McpInvocationContext from "../../mcp/McpInvocationContext.ts";
 import { AttachmentToolkit } from "../../mcp/toolkits/attachment/tools.ts";
 import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ServerConfig from "../../config.ts";
+import {
+  PRIVATE_MODE_HANDOFF_DENIED_MESSAGE,
+  isThreadPrivate,
+} from "../../orchestration-v2/privateThreads.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
@@ -971,6 +976,15 @@ const make = Effect.gen(function* () {
         });
       }
       const threadId = scope.thread.threadId;
+      const privateStateDir = Option.getOrUndefined(
+        yield* Effect.serviceOption(ServerConfig.ServerConfig),
+      )?.stateDir;
+      if (isThreadPrivate(privateStateDir, threadId)) {
+        return yield* new ThreadHandoffError({
+          reason: "refused",
+          message: PRIVATE_MODE_HANDOFF_DENIED_MESSAGE,
+        });
+      }
       const records = yield* threads
         .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
         .pipe(Effect.mapError(notFound));

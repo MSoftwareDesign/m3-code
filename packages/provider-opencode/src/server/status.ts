@@ -221,7 +221,48 @@ function openCodeVariantDescriptors(
   providerID: string,
   variants: ReadonlyArray<string>,
 ): Array<ProviderOptionDescriptor> {
-  if (variants.length === 0) return [];
+  if (variants.length === 0) {
+    if (providerID === "lmstudio") {
+      return [
+        {
+          id: "localThinking",
+          label: "Thinking Level",
+          role: "reasoning",
+          type: "select",
+          options: [
+            {
+              id: "auto",
+              label: "Auto",
+              isDefault: true,
+              description: "Use the model's default reasoning depth",
+            },
+            {
+              id: "off",
+              label: "Off",
+              description: "Fastest direct answers without long reasoning",
+            },
+            {
+              id: "low",
+              label: "Low",
+              description: "Brief step-by-step check before answering",
+            },
+            {
+              id: "medium",
+              label: "Medium",
+              description: "Balanced reasoning depth for everyday coding",
+            },
+            {
+              id: "high",
+              label: "High",
+              description: "Deep thorough reasoning for complex tasks",
+            },
+          ],
+          currentValue: "auto",
+        },
+      ];
+    }
+    return [];
+  }
   const inferred = inferDefaultVariant(providerID, variants);
   const options = variants.map((id) => ({
     id,
@@ -231,7 +272,8 @@ function openCodeVariantDescriptors(
   return [
     {
       id: "variant",
-      label: "Reasoning",
+      label: providerID === "lmstudio" ? "Thinking Level" : "Reasoning",
+      role: "reasoning",
       type: "select",
       options: [{ id: DEFAULT_VARIANT_CHOICE_ID, label: "Default" }, ...options],
       currentValue: DEFAULT_VARIANT_CHOICE_ID,

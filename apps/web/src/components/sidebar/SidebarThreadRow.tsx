@@ -53,6 +53,7 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
+  LockIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -157,6 +158,7 @@ import {
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
+import { useIsThreadPrivate } from "../../privateThreadsStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -867,6 +869,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     };
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
+  const isPrivateThread = useIsThreadPrivate(thread.id);
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
@@ -1297,6 +1300,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
+      {isPrivateThread ? (
+        <LockIcon
+          aria-hidden
+          data-sidebar-private-lock="true"
+          className="mr-1 inline-block size-3 shrink-0 align-[-0.125em] text-[#D25E28]"
+        />
+      ) : null}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
@@ -2308,6 +2318,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     props.isHighlighted || props.isRouteActive,
   );
   const isRegeneratingTitle = thread.titleRegeneration != null;
+  const isPrivateThread = useIsThreadPrivate(thread.id);
   const rowRef = (row: HTMLElement | null) => {
     setDragNodeRef(row);
     return leaseRowRef(row);
@@ -2456,6 +2467,13 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                     : "text-foreground",
               )}
             >
+              {isPrivateThread ? (
+                <LockIcon
+                  aria-hidden
+                  data-sidebar-private-lock="true"
+                  className="mr-1 inline-block size-3 shrink-0 align-[-0.125em] text-[#D25E28]"
+                />
+              ) : null}
               {thread.title}
               {isRegeneratingTitle ? (
                 <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>

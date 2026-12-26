@@ -1,5 +1,11 @@
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { ensureLocalModelReady } from "./ensureLocalModelServer.ts";
+import {
+  PRIVATE_MODE_CLOUD_BLOCKED_MESSAGE,
+  PRIVATE_MODE_CLOUD_BLOCKED_TITLE,
+  isLocalPrivateModelSelection,
+  isThreadPrivate,
+} from "./privateThreads.ts";
 import { FALLBACK_OPEN_FAILED, isHandoffRun, isLocalFallbackModel } from "./usageLimitRecovery.ts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -480,6 +486,7 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1183,6 +1190,20 @@ export const layer: Layer.Layer<
           });
         },
       );
+      const privateModeStateDir = Option.getOrUndefined(serverConfig)?.stateDir;
+      if (
+        isThreadPrivate(privateModeStateDir, projection.thread.id) &&
+        !isLocalPrivateModelSelection(run.providerInstanceId, run.modelSelection.model)
+      ) {
+        yield* settleStartFailure({
+          signal: "private-mode-cloud-blocked",
+          title: PRIVATE_MODE_CLOUD_BLOCKED_TITLE,
+          error: new Error(PRIVATE_MODE_CLOUD_BLOCKED_MESSAGE),
+          message: PRIVATE_MODE_CLOUD_BLOCKED_MESSAGE,
+          code: "private_mode_cloud_blocked",
+        });
+        return;
+      }
       if (
         expandAssistantCitationsForProvider(providerMessage.text).length >
         PROVIDER_SEND_TURN_MAX_INPUT_CHARS

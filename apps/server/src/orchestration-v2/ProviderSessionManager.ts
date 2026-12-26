@@ -72,6 +72,8 @@ import {
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerConfig from "../config.ts";
+import { isThreadPrivate } from "./privateThreads.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -772,6 +774,23 @@ export const layerWithOptions = (
         mcpPrepareLock.withLock(
           threadId,
           Effect.gen(function* () {
+            const privateStateDir = Option.getOrUndefined(
+              yield* Effect.serviceOption(ServerConfig.ServerConfig),
+            )?.stateDir;
+            if (isThreadPrivate(privateStateDir, threadId)) {
+              yield* mcpSessionRegistry
+                .revokeThread(threadId)
+                .pipe(
+                  Effect.andThen(mcpSessions.clear(threadId)),
+                  Effect.andThen(
+                    Option.isSome(mcpGateway)
+                      ? mcpGateway.value.forgetThread(threadId)
+                      : Effect.void,
+                  ),
+                  Effect.uninterruptible,
+                );
+              return { mcpCredentialId: undefined, issued: false };
+            }
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               browser: browserToolsAvailable,

@@ -130,6 +130,11 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as ServerConfig from "../config.ts";
+import {
+  PRIVATE_MODE_MCP_READ_DENIED_MESSAGE,
+  isThreadPrivate,
+} from "../orchestration-v2/privateThreads.ts";
 import {
   clientModeCeiling,
   type McpInvocationScope,
@@ -1529,6 +1534,8 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+  const privateStateDir = Option.getOrUndefined(serverConfig)?.stateDir;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
 
   const requireProject = (projectId: ProjectId) =>
@@ -1768,6 +1775,9 @@ const make = Effect.gen(function* () {
         threadId,
         `Thread ${threadId} is no longer available.`,
       );
+    }
+    if (isThreadPrivate(privateStateDir, shell.id) && shell.id !== parent?.thread.id) {
+      return yield* failure("capability_denied", PRIVATE_MODE_MCP_READ_DENIED_MESSAGE);
     }
     const input = { projectId: shell.projectId, threadId: shell.id };
     // Acknowledging a caller's child-task result matches it against every run and transfer.
@@ -3890,6 +3900,10 @@ const make = Effect.gen(function* () {
             )
           : null;
       const candidates = projectThreads
+        .filter(
+          (thread) =>
+            !isThreadPrivate(privateStateDir, thread.id) || thread.id === parent?.thread.id,
+        )
         .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
         .filter(
           (thread) =>

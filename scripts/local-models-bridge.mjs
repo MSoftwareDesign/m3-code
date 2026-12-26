@@ -89,6 +89,52 @@ async function ensureLocalServer() {
   await startingServer;
 }
 
+/**
+ * Unloads any OTHER loaded LLM instances before loading a new model so two large
+ * models (e.g. 30 GB + 7 GB) never fight for unified GPU memory.
+ */
+async function unloadOtherLoadedLlms(targetModelKey) {
+  try {
+    const response = await fetch(`${lmStudio}/api/v1/models`, {
+      signal: AbortSignal.timeout(3_000),
+      redirect: "error",
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return;
+    }
+    const payload = await response.json();
+    const models = Array.isArray(payload?.models) ? payload.models : [];
+    const targetLower = String(targetModelKey ?? "")
+      .trim()
+      .toLowerCase();
+    for (const entry of models) {
+      if (entry?.type !== "llm") continue;
+      if (typeof entry?.key === "string" && entry.key.trim().toLowerCase() === targetLower) {
+        continue;
+      }
+      const instances = Array.isArray(entry?.loaded_instances) ? entry.loaded_instances : [];
+      for (const instance of instances) {
+        if (typeof instance?.id !== "string" || !instance.id.trim()) continue;
+        try {
+          const unloadResp = await fetch(`${lmStudio}/api/v1/models/unload`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ instance_id: instance.id }),
+            signal: AbortSignal.timeout(15_000),
+            redirect: "error",
+          });
+          await unloadResp.body?.cancel();
+        } catch {
+          // Best-effort unload of previous model; continue loading the requested one.
+        }
+      }
+    }
+  } catch {
+    // Ignore inventory probe failures before load.
+  }
+}
+
 async function readChatPreset(id) {
   if (typeof id !== "string" || !id.endsWith(presetSuffix) || NodePath.basename(id) !== id) {
     throw new Error("Invalid LM Studio preset.");
@@ -397,13 +443,19 @@ const server = NodeHttp.createServer(async (request, response) => {
           }
           loadPayload.context_length = Math.min(ctx, maxSafeContextLength);
         }
+        let ttl;
         if (input.ttl !== undefined && input.ttl !== null && input.ttl !== 0) {
-          const ttl = Number(input.ttl);
-          if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86_400) {
+          const parsedTtl = Number(input.ttl);
+          if (!Number.isInteger(parsedTtl) || parsedTtl < 60 || parsedTtl > 86_400) {
             throw new Error("Invalid idle ttl (must be 60–86400 seconds).");
           }
-          loadOptions = { model: value, contextLength: loadPayload.context_length, ttl };
+          ttl = parsedTtl;
         }
+        loadOptions = {
+          model: value,
+          contextLength: loadPayload.context_length,
+          ...(ttl !== undefined ? { ttl } : {}),
+        };
         // LM Studio's REST /api/v1/models/load rejects `ttl` (strict schema); omit it from JSON body.
         body = JSON.stringify(loadPayload);
       } else {
@@ -473,18 +525,23 @@ const server = NodeHttp.createServer(async (request, response) => {
     }
     const localPath = operation === "chat" ? "/v1/chat/completions" : `/api/v1${path}`;
     await ensureLocalServer();
-    if (operation === "load" && loadOptions?.ttl) {
+    if (operation === "load" && loadOptions) {
+      await unloadOtherLoadedLlms(loadOptions.model);
       try {
         const lms = await resolveLmsBinary();
-        const cliArgs = ["load", loadOptions.model, "-y", "--ttl", String(loadOptions.ttl)];
+        const cliArgs = ["load", loadOptions.model, "-y", "--gpu", "max"];
         if (loadOptions.contextLength) {
           cliArgs.push("--context-length", String(loadOptions.contextLength));
+        }
+        if (loadOptions.ttl) {
+          cliArgs.push("--ttl", String(loadOptions.ttl));
         }
         await run(lms, cliArgs, { timeout: 120_000 });
         respond(response, 200, {
           ok: true,
           model: loadOptions.model,
-          ttl: loadOptions.ttl,
+          gpu: "max",
+          ...(loadOptions.ttl ? { ttl: loadOptions.ttl } : {}),
           ...(loadOptions.contextLength ? { context_length: loadOptions.contextLength } : {}),
         });
         return;

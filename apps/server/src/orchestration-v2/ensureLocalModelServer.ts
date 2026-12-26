@@ -74,12 +74,80 @@ export function recommendedContextForLocalModel(input: {
   return Math.min(target, cap);
 }
 
-interface LmStudioApiModel {
+export interface LmStudioApiModel {
   readonly key?: string;
   readonly type?: string;
   readonly size_bytes?: number;
   readonly max_context_length?: number | null;
   readonly loaded_instances?: ReadonlyArray<{ readonly id?: string }>;
+}
+
+/**
+ * Returns loaded instance IDs belonging to any OTHER LLM so they can be unloaded
+ * before loading the requested model (avoiding unified GPU memory contention).
+ */
+export function findOtherLoadedLlmInstanceIds(
+  models: ReadonlyArray<LmStudioApiModel>,
+  targetModelKey: string,
+): ReadonlyArray<string> {
+  const targetLower = targetModelKey.trim().toLowerCase();
+  const ids: string[] = [];
+  for (const entry of models) {
+    if (entry.type !== "llm") continue;
+    if (typeof entry.key === "string" && entry.key.trim().toLowerCase() === targetLower) {
+      continue;
+    }
+    for (const instance of entry.loaded_instances ?? []) {
+      if (typeof instance.id === "string" && instance.id.trim().length > 0) {
+        ids.push(instance.id);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * Builds `lms load` arguments with `--gpu max` (100% Apple Silicon GPU offload),
+ * RAM-safe context window, and idle auto-unload TTL.
+ */
+export function buildLmsLoadArgs(input: {
+  readonly modelKey: string;
+  readonly contextLength?: number | null;
+  readonly ttlSeconds?: number | null;
+}): ReadonlyArray<string> {
+  const args = ["load", input.modelKey, "-y", "--gpu", "max"];
+  if (
+    typeof input.contextLength === "number" &&
+    Number.isInteger(input.contextLength) &&
+    input.contextLength > 0
+  ) {
+    args.push("--context-length", String(input.contextLength));
+  }
+  if (
+    typeof input.ttlSeconds === "number" &&
+    Number.isInteger(input.ttlSeconds) &&
+    input.ttlSeconds >= 60
+  ) {
+    args.push("--ttl", String(input.ttlSeconds));
+  }
+  return args;
+}
+
+async function unloadLmStudioInstances(instanceIds: ReadonlyArray<string>): Promise<void> {
+  for (const instanceId of instanceIds) {
+    try {
+      const response = await fetch(`${LM_STUDIO_BASE_URL}/api/v1/models/unload`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instance_id: instanceId }),
+        signal: AbortSignal.timeout(15_000),
+        redirect: "error",
+      });
+      await response.body?.cancel();
+    } catch {
+      // Best-effort unload; continue loading the target model.
+    }
+  }
 }
 
 async function fetchLmStudioModels(): Promise<ReadonlyArray<LmStudioApiModel> | null> {
@@ -121,8 +189,9 @@ export const ensureLocalModelServer = Effect.tryPromise(async () => {
 });
 
 /**
- * Ensures LM Studio's server is running AND pre-loads the requested model with
- * a RAM-safe context window and idle auto-unload TTL if it is not already loaded.
+ * Ensures LM Studio's server is running, unloads any other resident LLMs so only
+ * one large model occupies unified GPU memory, and pre-loads the requested model
+ * with `--gpu max`, a RAM-safe context window, and an idle auto-unload TTL.
  */
 export function ensureLocalModelReady(modelSlug?: string | null) {
   return Effect.tryPromise(async () => {
@@ -139,6 +208,12 @@ export function ensureLocalModelReady(modelSlug?: string | null) {
         entry.key.toLowerCase() === modelKey.toLowerCase(),
     );
     if (!match?.key) return;
+
+    const otherInstanceIds = findOtherLoadedLlmInstanceIds(models, match.key);
+    if (otherInstanceIds.length > 0) {
+      await unloadLmStudioInstances(otherInstanceIds);
+    }
+
     if ((match.loaded_instances?.length ?? 0) > 0) return;
 
     const contextLength = recommendedContextForLocalModel({
@@ -146,13 +221,24 @@ export function ensureLocalModelReady(modelSlug?: string | null) {
       modelSizeBytes: match.size_bytes ?? null,
       modelMaxContext: match.max_context_length ?? null,
     });
+    try {
+      const lms = resolveLmsExecutable();
+      const args = buildLmsLoadArgs({
+        modelKey: match.key,
+        contextLength,
+        ttlSeconds: DEFAULT_LOCAL_IDLE_TTL_SECONDS,
+      });
+      await runLocalCommand(lms, [...args], { timeout: 120_000 });
+      return;
+    } catch {
+      // Fall back to REST API without `ttl` (REST rejects unknown `ttl` field).
+    }
     const response = await fetch(`${LM_STUDIO_BASE_URL}/api/v1/models/load`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         model: match.key,
         context_length: contextLength,
-        ttl: DEFAULT_LOCAL_IDLE_TTL_SECONDS,
       }),
       signal: AbortSignal.timeout(90_000),
       redirect: "error",

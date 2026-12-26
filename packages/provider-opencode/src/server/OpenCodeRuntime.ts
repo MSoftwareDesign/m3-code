@@ -410,6 +410,26 @@ export function openCodeVariant(selection: ModelSelection): string | undefined {
   return variant === DEFAULT_VARIANT_CHOICE_ID ? undefined : variant;
 }
 
+/**
+ * Translates the local LM Studio `localThinking` option into concise reasoning-depth
+ * guidance for OpenCode session instructions without sending unsupported provider variants.
+ */
+export function openCodeLocalThinkingInstruction(selection: ModelSelection): string | undefined {
+  const level = getModelSelectionStringOptionValue(selection, "localThinking");
+  switch (level) {
+    case "off":
+      return "Thinking level: Off. Answer directly and concisely without extended internal chain-of-thought reasoning.";
+    case "low":
+      return "Thinking level: Low. Keep internal reasoning brief and focused before answering.";
+    case "medium":
+      return "Thinking level: Medium. Reason through the task carefully at a balanced depth before answering.";
+    case "high":
+      return "Thinking level: High. Think deeply, check edge cases carefully, and verify your work step-by-step before answering.";
+    default:
+      return undefined;
+  }
+}
+
 export function openCodeQuestionId(
   index: number,
   question: QuestionRequest["questions"][number],

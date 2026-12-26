@@ -35,6 +35,7 @@ import {
   deriveLockedProvider,
   makeModelDisabledReason,
 } from "../ChatView.logic";
+import { isLocalPrivateModelSlug } from "../../privateThreadsStore";
 interface ComposerSelectionInput {
   readonly environmentId: EnvironmentId;
   readonly composerDraftTarget: ComposerThreadTarget;
@@ -48,6 +49,7 @@ interface ComposerSelectionInput {
   readonly providerStatuses: ReadonlyArray<ServerProvider>;
   readonly lockedProvider: ReturnType<typeof deriveLockedProvider>;
   readonly supportsProviderSwitchingViaHandoff: boolean;
+  readonly isPrivateMode?: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly runtimeMode: RuntimeMode;
   readonly isLocalDraftThread: boolean;
@@ -77,6 +79,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     providerStatuses,
     lockedProvider,
     supportsProviderSwitchingViaHandoff,
+    isPrivateMode = false,
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
@@ -119,7 +122,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const hasStartedSession = activeRuntime !== null;
   const runtimeProviderInstanceId = activeRuntime?.providerInstanceId ?? null;
   const currentModelSelection = activeThread?.modelSelection ?? null;
-  const getModelDisabledReason = makeModelDisabledReason(
+  const baseGetModelDisabledReason = makeModelDisabledReason(
     currentModelSelection
       ? {
           hasStartedSession,
@@ -130,6 +133,12 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       : null,
     messages,
   );
+  const getModelDisabledReason = (instanceId: ProviderInstanceId, model: string): string | null => {
+    if (isPrivateMode && !isLocalPrivateModelSlug(model)) {
+      return "Blocked in Private Mode — local LM Studio models only";
+    }
+    return baseGetModelDisabledReason(instanceId, model);
+  };
 
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
@@ -137,6 +146,15 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     options?: { focusComposer?: boolean },
   ) => {
     if (!activeThread) return;
+    if (isPrivateMode && !isLocalPrivateModelSlug(model)) {
+      toastManager.add({
+        type: "warning",
+        title: "Private Mode blocks cloud models",
+        description: "Select a local LM Studio model or unlock Private Mode in the chat header.",
+      });
+      if (options?.focusComposer !== false) scheduleComposerFocus();
+      return;
+    }
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
     const resolvedDriverKind = entry?.driver ?? null;

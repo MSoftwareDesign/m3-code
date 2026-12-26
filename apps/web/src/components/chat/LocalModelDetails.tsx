@@ -22,6 +22,7 @@ export function LocalModelDetails({
   onOpenSetup,
   request,
   busy,
+  loadingThisModel = false,
   run,
   onRefresh,
   onUse,
@@ -33,13 +34,14 @@ export function LocalModelDetails({
   onOpenSetup?: () => void;
   request: typeof requestModels;
   busy: boolean;
+  loadingThisModel?: boolean;
   run: (action: string, apply: () => Promise<void>) => Promise<void>;
   onRefresh: () => Promise<void>;
   onUse: () => void;
 }) {
   const gt = useGT();
   const instances = model.loaded_instances ?? [];
-  const capability = model.capabilities;
+  const isLoaded = instances.length > 0;
   const safeCap = safeLocalContextCap(ramBytes, model.max_context_length);
   const [contextLength, setContextLength] = useState<number>(() =>
     resolveInitialContextPreset(ramBytes, model.max_context_length),
@@ -50,25 +52,43 @@ export function LocalModelDetails({
 
   const metadata = [
     [gt`Model ID`, model.key],
-    [gt`Type`, model.type === "embedding" ? gt`Embedding model` : model.type.toUpperCase()],
     [gt`Parameters`, model.params_string],
     [gt`Architecture`, model.architecture],
     [gt`Max context`, model.max_context_length?.toLocaleString()],
-    [
-      gt`Capabilities`,
-      [
-        capability?.vision ? gt`Vision` : null,
-        capability?.trained_for_tool_use ? gt`Tools` : null,
-        capability?.reasoning ? gt`Reasoning` : null,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-    ],
   ];
+
+  const handleUseInThisChat = () => {
+    if (!hasProviderInstance) {
+      onOpenSetup?.();
+      return;
+    }
+    if (isLoaded) {
+      onUse();
+      return;
+    }
+    void run(model.key, async () => {
+      await request("/load", {
+        model: model.key,
+        context_length: contextLength,
+        ...(idleTtlSeconds !== null ? { ttl: idleTtlSeconds } : {}),
+      });
+      await onRefresh();
+      onUse();
+    });
+  };
+
   return (
     <article className="space-y-3 rounded-xl border border-border bg-background/50 p-3">
-      <h3 className="text-sm font-medium">{model.display_name}</h3>
-      {instances.length === 0 && model.type === "llm" ? (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{model.display_name}</h3>
+        {isActive && isLoaded ? (
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-2xs font-medium text-emerald-400">
+            <CheckIcon aria-hidden className="size-3" />
+            <T>Active · Loaded</T>
+          </span>
+        ) : null}
+      </div>
+      {!isLoaded && model.type === "llm" ? (
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1.5 text-2xs">
             <span className="block px-0.5 text-muted-foreground">{gt`Context`}</span>
@@ -140,44 +160,35 @@ export function LocalModelDetails({
           </label>
         </div>
       ) : null}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         {model.type === "llm" ? (
           hasProviderInstance ? (
-            <Button
-              size="sm"
-              variant={isActive ? "secondary" : "default"}
-              disabled={busy}
-              onClick={onUse}
-            >
-              {isActive ? <CheckIcon aria-hidden className="size-3.5" /> : null}
-              {isActive ? <T>Selected for this thread</T> : <T>Use in this thread</T>}
-            </Button>
+            !(isActive && isLoaded) ? (
+              <Button size="sm" variant="default" disabled={busy} onClick={handleUseInThisChat}>
+                {loadingThisModel ? <T>Loading into GPU…</T> : <T>Use in this chat</T>}
+              </Button>
+            ) : null
           ) : (
             <Button size="sm" variant="default" disabled={busy} onClick={onOpenSetup}>
               <T>Connect LM Studio to use</T>
             </Button>
           )
         ) : null}
-        {instances.length === 0 ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() =>
-              void run(model.key, async () => {
-                await request("/load", {
-                  model: model.key,
-                  context_length: contextLength,
-                  ...(idleTtlSeconds !== null ? { ttl: idleTtlSeconds } : {}),
-                });
-                await onRefresh();
-              })
-            }
-          >
-            <T>Load model</T>
-          </Button>
-        ) : null}
       </div>
+      {loadingThisModel ? (
+        <div className="space-y-1">
+          <div
+            role="progressbar"
+            aria-label={gt`Loading model into GPU memory`}
+            className="relative h-1.5 w-full overflow-hidden rounded-full bg-foreground/10"
+          >
+            <div className="m3-local-progress-bar h-full w-1/2 rounded-full bg-[#3A98FB]" />
+          </div>
+          <p className="text-2xs text-muted-foreground">
+            <T>Swapping any previous local model and loading 100% onto GPU…</T>
+          </p>
+        </div>
+      ) : null}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         {metadata
           .filter(([, value]) => value)
@@ -221,8 +232,8 @@ export function LocalModelDetails({
       ) : null}
       <p className="text-xs text-muted-foreground">
         <T>
-          M3 starts LM Studio automatically and loads models with RAM-safe context when you chat.
-          Pre-load above to pick a custom context or idle unload timer.
+          M3 starts LM Studio automatically, unloads previous local models before swapping, and
+          loads 100% onto GPU with a RAM-safe context window.
         </T>
       </p>
     </article>

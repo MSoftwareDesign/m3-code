@@ -70,6 +70,14 @@ import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { useChatTabsStore } from "../chatTabsStore";
+import {
+  isLocalPrivateModelSlug,
+  useIsThreadPrivate,
+  usePrivateThreadsStore,
+} from "../privateThreadsStore";
+import { PrivateModeHeaderControl } from "./chat/PrivateModeHeaderControl";
+import { removeThreadFromTrash } from "./chat/sideChatTrashStore";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
 import {
@@ -3527,6 +3535,81 @@ export default function ChatView(props: ChatViewProps) {
     void sendStandaloneCommand("/compact", gt`Failed to compact context.`);
   };
 
+  const handleTogglePrivateModeStable = useStableCallback(async (nextPrivate: boolean) => {
+    if (!isServerThread || !activeThread?.id) return;
+    const result = await usePrivateThreadsStore
+      .getState()
+      .setThreadPrivateMode(activeThread.id, nextPrivate);
+    if (!result.ok) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not update Private Mode`,
+        description: result.error ?? gt`Try again in a moment.`,
+      });
+      return;
+    }
+    if (nextPrivate) {
+      const currentSlug = activeThread.modelSelection?.model ?? "";
+      if (!isLocalPrivateModelSlug(currentSlug)) {
+        const localProvider = providerStatuses.find((provider) =>
+          provider.models.some((candidate) => isLocalPrivateModelSlug(candidate.slug)),
+        );
+        const localModel = localProvider?.models.find((candidate) =>
+          isLocalPrivateModelSlug(candidate.slug),
+        );
+        if (localProvider && localModel) {
+          onProviderModelSelectStable(localProvider.instanceId, localModel.slug, {
+            focusComposer: false,
+          });
+        }
+      }
+      toastManager.add({
+        type: "success",
+        title: gt`Private Mode locked`,
+        description: gt`Local LM Studio models only. Cloud models & cross-chat reads are blocked.`,
+      });
+    } else {
+      toastManager.add({
+        type: "info",
+        title: gt`Private Mode unlocked`,
+        description: gt`Cloud models are available again for this chat.`,
+      });
+    }
+  });
+
+  const handlePermanentDeletePrivateThreadStable = useStableCallback(async () => {
+    if (!isServerThread || !activeThread?.id) return;
+    const targetId = activeThread.id;
+    const targetEnvId = activeThread.environmentId;
+    const targetKey = activeThreadKey;
+    const result = await usePrivateThreadsStore.getState().purgePrivateThread(targetId);
+    if (!result.ok) {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not permanently delete chat`,
+        description: result.error ?? gt`Try again in a moment.`,
+      });
+      return;
+    }
+    removeThreadFromTrash(targetEnvId, targetId);
+    const nextTab = targetKey ? useChatTabsStore.getState().closeTab(targetKey, targetKey) : null;
+    toastManager.add({
+      type: "success",
+      title: gt`Private chat permanently wiped`,
+      description: gt`Removed from SQLite and disk — bypassed Recently Deleted.`,
+    });
+    if (nextTab) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(scopeThreadRef(nextTab.environmentId, nextTab.threadId)),
+      });
+    } else {
+      void navigate({ to: "/" });
+    }
+  });
+
+  const isPrivateMode = useIsThreadPrivate(isServerThread ? activeThread?.id : null);
+
   const {
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
@@ -3545,6 +3628,7 @@ export default function ChatView(props: ChatViewProps) {
     providerStatuses,
     lockedProvider,
     supportsProviderSwitchingViaHandoff,
+    isPrivateMode,
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
@@ -4102,9 +4186,11 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelControlsAtRoot && !embedded ? panelLayoutControls : null}
       <div
         className={cn(
-          "flex min-h-0 min-w-0 flex-col overflow-x-hidden",
+          "flex min-h-0 min-w-0 flex-col overflow-x-hidden transition-colors",
           rightPanelMaximized ? "w-0 flex-none" : "flex-1",
+          isPrivateMode && "bg-[color-mix(in_srgb,var(--background)_92%,#000000)]",
         )}
+        data-private-chat={isPrivateMode ? "true" : undefined}
         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
         data-chat-column
         style={
@@ -4162,21 +4248,33 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
               trailingAction={
-                sideChat.available && !sideChatDisabledReason ? (
-                  <SharedTooltipTrigger
-                    render={
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
-                        aria-label={gt`New side chat`}
-                        onClick={openSideChatStable}
+                (isServerThread && activeThread?.id) ||
+                (sideChat.available && !sideChatDisabledReason) ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    {isServerThread && activeThread?.id ? (
+                      <PrivateModeHeaderControl
+                        isPrivate={isPrivateMode}
+                        onTogglePrivate={handleTogglePrivateModeStable}
+                        onPermanentDelete={handlePermanentDeletePrivateThreadStable}
                       />
-                    }
-                    label={gt`New side chat`}
-                  >
-                    <MessagesSquare aria-hidden className="size-4" />
-                  </SharedTooltipTrigger>
+                    ) : null}
+                    {sideChat.available && !sideChatDisabledReason ? (
+                      <SharedTooltipTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
+                            aria-label={gt`New side chat`}
+                            onClick={openSideChatStable}
+                          />
+                        }
+                        label={gt`New side chat`}
+                      >
+                        <MessagesSquare aria-hidden className="size-4" />
+                      </SharedTooltipTrigger>
+                    ) : null}
+                  </div>
                 ) : null
               }
             />

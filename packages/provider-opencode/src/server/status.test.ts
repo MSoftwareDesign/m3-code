@@ -25,6 +25,7 @@ import {
   checkOpenCodeProviderStatus,
   makeOpenCode2CatalogWatch,
   makeOpenCode2ModelLoader,
+  openCode2ProviderModels,
   type OpenCode2Model,
 } from "./status.ts";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
@@ -868,3 +869,26 @@ it.effect("keeps the last listed catalog once its server has stopped", () =>
     NodeAssert.deepEqual(seen.at(-1), next);
   }),
 );
+
+it("adds a Thinking Level reasoning descriptor for local lmstudio models without native variants", () => {
+  const models = openCode2ProviderModels({ customModels: [] }, [
+    {
+      providerID: "lmstudio",
+      id: "google/gemma-4-12b-qat",
+      name: "Gemma 4 12B QAT",
+      providerName: "LM Studio",
+      variants: [],
+      deprecated: false,
+    },
+  ]);
+  const gemma = models.find((entry) => entry.slug === "lmstudio/google/gemma-4-12b-qat");
+  NodeAssert.ok(gemma);
+  const thinking = gemma.capabilities?.optionDescriptors?.find((d) => d.id === "localThinking");
+  NodeAssert.ok(thinking && thinking.type === "select");
+  NodeAssert.equal(thinking.label, "Thinking Level");
+  NodeAssert.equal(thinking.role, "reasoning");
+  NodeAssert.deepEqual(
+    thinking.options.map((option) => option.id),
+    ["auto", "off", "low", "medium", "high"],
+  );
+});

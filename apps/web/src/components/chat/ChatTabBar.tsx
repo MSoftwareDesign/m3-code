@@ -1,7 +1,7 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ExternalLinkIcon, PanelTopIcon, PlusIcon, XIcon } from "lucide-react";
+import { ExternalLinkIcon, LockIcon, PanelTopIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { useChatTabsStore, type OpenChatTab } from "../../chatTabsStore";
+import { usePrivateThreadsStore } from "../../privateThreadsStore";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { isPreviewFocused } from "../../lib/previewFocus";
 import { isTerminalFocused } from "../../lib/terminalFocus";
@@ -75,6 +76,7 @@ export function ChatTabBar({
   const closeTab = useChatTabsStore((state) => state.closeTab);
   const closeOtherTabs = useChatTabsStore((state) => state.closeOtherTabs);
   const reorderTab = useChatTabsStore((state) => state.reorderTab);
+  const privateThreadIds = usePrivateThreadsStore((state) => state.privateThreadIds);
   const threadShells = useThreadShells();
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
 
@@ -219,9 +221,7 @@ export function ChatTabBar({
         const currentIndex = activeKey ? currentTabs.findIndex((t) => t.key === activeKey) : -1;
         const delta = event.shiftKey ? -1 : 1;
         const nextIndex =
-          currentIndex < 0
-            ? 0
-            : (currentIndex + delta + currentTabs.length) % currentTabs.length;
+          currentIndex < 0 ? 0 : (currentIndex + delta + currentTabs.length) % currentTabs.length;
         const target = currentTabs[nextIndex];
         if (target) {
           event.preventDefault();
@@ -240,8 +240,7 @@ export function ChatTabBar({
         const currentTabs = useChatTabsStore.getState().tabs;
         if (currentTabs.length < 2) return;
         const digit = Number(event.key);
-        const target =
-          digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[digit - 1];
+        const target = digit === 9 ? currentTabs[currentTabs.length - 1] : currentTabs[digit - 1];
         if (target) {
           event.preventDefault();
           event.stopPropagation();
@@ -288,9 +287,7 @@ export function ChatTabBar({
         const currentIndex = activeKey ? currentTabs.findIndex((t) => t.key === activeKey) : -1;
         const delta = event.code === "BracketLeft" ? -1 : 1;
         const nextIndex =
-          currentIndex < 0
-            ? 0
-            : (currentIndex + delta + currentTabs.length) % currentTabs.length;
+          currentIndex < 0 ? 0 : (currentIndex + delta + currentTabs.length) % currentTabs.length;
         const target = currentTabs[nextIndex];
         if (target) {
           event.preventDefault();
@@ -407,7 +404,11 @@ export function ChatTabBar({
     }
 
     // Smoothly settle the released tab back into its final slot from its exact drop offset.
-    if (wasActive && releasedOffset && (Math.abs(releasedOffset.dx) > 0.5 || Math.abs(releasedOffset.dy) > 0.5)) {
+    if (
+      wasActive &&
+      releasedOffset &&
+      (Math.abs(releasedOffset.dx) > 0.5 || Math.abs(releasedOffset.dy) > 0.5)
+    ) {
       const node = tabNodesRef.current.get(origin.key);
       if (node) {
         node.style.transition = "none";
@@ -570,6 +571,13 @@ export function ChatTabBar({
                   className={cn("size-1.5 shrink-0 rounded-full", TAB_DOT_CLASS_NAME[tabDot])}
                 />
               ) : null}
+              {privateThreadIds.has(tab.threadId) ? (
+                <LockIcon
+                  aria-hidden
+                  data-tab-private-lock="true"
+                  className="size-3 shrink-0 text-[#D25E28]"
+                />
+              ) : null}
               <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
               <div className="flex shrink-0 items-center gap-0.5">
                 {threadPopoutsSupported ? (
@@ -630,7 +638,10 @@ export function ChatTabBar({
   );
 }
 
-function computeMainTabBarDockHit(screenX: number, screenY: number): {
+function computeMainTabBarDockHit(
+  screenX: number,
+  screenY: number,
+): {
   readonly overTabBar: boolean;
   readonly insertIndex: number;
 } {
@@ -671,7 +682,9 @@ function computeMainTabBarDockHit(screenX: number, screenY: number): {
   // Compute exact slot between existing tabs from the cursor's horizontal screen coordinate,
   // so dragging anywhere over the main window or top bar lets you drop between any two tabs.
   const realTabs = Array.from(
-    tabBarEl.querySelectorAll<HTMLElement>('[data-chat-tab="true"]:not([data-chat-tab-ghost="true"])'),
+    tabBarEl.querySelectorAll<HTMLElement>(
+      '[data-chat-tab="true"]:not([data-chat-tab-ghost="true"])',
+    ),
   );
   let insertIndex = realTabs.length;
   for (let i = 0; i < realTabs.length; i += 1) {

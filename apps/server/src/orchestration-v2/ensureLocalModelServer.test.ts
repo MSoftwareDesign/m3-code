@@ -1,6 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  buildLmsLoadArgs,
+  findOtherLoadedLlmInstanceIds,
   recommendedContextForLocalModel,
   safeLocalContextCapForHost,
 } from "./ensureLocalModelServer.ts";
@@ -47,6 +49,59 @@ describe("ensureLocalModelServer sizing", () => {
         modelMaxContext: 131_072,
       }),
       16_384,
+    );
+  });
+
+  it("identifies other loaded LLMs to unload while leaving embeddings and target model alone", () => {
+    const otherIds = findOtherLoadedLlmInstanceIds(
+      [
+        {
+          key: "qwen4-35b-a3b-mlx",
+          type: "llm",
+          loaded_instances: [{ id: "qwen4-inst-1" }],
+        },
+        {
+          key: "google/gemma-4-12b-qat",
+          type: "llm",
+          loaded_instances: [{ id: "gemma4-inst-1" }],
+        },
+        {
+          key: "text-embedding-nomic-embed-text-v1.5",
+          type: "embedding",
+          loaded_instances: [{ id: "embed-inst-1" }],
+        },
+      ],
+      "google/gemma-4-12b-qat",
+    );
+    assert.deepStrictEqual(otherIds, ["qwen4-inst-1"]);
+  });
+
+  it("builds lms load args with --gpu max, context-length, and ttl", () => {
+    assert.deepStrictEqual(
+      buildLmsLoadArgs({
+        modelKey: "qwen4-35b-a3b-mlx",
+        contextLength: 65_536,
+        ttlSeconds: 1800,
+      }),
+      [
+        "load",
+        "qwen4-35b-a3b-mlx",
+        "-y",
+        "--gpu",
+        "max",
+        "--context-length",
+        "65536",
+        "--ttl",
+        "1800",
+      ],
+    );
+    assert.deepStrictEqual(
+      buildLmsLoadArgs({
+        modelKey: "google/gemma-4-12b-qat",
+        contextLength: 32_768,
+        ttlSeconds: null,
+      }),
+      ["load", "google/gemma-4-12b-qat", "-y", "--gpu", "max", "--context-length", "32768"],
     );
   });
 });

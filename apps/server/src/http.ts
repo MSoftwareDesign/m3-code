@@ -53,8 +53,14 @@ import {
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "./config.ts";
+import {
+  purgePrivateThreadData,
+  readPrivateThreadIds,
+  setThreadPrivate,
+} from "./orchestration-v2/privateThreads.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -608,6 +614,112 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
     }
     return HttpServerResponse.text(yield* desktopReadinessProof(secret, challenge));
   }),
+);
+
+export const PRIVATE_THREADS_API_PATH = "/api/private-threads";
+export const PRIVATE_THREADS_PURGE_API_PATH = "/api/private-threads/purge";
+
+const PrivateThreadToggleBodySchema = Schema.Struct({
+  threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+  privateMode: Schema.Boolean,
+});
+
+const PrivateThreadPurgeBodySchema = Schema.Struct({
+  threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+});
+
+const decodePrivateThreadToggleBody = Schema.decodeUnknownEffect(PrivateThreadToggleBodySchema);
+const decodePrivateThreadPurgeBody = Schema.decodeUnknownEffect(PrivateThreadPurgeBodySchema);
+
+const layerGetPrivateThreadsRoute = HttpRouter.add(
+  "GET",
+  PRIVATE_THREADS_API_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const config = yield* ServerConfig.ServerConfig;
+    const threadIds = [...readPrivateThreadIds(config.stateDir)].toSorted();
+    return HttpServerResponse.jsonUnsafe({ threadIds });
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
+const layerSetPrivateThreadRoute = HttpRouter.add(
+  "POST",
+  PRIVATE_THREADS_API_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    const config = yield* ServerConfig.ServerConfig;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawBody = yield* request.json.pipe(Effect.catchCause(() => Effect.succeed(null)));
+    const parsed = yield* decodePrivateThreadToggleBody(rawBody).pipe(Effect.option);
+    if (Option.isNone(parsed)) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "Expected { threadId: string, privateMode: boolean }" },
+        { status: 400 },
+      );
+    }
+    const threadIds = setThreadPrivate(
+      config.stateDir,
+      parsed.value.threadId,
+      parsed.value.privateMode,
+    );
+    return HttpServerResponse.jsonUnsafe({
+      threadId: parsed.value.threadId,
+      privateMode: parsed.value.privateMode,
+      threadIds,
+    });
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+    HttpMiddleware.decompression({ maxDecompressedSize: API_MAX_BODY_BYTES }),
+  ),
+);
+
+const layerPurgePrivateThreadRoute = HttpRouter.add(
+  "POST",
+  PRIVATE_THREADS_PURGE_API_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawBody = yield* request.json.pipe(Effect.catchCause(() => Effect.succeed(null)));
+    const parsed = yield* decodePrivateThreadPurgeBody(rawBody).pipe(Effect.option);
+    if (Option.isNone(parsed)) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "Expected { threadId: string }" },
+        { status: 400 },
+      );
+    }
+    const result = yield* purgePrivateThreadData({
+      sql,
+      stateDir: config.stateDir,
+      attachmentsDir: config.attachmentsDir,
+      threadId: parsed.value.threadId,
+    });
+    return HttpServerResponse.jsonUnsafe(result);
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+    HttpMiddleware.decompression({ maxDecompressedSize: API_MAX_BODY_BYTES }),
+  ),
+);
+
+export const layerPrivateThreadsRoutes = Layer.mergeAll(
+  layerGetPrivateThreadsRoute,
+  layerSetPrivateThreadRoute,
+  layerPurgePrivateThreadRoute,
 );
 
 class DecodeOtlpTraceRecordsError extends Schema.TaggedError<DecodeOtlpTraceRecordsError>()(

@@ -93,7 +93,7 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
     friendlyTitle: "Mac drive encryption (FileVault)",
     why: "Encrypts your Mac's drive so nobody can read your files, models, or chats if your Mac is lost or stolen.",
     steps: [
-      "Open System Settings → Privacy & Security → FileVault.",
+      "Open System Settings → Privacy & Security, then scroll down to the bottom to find FileVault.",
       "Confirm FileVault is On and your recovery key is stored safely (optional if you have a workflow that needs it off).",
     ],
     systemSettingsPane: "filevault",
@@ -113,7 +113,7 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
     friendlyTitle: "macOS app & system protection",
     why: "Blocks unsigned malware and prevents apps from modifying core macOS system files.",
     steps: [
-      "Open System Settings → Privacy & Security → Security.",
+      "Open System Settings → Privacy & Security, then scroll down to the bottom to find Security.",
       "Confirm apps are allowed from App Store & Known Developers.",
     ],
     systemSettingsPane: "security",
@@ -339,7 +339,10 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
             onClick={() => void runAudit()}
             className="rounded-full"
           >
-            <RefreshCwIcon className={cn("mr-1.5 size-3", auditing && "animate-spin")} aria-hidden />
+            <RefreshCwIcon
+              className={cn("mr-1.5 size-3", auditing && "animate-spin")}
+              aria-hidden
+            />
             {auditing ? "Scanning…" : "Re-run"}
           </Button>
         </div>

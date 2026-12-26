@@ -14,7 +14,6 @@ import { act, render } from "../../../test/render";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import { ProviderModelPicker } from "./ProviderModelPicker";
 import { ModelPickerContent } from "./ModelPickerContent";
-import { LocalChatSource } from "./localChatSource";
 
 const instanceId = ProviderInstanceId.make("codex");
 
@@ -213,15 +212,9 @@ it("opens the LM Studio catalog and selects a downloaded model from the picker",
   await expect
     .element(screen.getByRole("button", { name: "Inference", exact: true }))
     .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Load model" }).click();
-  await vi.waitFor(() =>
-    expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining("/models/load"),
-      expect.objectContaining({
-        body: JSON.stringify({ model: model.key, context_length: 32768, ttl: 1800 }),
-      }),
-    ),
-  );
+  await expect
+    .element(screen.getByRole("button", { name: "Local chat", exact: true }))
+    .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Discover" }).click();
   await expect.element(screen.getByRole("heading", { name: "Nemotron-4B-GGUF" })).toBeVisible();
   const sort = screen.getByRole("combobox", { name: "Sort by" });
@@ -250,26 +243,41 @@ it("opens the LM Studio catalog and selects a downloaded model from the picker",
   await expect.element(screen.getByRole("button", { name: /Nemotron-4B/ })).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "On this Mac" }).click();
   await expect.element(screen.getByRole("heading", { name: "Gemma 4", exact: true })).toBeVisible();
-  await screen.getByRole("button", { name: "Selected for this thread" }).click();
+  await screen.getByRole("button", { name: "Use in this chat" }).click();
+  await vi.waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/models/load"),
+      expect.objectContaining({
+        body: JSON.stringify({ model: model.key, context_length: 32768, ttl: 1800 }),
+      }),
+    ),
+  );
   await vi.waitFor(() =>
     expect(onModelChange).toHaveBeenCalledWith("lmstudio/google/gemma-4-12b-qat"),
   );
   expect(fetchMock).toHaveBeenCalled();
 });
 
-it("allows selecting a freshly downloaded LM Studio model even before OpenCode catalog refreshes", async () => {
+it("allows selecting a freshly downloaded LM Studio model and hides embedding models", async () => {
   const qwen = {
     key: "qwen4-35b-a3b-mlx",
     display_name: "Qwen4 35B A3B",
     type: "llm",
     size_bytes: 32000000000,
+    loaded_instances: [{ id: "qwen-loaded-1", config: { context_length: 65536 } }],
+  };
+  const embed = {
+    key: "text-embedding-nomic-embed-text-v1.5",
+    display_name: "Nomic Embed Text v1.5",
+    type: "embedding",
+    size_bytes: 84000000,
   };
   const originalFetch = window.fetch.bind(window);
   using _fetchMock = vi.spyOn(window, "fetch").mockImplementation(async (input, options) => {
     if (!String(input).startsWith("http://127.0.0.1:12345/models")) {
       return originalFetch(input, options);
     }
-    return Response.json({ models: [qwen], ramBytes: 64 * 1024 ** 3 });
+    return Response.json({ models: [qwen, embed], ramBytes: 64 * 1024 ** 3 });
   });
   const onModelChange = vi.fn();
   await using screen = await render(<LocalModelsPicker onModelChange={onModelChange} />);
@@ -277,63 +285,9 @@ it("allows selecting a freshly downloaded LM Studio model even before OpenCode c
   await expect
     .element(screen.getByRole("heading", { name: "Qwen4 35B A3B", exact: true }))
     .toBeVisible();
-  await screen.getByRole("button", { name: "Use in this thread" }).click();
+  await expect.element(screen.getByText("Nomic Embed Text v1.5")).not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Use in this chat" }).click();
   await vi.waitFor(() => expect(onModelChange).toHaveBeenCalledWith("lmstudio/qwen4-35b-a3b-mlx"));
-});
-
-it("streams directly to the local model with a short thread brief", async () => {
-  const originalFetch = window.fetch.bind(window);
-  using fetchMock = vi.spyOn(window, "fetch").mockImplementation(async (input, options) => {
-    const url = String(input);
-    if (!url.startsWith("http://127.0.0.1:12345/models")) return originalFetch(input, options);
-    if (url.includes("/chat-presets?")) {
-      return Response.json({ presets: [{ id: "focused.preset.json", name: "Focused answers" }] });
-    }
-    if (url.endsWith("/chat")) {
-      return new Response(
-        'data: {"choices":[{"delta":{"content":"Local reply"}}]}\n\ndata: [DONE]\n\n',
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
-    }
-    return Response.json({
-      models: [{ key: "test/gemma-local", display_name: "Gemma test", type: "llm" }],
-      ramBytes: 64 * 1024 ** 3,
-    });
-  });
-  const scope = "t3code:direct-local-chat:local-brief-test:test/gemma-local";
-  const preference = "t3code:direct-local-chat-preset:test/gemma-local";
-  localStorage.removeItem(scope);
-  localStorage.removeItem(preference);
-  try {
-    await using screen = await render(
-      <LocalChatSource
-        value={() => ({ key: "local-brief-test", brief: "Request: continue the inventory." })}
-      >
-        <LocalModelsPicker onModelChange={vi.fn()} />
-      </LocalChatSource>,
-    );
-    await screen.getByRole("button", { name: "LM Studio", exact: true }).click();
-    await screen.getByRole("button", { name: "Local chat", exact: true }).click();
-    await screen
-      .getByRole("combobox", { name: "LM Studio preset" })
-      .selectOptions("focused.preset.json");
-    await screen.getByRole("textbox", { name: "Message the local model" }).fill("What is next?");
-    await userEvent.keyboard("{Enter}");
-    await expect.element(screen.getByText("Local reply", { exact: true })).toBeVisible();
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:12345/models/chat",
-      expect.objectContaining({ body: expect.stringContaining('"preset":"focused.preset.json"') }),
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:12345/models/chat",
-      expect.objectContaining({
-        body: expect.stringContaining("Request: continue the inventory."),
-      }),
-    );
-  } finally {
-    localStorage.removeItem(scope);
-    localStorage.removeItem(preference);
-  }
 });
 
 it("searches on Enter without submitting the composer behind the picker", async () => {

@@ -539,7 +539,7 @@ function OptionSwitchRow(props: {
 function NoEffortRow() {
   return (
     <div className="flex h-8 items-center px-2 text-muted-foreground text-sm">
-      <T>No effort levels</T>
+      <T>No thinking levels</T>
     </div>
   );
 }
@@ -565,7 +565,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
             {controls?.effort?.descriptor.label ??
               (controls?.others.length
                 ? gt({ context: "heading for model options" })`Options`
-                : gt({ context: "heading for reasoning effort levels" })`Effort`)}
+                : gt({ context: "heading for reasoning effort levels" })`Thinking Level`)}
           </span>
           <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
             {picker.modelLabel}

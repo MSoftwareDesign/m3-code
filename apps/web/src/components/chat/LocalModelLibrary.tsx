@@ -1,11 +1,5 @@
 import { type EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
-import {
-  DownloadIcon,
-  ExternalLinkIcon,
-  HardDriveIcon,
-  RefreshCwIcon,
-  WrenchIcon,
-} from "lucide-react";
+import { DownloadIcon, ExternalLinkIcon, RefreshCwIcon, WrenchIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -17,11 +11,11 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SettingsSection } from "../settings/settingsLayout";
 import { LmStudioSetupPanel } from "./LmStudioSetupPanel";
-import { LocalModelChat } from "./LocalModelChat";
 import { LocalModelDetails } from "./LocalModelDetails";
 import { ModelLoadBadge } from "./ModelLoadBadge";
 import { modelMemoryEstimate } from "./localModelCatalog.logic";
 import { LocalModelCatalog } from "./LocalModelCatalog";
+import lmStudioLogo from "./lm-studio-logo.png";
 
 export function localModelLibraryConfigured() {
   return (
@@ -131,7 +125,7 @@ export function LocalModelLibrary({
     });
   };
 
-  const [tab, setTab] = useState<"discover" | "library" | "chat" | "setup">(
+  const [tab, setTab] = useState<"discover" | "library" | "setup">(
     hasProviderInstance ? "library" : "setup",
   );
   const [inventory, setInventory] = useState<ModelInventory | null>(null);
@@ -228,9 +222,11 @@ export function LocalModelLibrary({
     setInventory(await listModels());
     syncProviderInventory();
   };
-  const visibleModels = inventory?.models.filter((model) =>
-    `${model.display_name} ${model.key}`.toLowerCase().includes(filter.trim().toLowerCase()),
-  );
+  const visibleModels = inventory?.models
+    .filter((model) => model.type === "llm")
+    .filter((model) =>
+      `${model.display_name} ${model.key}`.toLowerCase().includes(filter.trim().toLowerCase()),
+    );
   const activeKey = activeModelSlug?.startsWith("lmstudio/")
     ? activeModelSlug.slice("lmstudio/".length)
     : activeModelSlug;
@@ -262,7 +258,14 @@ export function LocalModelLibrary({
     <SettingsSection
       className="pt-2"
       title={gt`LM Studio`}
-      icon={<HardDriveIcon aria-hidden className="size-4 text-primary" />}
+      icon={
+        <img
+          src={lmStudioLogo}
+          alt=""
+          className="size-4.5 rounded-[4px] object-cover"
+          aria-hidden
+        />
+      }
       description={<T>Discover, download, and run local models on this Mac.</T>}
       headerAction={
         <div className="flex items-center gap-1.5">
@@ -308,14 +311,6 @@ export function LocalModelLibrary({
         </Button>
         <Button
           size="sm"
-          variant={tab === "chat" ? "secondary" : "ghost"}
-          aria-pressed={tab === "chat"}
-          onClick={() => setTab("chat")}
-        >
-          <T>Local chat</T>
-        </Button>
-        <Button
-          size="sm"
           variant={tab === "setup" ? "secondary" : "ghost"}
           aria-pressed={tab === "setup"}
           onClick={() => setTab("setup")}
@@ -351,7 +346,12 @@ export function LocalModelLibrary({
                     : gt`Available on disk`}
             </p>
             {downloading && percent !== null ? (
-              <progress className="mt-1 h-1.5 w-full accent-primary" max={100} value={percent} />
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-foreground/10">
+                <div
+                  className="h-full rounded-full bg-[#3A98FB] transition-[width] duration-200"
+                  style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
+                />
+              </div>
             ) : null}
           </div>
         ) : null}
@@ -381,7 +381,6 @@ export function LocalModelLibrary({
             </Button>
           </div>
         ) : null}
-        {tab === "chat" ? <LocalModelChat models={inventory?.models ?? []} /> : null}
         {tab === "library" ? (
           <>
             <form
@@ -427,30 +426,46 @@ export function LocalModelLibrary({
                 {visibleModels?.map((model) => {
                   const rating = modelMemoryEstimate(model.size_bytes, inventory?.ramBytes ?? 0);
                   const isActiveModel = activeKey !== undefined && model.key === activeKey;
+                  const isLoadingThisModel = busy === model.key;
                   const details = [
-                    model.type === "embedding" ? gt`Embedding` : model.format?.toUpperCase(),
+                    model.format?.toUpperCase(),
                     model.quantization?.name,
                     formatBytes(model.size_bytes),
-                    model.loaded_instances?.length ? gt`Loaded` : null,
+                    isLoadingThisModel
+                      ? gt`Loading…`
+                      : model.loaded_instances?.length
+                        ? gt`Loaded`
+                        : null,
                     isActiveModel ? gt`Active` : null,
                   ].filter(Boolean);
                   return (
                     <li key={model.key}>
                       <button
                         type="button"
-                        className="flex w-full items-start gap-2 rounded-lg border border-transparent p-2 text-start hover:bg-muted aria-pressed:border-border aria-pressed:bg-primary/10"
+                        className="flex w-full flex-col gap-1.5 rounded-lg border border-transparent p-2 text-start hover:bg-muted aria-pressed:border-border aria-pressed:bg-primary/10"
                         aria-pressed={selected?.key === model.key}
                         onClick={() => setSelectedKey(model.key)}
                       >
-                        <span className="min-w-0 flex-1">
-                          <span className="block break-words text-xs font-medium">
-                            {model.display_name}
+                        <span className="flex w-full items-start gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words text-xs font-medium">
+                              {model.display_name}
+                            </span>
+                            <span className="block text-xs text-muted-foreground">
+                              {details.join(" · ")}
+                            </span>
                           </span>
-                          <span className="block text-xs text-muted-foreground">
-                            {details.join(" · ")}
-                          </span>
+                          {rating ? <ModelLoadBadge score={rating.score} /> : null}
                         </span>
-                        {rating ? <ModelLoadBadge score={rating.score} /> : null}
+                        {isLoadingThisModel ? (
+                          <span
+                            role="progressbar"
+                            aria-label={gt`Loading local model`}
+                            className="relative block h-[3px] w-full overflow-hidden rounded-full bg-foreground/10"
+                          >
+                            <span className="m3-local-progress-bar block h-full w-1/2 rounded-full bg-[#3A98FB]" />
+                          </span>
+                        ) : null}
                       </button>
                     </li>
                   );
@@ -466,6 +481,7 @@ export function LocalModelLibrary({
                   onOpenSetup={() => setTab("setup")}
                   request={requestModels}
                   busy={busy !== ""}
+                  loadingThisModel={busy === selected.key}
                   run={run}
                   onRefresh={refresh}
                   onUse={() => {

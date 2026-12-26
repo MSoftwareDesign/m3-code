@@ -1,4 +1,7 @@
 import type { DesktopUpdateState } from "@t3tools/contracts";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as Electron from "electron";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -10,8 +13,49 @@ import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 
 let activePopup: Electron.BrowserWindow | null = null;
 let activeScope: Scope.Closeable | null = null;
+let cachedAppIconDataUri: string | null | undefined;
+
+function resolveAppIconDataUri(): string | null {
+  if (cachedAppIconDataUri !== undefined) return cachedAppIconDataUri;
+  const moduleDir = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+  const resourcesPath =
+    typeof process.resourcesPath === "string" && process.resourcesPath.length > 0
+      ? process.resourcesPath
+      : "";
+  const candidates = [
+    ...(resourcesPath
+      ? [
+          NodePath.join(resourcesPath, "resources", "icon.png"),
+          NodePath.join(resourcesPath, "icon.png"),
+        ]
+      : []),
+    NodePath.resolve(moduleDir, "../../resources/icon.png"),
+    NodePath.resolve(moduleDir, "../../prod-resources/icon.png"),
+    NodePath.resolve(moduleDir, "../../../web/public/m3-app-icon.png"),
+    NodePath.resolve(moduleDir, "../../../../apps/web/public/m3-app-icon.png"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (NodeFS.existsSync(candidate)) {
+        const bytes = NodeFS.readFileSync(candidate);
+        if (bytes.byteLength > 0) {
+          cachedAppIconDataUri = `data:image/png;base64,${bytes.toString("base64")}`;
+          return cachedAppIconDataUri;
+        }
+      }
+    } catch {
+      // Try next candidate.
+    }
+  }
+  cachedAppIconDataUri = null;
+  return null;
+}
 
 function buildPopupHtml(): string {
+  const iconDataUri = resolveAppIconDataUri();
+  const appIconMarkup = iconDataUri
+    ? `<img class="app-icon-img" src="${iconDataUri}" alt="M3 Code" draggable="false" />`
+    : `<div class="app-icon">M3</div>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -60,6 +104,14 @@ function buildPopupHtml(): string {
       display: flex;
       align-items: flex-start;
       gap: 14px;
+    }
+    .app-icon-img {
+      width: 46px;
+      height: 46px;
+      border-radius: 11px;
+      object-fit: cover;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
     }
     .app-icon {
       width: 44px;
@@ -167,7 +219,7 @@ function buildPopupHtml(): string {
 </head>
 <body>
   <div class="top">
-    <div class="app-icon">M3</div>
+    ${appIconMarkup}
     <div class="copy">
       <h1 id="title">Downloading M3 Code Update…</h1>
       <div class="sub" id="subtitle">Connecting to GitHub Releases…</div>
