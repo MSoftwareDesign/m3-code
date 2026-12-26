@@ -59,6 +59,8 @@ interface LocalTokenSpeedStoreState {
   readonly showForServerModels: boolean;
   readonly metricsByMessageId: Readonly<Record<string, LocalTokenSpeedMetrics>>;
   readonly activeStreamMessageId: string | null;
+  readonly activeServerStreamMessageId: string | null;
+  readonly latestServerMessageId: string | null;
   readonly setShowForLocalModels: (enabled: boolean) => void;
   readonly setShowForServerModels: (enabled: boolean) => void;
   readonly recordProgress: (input: {
@@ -83,6 +85,8 @@ export const useLocalTokenSpeedStore = create<LocalTokenSpeedStoreState>((set, g
   showForServerModels: initialPrefs.showForServerModels,
   metricsByMessageId: {},
   activeStreamMessageId: null,
+  activeServerStreamMessageId: null,
+  latestServerMessageId: null,
 
   setShowForLocalModels: (enabled) => {
     const nextPrefs: TokenSpeedPrefs = {
@@ -175,12 +179,24 @@ export const useLocalTokenSpeedStore = create<LocalTokenSpeedStoreState>((set, g
           ? null
           : get().activeStreamMessageId;
 
+    const nextActiveServerId =
+      !isLocal && streaming
+        ? messageId
+        : get().activeServerStreamMessageId === messageId
+          ? null
+          : get().activeServerStreamMessageId;
+
+    const nextLatestServerId =
+      !isLocal && tokensPerSecond !== null ? messageId : get().latestServerMessageId;
+
     set((state) => ({
       metricsByMessageId: {
         ...state.metricsByMessageId,
         [messageId]: nextEntry,
       },
       activeStreamMessageId: nextActiveId,
+      activeServerStreamMessageId: nextActiveServerId,
+      latestServerMessageId: nextLatestServerId,
     }));
   },
 }));
@@ -193,4 +209,19 @@ export function selectActiveLocalTokenStream(
   if (!id) return null;
   const entry = state.metricsByMessageId[id];
   return entry?.isLocal && entry.streaming ? entry : null;
+}
+
+export function selectServerComposerTokenSpeed(
+  state: LocalTokenSpeedStoreState,
+): LocalTokenSpeedMetrics | null {
+  if (!state.showForServerModels) return null;
+  const activeId = state.activeServerStreamMessageId;
+  if (activeId) {
+    const active = state.metricsByMessageId[activeId];
+    if (active && !active.isLocal && active.tokensPerSecond !== null) return active;
+  }
+  const latestId = state.latestServerMessageId;
+  if (!latestId) return null;
+  const latest = state.metricsByMessageId[latestId];
+  return latest && !latest.isLocal && latest.tokensPerSecond !== null ? latest : null;
 }

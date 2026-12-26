@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { selectActiveLocalTokenStream, useLocalTokenSpeedStore } from "./localTokenSpeedStore";
+import {
+  selectActiveLocalTokenStream,
+  selectServerComposerTokenSpeed,
+  useLocalTokenSpeedStore,
+} from "./localTokenSpeedStore";
 
 describe("localTokenSpeedStore", () => {
   beforeEach(() => {
@@ -10,6 +14,8 @@ describe("localTokenSpeedStore", () => {
       showForServerModels: true,
       metricsByMessageId: {},
       activeStreamMessageId: null,
+      activeServerStreamMessageId: null,
+      latestServerMessageId: null,
     });
   });
 
@@ -17,12 +23,20 @@ describe("localTokenSpeedStore", () => {
     vi.useRealTimers();
   });
 
-  it("keeps server model streams out of the local composer pill and respects toggle preferences", () => {
+  it("keeps server model streams out of the local composer pill, feeds server composer pill, and respects toggle preferences", () => {
     const startedAtMs = Date.now();
     const { recordProgress, setShowForLocalModels, setShowForServerModels } =
       useLocalTokenSpeedStore.getState();
 
     vi.advanceTimersByTime(400);
+    recordProgress({
+      messageId: "server-msg-1",
+      isLocal: false,
+      textLength: 40,
+      streaming: true,
+      startedAtMs,
+    });
+    vi.advanceTimersByTime(500);
     recordProgress({
       messageId: "server-msg-1",
       isLocal: false,
@@ -32,14 +46,17 @@ describe("localTokenSpeedStore", () => {
     });
 
     expect(selectActiveLocalTokenStream(useLocalTokenSpeedStore.getState())).toBeNull();
-    expect(useLocalTokenSpeedStore.getState().metricsByMessageId["server-msg-1"]?.isLocal).toBe(
-      false,
-    );
+    expect(selectServerComposerTokenSpeed(useLocalTokenSpeedStore.getState())).toMatchObject({
+      messageId: "server-msg-1",
+      isLocal: false,
+      streaming: true,
+    });
 
     setShowForLocalModels(false);
     setShowForServerModels(false);
     expect(useLocalTokenSpeedStore.getState().showForLocalModels).toBe(false);
     expect(useLocalTokenSpeedStore.getState().showForServerModels).toBe(false);
+    expect(selectServerComposerTokenSpeed(useLocalTokenSpeedStore.getState())).toBeNull();
   });
 
   it("tracks live tok/s while streaming and preserves metrics on completion even with stale completedAtMs", () => {

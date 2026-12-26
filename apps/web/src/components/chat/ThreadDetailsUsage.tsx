@@ -37,6 +37,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { LocalRuntimePill, LocalRuntimeRow } from "./LocalRuntimeRow";
+import {
+  selectServerComposerTokenSpeed,
+  useLocalTokenSpeedStore,
+} from "../../localTokenSpeedStore";
 import { isLocalProviderOrModel } from "./localModelRuntime.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
@@ -945,7 +949,9 @@ export function ComposerUsageRings({
     });
   }
 
-  if (items.length === 0) return null;
+  const serverTokenSpeed = useLocalTokenSpeedStore(selectServerComposerTokenSpeed);
+
+  if (items.length === 0 && serverTokenSpeed === null) return null;
 
   return (
     <div data-composer-usage-rings="visible" className="flex shrink-0 items-center gap-1.5">
@@ -1036,6 +1042,45 @@ export function ComposerUsageRings({
           </Tooltip>
         );
       })}
+      {serverTokenSpeed !== null && serverTokenSpeed.tokensPerSecond !== null ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <span
+                data-testid="server-composer-tps-pill"
+                className={cn(
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-2xs font-mono font-semibold tabular-nums transition-colors",
+                  serverTokenSpeed.streaming
+                    ? "border-[#3A98FB]/50 bg-[#3A98FB]/12 text-[#3A98FB]"
+                    : "border-border/70 bg-secondary/60 text-foreground/85",
+                )}
+              >
+                {serverTokenSpeed.streaming ? (
+                  <span
+                    className="size-1.5 shrink-0 animate-pulse rounded-full bg-[#3A98FB]"
+                    aria-hidden
+                  />
+                ) : null}
+                <span>{serverTokenSpeed.tokensPerSecond.toFixed(1)} tok/s</span>
+              </span>
+            }
+          />
+          <TooltipPopup side="top" sideOffset={8}>
+            <div className="flex flex-col gap-0.5 text-xs tabular-nums">
+              <span className="font-medium text-foreground">
+                {serverTokenSpeed.streaming ? gt`Streaming speed` : gt`Last response speed`}
+              </span>
+              <span className="text-muted-foreground">
+                {serverTokenSpeed.tokensPerSecond.toFixed(1)} tok/s ·{" "}
+                {serverTokenSpeed.outputTokens} tok
+                {serverTokenSpeed.ttftSeconds !== null
+                  ? ` · ${serverTokenSpeed.ttftSeconds.toFixed(1)}s first`
+                  : ""}
+              </span>
+            </div>
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }
