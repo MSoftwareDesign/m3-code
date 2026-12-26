@@ -35,13 +35,18 @@ async function fetchPrivateThreadsApi(
   body?: Record<string, unknown>,
 ): Promise<Response> {
   const url = resolvePrimaryEnvironmentHttpUrl(path);
-  const token = await readDesktopPrimaryBearerToken().catch(() => null);
+  const sameOriginBrowser =
+    typeof window !== "undefined" &&
+    window.desktopBridge === undefined &&
+    window.location.origin.startsWith("http") &&
+    new URL(url).origin === window.location.origin;
+  const token = sameOriginBrowser ? null : await readDesktopPrimaryBearerToken().catch(() => null);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers["Content-Type"] = "application/json";
   return fetch(url, {
     method: body ? "POST" : "GET",
-    credentials: "include",
+    credentials: sameOriginBrowser ? "include" : "omit",
     headers,
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
