@@ -33,6 +33,7 @@ import { useClientSettings, useClientSettingsHydrated } from "../../hooks/useSet
 import { readLocalApi } from "../../localApi";
 import { LmStudioSetupPanel } from "../chat/LmStudioSetupPanel";
 import { ChatImportPanel } from "../settings/ChatImportPanel";
+import { SecurityAuditSection } from "../settings/SecurityAuditSection";
 import { isAppModalPage, useCloseAppModal } from "../sidebar/mainAppLocation";
 import { Button } from "../ui/button";
 import { Kbd, KbdGroup } from "../ui/kbd";
@@ -41,6 +42,7 @@ const TUTORIAL_STORAGE_KEY = "m3.setupTutorialCompleted.v1";
 const PEEKABOO_PREF_KEY = "m3.peekabooSetupChoice.v1";
 const LM_STUDIO_PREF_KEY = "m3.lmStudioSetupChoice.v1";
 const IMPORT_PREF_KEY = "m3.chatImportSetupChoice.v1";
+const SECURITY_AUDIT_PREF_KEY = "m3.securityAuditSetupChoice.v1";
 const PEEKABOO_APP_RELEASES_URL = "https://github.com/openclaw/Peekaboo/releases/latest";
 const PEEKABOO_INSTALL_CMD = "brew install peekaboo";
 
@@ -108,6 +110,12 @@ const STEPS = [
     title: "Import Your Chats",
     subtitle: "Optional — bring in Codex, Claude Code, ChatGPT, Claude, or Gemini history.",
     icon: ImportIcon,
+  },
+  {
+    id: "security-audit",
+    title: "Security Audit",
+    subtitle: "Optional — verify Mac & local AI privacy controls with 1-click fixes.",
+    icon: ShieldCheckIcon,
   },
   {
     id: "workflow",
@@ -202,6 +210,9 @@ export function M3SetupTutorialHost() {
   );
   const [importChoice, setImportChoice] = useState<OptionalToolChoice>(() =>
     readOptionalChoice(IMPORT_PREF_KEY),
+  );
+  const [securityAuditChoice, setSecurityAuditChoice] = useState<OptionalToolChoice>(() =>
+    readOptionalChoice(SECURITY_AUDIT_PREF_KEY),
   );
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [peekabooStatus, setPeekabooStatus] = useState<PeekabooHealthStatus | null>(null);
@@ -786,6 +797,67 @@ export function M3SetupTutorialHost() {
           ) : null}
 
           {step === 4 ? (
+            <div className="space-y-3">
+              <div className="space-y-3 rounded-2xl border p-4" style={GLASS_TILE_STYLE}>
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="space-y-0.5">
+                    <div className="text-[13px] font-semibold text-foreground">
+                      Mac &amp; Local AI Security Audit
+                    </div>
+                    <p className="text-[12px] text-foreground/70">
+                      Optional — check LM Studio logging, permissions, FileVault, and Firewall right
+                      now with 1-click fixes.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="xs"
+                      variant={securityAuditChoice === "skip" ? "secondary" : "ghost"}
+                      className="rounded-lg"
+                      onClick={() => {
+                        setSecurityAuditChoice("skip");
+                        writeOptionalChoice(SECURITY_AUDIT_PREF_KEY, "skip");
+                      }}
+                    >
+                      Skip for now
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant={securityAuditChoice === "install" ? "default" : "outline"}
+                      className="rounded-lg"
+                      onClick={() => {
+                        setSecurityAuditChoice("install");
+                        writeOptionalChoice(SECURITY_AUDIT_PREF_KEY, "install");
+                      }}
+                    >
+                      Run audit now
+                    </Button>
+                  </div>
+                </div>
+
+                {securityAuditChoice === "install" ? (
+                  <div
+                    className="border-t pt-3"
+                    style={{
+                      borderColor: "color-mix(in oklab, var(--foreground) 8%, transparent)",
+                    }}
+                  >
+                    <SecurityAuditSection compact />
+                  </div>
+                ) : (
+                  <p className="pt-0.5 text-[12px] leading-relaxed text-foreground/65">
+                    You can run this audit anytime in{" "}
+                    <strong className="font-semibold text-foreground">
+                      Settings → Sharing &amp; access
+                    </strong>
+                    .
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {step === 5 ? (
             <div className="space-y-2.5">
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <GlassFeatureTile
@@ -829,7 +901,7 @@ export function M3SetupTutorialHost() {
             </div>
           ) : null}
 
-          {step === 5 ? (
+          {step === 6 ? (
             <div className="space-y-3.5">
               <div className="divide-y rounded-2xl border" style={GLASS_TILE_STYLE}>
                 {(
