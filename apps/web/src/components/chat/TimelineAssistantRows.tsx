@@ -405,7 +405,7 @@ function LocalAssistantSpeedBadge({
       {metrics.streaming ? (
         <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-[#3A98FB]" aria-hidden />
       ) : null}
-      <span className="font-mono font-semibold text-foreground/90">
+      <span className="inline-block min-w-[9ch] text-right font-mono font-semibold text-foreground/90 tabular-nums">
         {metrics.tokensPerSecond.toFixed(1)} tok/s
       </span>
       {!metrics.streaming && metrics.ttftSeconds !== null ? (

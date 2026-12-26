@@ -162,7 +162,7 @@ export function NotificationSettings() {
             : gt`System alerts when a thread finishes, fails, or needs input or approval. Sound plays for the open chat too; system banners appear while M3 Code is unfocused.`)
         }
         control={
-          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-fit">
             <Select
               value={mode}
               disabled={requesting}
@@ -207,7 +207,7 @@ export function NotificationSettings() {
             >
               <SelectTrigger
                 size="sm"
-                className="w-full sm:w-56"
+                className="w-full sm:min-w-56"
                 aria-label={gt`Thread notifications`}
               >
                 <SelectValue>{m(NOTIFICATION_MODE_LABELS[mode])}</SelectValue>
@@ -221,7 +221,7 @@ export function NotificationSettings() {
               </SelectPopup>
             </Select>
             {hasDesktopNotifications(mode) ? (
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <div className="flex items-center justify-between gap-2">
                 <Button
                   type="button"
                   variant="outline"

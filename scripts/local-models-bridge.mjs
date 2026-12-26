@@ -37,6 +37,86 @@ const presetsDirectory = NodePath.join(NodeOS.homedir(), ".lmstudio", "config-pr
 const presetSuffix = ".preset.json";
 const maxPresetBytes = 131072;
 const run = NodeUtil.promisify(NodeChildProcess.execFile);
+let activeLoadProgress = {
+  active: false,
+  model: null,
+  percent: null,
+  updatedAt: 0,
+};
+
+function parseProgressPercent(chunk) {
+  // Strip ANSI escape codes before scanning for progress percentages like "42%" or "42.5%".
+  const clean = chunk.replace(/\u001B\[[0-9;?]*[A-Za-z]/g, " ");
+  let latest = null;
+  for (const match of clean.matchAll(/\b(\d{1,3}(?:\.\d+)?)\s*%/g)) {
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value >= 0 && value <= 100) {
+      latest = Math.round(value);
+    }
+  }
+  return latest;
+}
+
+function runLmsLoadWithProgress(lms, cliArgs, model, timeoutMs = 120_000) {
+  return new Promise((resolve, reject) => {
+    activeLoadProgress = {
+      active: true,
+      model,
+      percent: 0,
+      updatedAt: Date.now(),
+    };
+    const child = NodeChildProcess.spawn(lms, cliArgs, {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let settled = false;
+    let stderrText = "";
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      child.kill("SIGTERM");
+      activeLoadProgress = { active: false, model: null, percent: null, updatedAt: Date.now() };
+      reject(new Error("Timed out loading model."));
+    }, timeoutMs);
+
+    const onChunk = (buf) => {
+      const text = buf.toString("utf8");
+      const parsed = parseProgressPercent(text);
+      if (parsed !== null && activeLoadProgress.active && activeLoadProgress.model === model) {
+        activeLoadProgress = {
+          active: true,
+          model,
+          percent: Math.max(activeLoadProgress.percent ?? 0, parsed),
+          updatedAt: Date.now(),
+        };
+      }
+    };
+
+    child.stdout?.on("data", onChunk);
+    child.stderr?.on("data", (buf) => {
+      stderrText += buf.toString("utf8");
+      onChunk(buf);
+    });
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      activeLoadProgress = { active: false, model: null, percent: null, updatedAt: Date.now() };
+      reject(error);
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (code === 0) {
+        activeLoadProgress = { active: false, model, percent: 100, updatedAt: Date.now() };
+        resolve();
+      } else {
+        activeLoadProgress = { active: false, model: null, percent: null, updatedAt: Date.now() };
+        reject(new Error(stderrText.trim() || `lms load exited with code ${code}`));
+      }
+    });
+  });
+}
 const lmsCandidates = [
   NodePath.join(NodeOS.homedir(), ".lmstudio", "bin", "lms"),
   "/Applications/LM Studio.app/Contents/Resources/app/.webpack/lms",
@@ -337,6 +417,7 @@ const server = NodeHttp.createServer(async (request, response) => {
   const path = incoming.pathname;
   const catalog = path === "/models/catalog";
   const presets = path === "/models/chat-presets";
+  const loadProgressRoute = path === "/models/load-progress";
   const repo = /^\/models\/catalog\/([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)$/.exec(path);
   const statusRoute = /^\/models\/download\/status\/[a-zA-Z0-9_-]{1,128}$/.test(path);
   const operation = path.startsWith("/models/") ? path.slice("/models/".length) : "";
@@ -345,7 +426,8 @@ const server = NodeHttp.createServer(async (request, response) => {
       ? request.headers["access-control-request-method"]
       : request.method;
   const isRead =
-    method === "GET" && (path === "/models" || presets || statusRoute || catalog || repo !== null);
+    method === "GET" &&
+    (path === "/models" || presets || loadProgressRoute || statusRoute || catalog || repo !== null);
   const isWrite = method === "POST" && operations.has(operation);
   if (!isRead && !isWrite) {
     respond(response, 404, { error: "Unknown model operation." });
@@ -470,6 +552,10 @@ const server = NodeHttp.createServer(async (request, response) => {
   }
 
   try {
+    if (loadProgressRoute) {
+      respond(response, 200, activeLoadProgress);
+      return;
+    }
     if (presets) {
       respond(response, 200, { presets: await listChatPresets() });
       return;
@@ -536,7 +622,7 @@ const server = NodeHttp.createServer(async (request, response) => {
         if (loadOptions.ttl) {
           cliArgs.push("--ttl", String(loadOptions.ttl));
         }
-        await run(lms, cliArgs, { timeout: 120_000 });
+        await runLmsLoadWithProgress(lms, cliArgs, loadOptions.model, 120_000);
         respond(response, 200, {
           ok: true,
           model: loadOptions.model,

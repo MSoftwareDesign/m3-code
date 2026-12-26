@@ -256,13 +256,13 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
     >
       {/* Header with subtle theme-matched glow & direct actions */}
       <div
-        className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4"
+        className="flex flex-col gap-3 border-b border-border/70 px-5 py-4"
         style={{
           background:
             "radial-gradient(60% 145% at 12% 0%, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 22%, transparent), transparent 72%), color-mix(in srgb, var(--background) 45%, transparent)",
         }}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+        <div className="flex min-w-0 items-start gap-3">
           <span
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border text-foreground shadow-[0_4px_14px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.18)]"
             style={{
@@ -274,11 +274,11 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
           >
             <ShieldCheckIcon className="size-4.5" aria-hidden />
           </span>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold tracking-tight text-foreground">
               Mac &amp; Local AI Security Audit
             </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-pretty text-xs text-muted-foreground">
               {audit
                 ? failCount > 0
                   ? `${failCount} item${failCount === 1 ? "" : "s"} at risk${warnCount > 0 ? ` · ${warnCount} to review` : ""} — click Guide on any row to inspect or adjust.`

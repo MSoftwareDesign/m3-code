@@ -1047,8 +1047,9 @@ export function ComposerUsageRings({
             render={
               <span
                 data-testid="server-composer-tps-pill"
+                style={{ width: "8.25rem" }}
                 className={cn(
-                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-2xs font-mono font-semibold tabular-nums transition-colors",
+                  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 font-mono text-2xs font-semibold tabular-nums transition-colors",
                   serverTokenSpeed.streaming
                     ? "border-[#3A98FB]/50 bg-[#3A98FB]/12 text-[#3A98FB]"
                     : "border-border/70 bg-secondary/60 text-foreground/85",

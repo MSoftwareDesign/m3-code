@@ -26,10 +26,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
-import {
-  SIDE_CHAT_ACCENT_OPTIONS,
-  type SideChatAccentColor,
-} from "../chat/sideChatAccent";
+import { SIDE_CHAT_ACCENT_OPTIONS, type SideChatAccentColor } from "../chat/sideChatAccent";
 import { cn } from "~/lib/utils";
 import { ThemeLibrary } from "./ThemeSettings";
 import {
@@ -291,7 +288,11 @@ export function AppearanceSettingsPanel() {
             ) : null
           }
           control={
-            <div className="flex flex-wrap items-center justify-end gap-1.5" role="radiogroup" aria-label={gt`Side chat color`}>
+            <div
+              className="grid w-full grid-cols-3 gap-1.5 sm:w-auto"
+              role="radiogroup"
+              aria-label={gt`Side chat color`}
+            >
               {SIDE_CHAT_ACCENT_OPTIONS.map((option) => {
                 const selected = settings.sideChatAccentColor === option.id;
                 return (
@@ -305,7 +306,7 @@ export function AppearanceSettingsPanel() {
                       updateSettings({ sideChatAccentColor: option.id as SideChatAccentColor })
                     }
                     className={cn(
-                      "inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors cursor-pointer",
+                      "inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-xs font-medium transition-colors cursor-pointer",
                       selected
                         ? "border-foreground/40 bg-muted text-foreground"
                         : "border-border/60 bg-background/40 text-muted-foreground hover:bg-muted/60 hover:text-foreground",

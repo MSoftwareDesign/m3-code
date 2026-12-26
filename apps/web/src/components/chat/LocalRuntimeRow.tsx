@@ -21,19 +21,46 @@ const POLL_IDLE_MS = 15_000;
 const POLL_LOADING_MS = 1_500;
 const OPENCODE_LM_STUDIO_ID = ProviderInstanceId.make("opencode_lm_studio");
 
-function MiniProgressBar({ tone }: { readonly tone: "loading" | "unloading" }) {
+function MiniProgressBar({
+  tone,
+  percent = null,
+}: {
+  readonly tone: "loading" | "unloading";
+  readonly percent?: number | null | undefined;
+}) {
+  const determinate =
+    tone === "loading" && typeof percent === "number" && Number.isFinite(percent) && percent > 0;
+  const clamped = determinate ? Math.max(4, Math.min(100, Math.round(percent))) : null;
+
   return (
-    <span
-      role="progressbar"
-      aria-label={tone === "loading" ? "Loading local model" : "Unloading local model"}
-      className="relative inline-flex h-[4px] w-14 shrink-0 overflow-hidden rounded-full bg-foreground/12"
-    >
+    <span className="inline-flex shrink-0 items-center gap-1.5">
       <span
-        className={cn(
-          "m3-local-progress-bar h-full w-1/2 rounded-full",
-          tone === "unloading" ? "bg-amber-400" : "bg-[#3A98FB]",
+        role="progressbar"
+        aria-label={tone === "loading" ? "Loading local model" : "Unloading local model"}
+        aria-valuemin={determinate ? 0 : undefined}
+        aria-valuemax={determinate ? 100 : undefined}
+        aria-valuenow={clamped ?? undefined}
+        className="relative inline-flex h-[4px] w-16 shrink-0 overflow-hidden rounded-full bg-foreground/12"
+      >
+        {determinate && clamped !== null ? (
+          <span
+            style={{ width: `${clamped}%` }}
+            className="h-full rounded-full bg-[#3A98FB] transition-[width] duration-300 ease-out"
+          />
+        ) : (
+          <span
+            className={cn(
+              "m3-local-progress-bar h-full w-1/2 rounded-full",
+              tone === "unloading" ? "bg-amber-400" : "bg-[#3A98FB]",
+            )}
+          />
         )}
-      />
+      </span>
+      {determinate && clamped !== null ? (
+        <span className="inline-block w-[3.5ch] text-right font-mono text-2xs font-semibold text-[#3A98FB] tabular-nums">
+          {clamped}%
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -214,6 +241,7 @@ export function LocalRuntimePill({
   const configured = localModelLibraryConfigured();
   const runtimePhase = useLocalModelRuntimeStore((state) => state.phase);
   const runtimeStatusMessage = useLocalModelRuntimeStore((state) => state.statusMessage);
+  const loadProgressPercent = useLocalModelRuntimeStore((state) => state.loadProgressPercent);
   const runtimeErrorMessage = useLocalModelRuntimeStore((state) => state.errorMessage);
   const inventoryRevision = useLocalModelRuntimeStore((state) => state.inventoryRevision);
   const loadModelInBackground = useLocalModelRuntimeStore((state) => state.loadModelInBackground);
@@ -370,12 +398,17 @@ export function LocalRuntimePill({
               {isStreamingSpeed ? (
                 <span
                   data-testid="local-runtime-live-tps"
-                  className="shrink-0 font-mono text-2xs font-semibold text-[#3A98FB] tabular-nums"
+                  className="inline-block w-[9.5ch] shrink-0 text-right font-mono text-2xs font-semibold text-[#3A98FB] tabular-nums"
                 >
                   {activeTokenStream.tokensPerSecond!.toFixed(1)} tok/s
                 </span>
               ) : null}
-              {transitionTone ? <MiniProgressBar tone={transitionTone} /> : null}
+              {transitionTone ? (
+                <MiniProgressBar
+                  tone={transitionTone}
+                  percent={transitionTone === "loading" ? loadProgressPercent : null}
+                />
+              ) : null}
             </div>
           }
         />

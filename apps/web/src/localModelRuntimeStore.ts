@@ -42,6 +42,7 @@ interface LocalModelRuntimeStoreState {
   readonly phase: LocalRuntimePhase;
   readonly targetModelKey: string | null;
   readonly statusMessage: string | null;
+  readonly loadProgressPercent: number | null;
   readonly errorMessage: string | null;
   readonly inventoryRevision: number;
   readonly setIdleTtlSeconds: (seconds: number | null) => void;
@@ -62,6 +63,7 @@ export const useLocalModelRuntimeStore = create<LocalModelRuntimeStoreState>((se
   phase: "idle",
   targetModelKey: null,
   statusMessage: null,
+  loadProgressPercent: null,
   errorMessage: null,
   inventoryRevision: 0,
 
@@ -139,20 +141,47 @@ export const useLocalModelRuntimeStore = create<LocalModelRuntimeStoreState>((se
         phase: "loading",
         targetModelKey: modelKey,
         statusMessage: `Loading ${shortLabel}…`,
+        loadProgressPercent: null,
         errorMessage: null,
       });
 
-      await requestModels("/load", {
-        model: modelKey,
-        ...(contextLength !== undefined ? { context_length: contextLength } : {}),
-        ...(ttl !== null ? { ttl } : {}),
-      });
+      const pollProgress = () => {
+        if (token !== activeLoadToken) return;
+        void requestModels<{ readonly active?: boolean; readonly percent?: number | null }>(
+          "/load-progress",
+        )
+          .then((progress) => {
+            if (token !== activeLoadToken) return;
+            if (
+              progress.active &&
+              typeof progress.percent === "number" &&
+              Number.isFinite(progress.percent) &&
+              progress.percent > 0
+            ) {
+              set({ loadProgressPercent: Math.min(100, Math.round(progress.percent)) });
+            }
+          })
+          .catch(() => {});
+      };
+      const progressTimer = setInterval(pollProgress, 350);
+      pollProgress();
+
+      try {
+        await requestModels("/load", {
+          model: modelKey,
+          ...(contextLength !== undefined ? { context_length: contextLength } : {}),
+          ...(ttl !== null ? { ttl } : {}),
+        });
+      } finally {
+        clearInterval(progressTimer);
+      }
 
       if (token !== activeLoadToken) return false;
       set((state) => ({
         phase: "idle",
         targetModelKey: null,
         statusMessage: null,
+        loadProgressPercent: null,
         errorMessage: null,
         inventoryRevision: state.inventoryRevision + 1,
       }));
