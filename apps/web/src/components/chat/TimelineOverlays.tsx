@@ -1,4 +1,4 @@
-import { T } from "gt-react";
+import { T, useGT } from "gt-react";
 import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
 
 import { Button } from "../ui/button";
@@ -29,6 +29,8 @@ export function ScrollToEndButton(props: {
   readonly summary: string | null;
   readonly onScrollToEnd: () => void;
 }) {
+  const gt = useGT();
+  const label = props.summary ? `${gt`Scroll to end`} · ${props.summary}` : gt`Scroll to end`;
   return (
     <div
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
@@ -36,20 +38,15 @@ export function ScrollToEndButton(props: {
     >
       <Button
         data-scroll-to-end="true"
+        aria-label={label}
+        title={label}
         onPointerDown={(event) => event.preventDefault()}
         onClick={props.onScrollToEnd}
-        className="pointer-events-auto"
-        size="xs"
+        className="pointer-events-auto size-8 rounded-full p-0 shadow-md"
+        size="icon-sm"
         variant="glass"
       >
-        <ChevronDownIcon className="size-3.5" />
-        <T>Scroll to end</T>
-        {props.summary === null ? null : (
-          <span className="text-muted-foreground">
-            <span aria-hidden>· </span>
-            {props.summary}
-          </span>
-        )}
+        <ChevronDownIcon className="size-4" aria-hidden="true" />
       </Button>
     </div>
   );
