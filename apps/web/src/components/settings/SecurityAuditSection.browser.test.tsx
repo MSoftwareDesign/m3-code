@@ -55,14 +55,14 @@ describe("SecurityAuditSection", () => {
     try {
       await using screen = await render(<SecurityAuditSection />);
       await expect.element(screen.getByText("Mac & Local AI Security Audit")).toBeVisible();
-      await expect.element(screen.getByText("Zero LM Studio prompt logging")).toBeVisible();
+      await expect.element(screen.getByText("Private local chat logs")).toBeVisible();
       await expect.element(screen.getByText("Protected")).toBeVisible();
 
       // Failing row auto-expands with Why this matters guidance.
       await expect.element(screen.getByText(/Why this matters:/)).toBeVisible();
 
       // Passing row is also clickable to expand its Guide drawer.
-      await screen.getByText("macOS FileVault disk encryption").click();
+      await screen.getByText("Mac drive encryption (FileVault)").click();
       await expect.element(screen.getByText("Open FileVault Settings")).toBeVisible();
 
       // 1-click Fix Automatically upgrades posture to Strong Security.

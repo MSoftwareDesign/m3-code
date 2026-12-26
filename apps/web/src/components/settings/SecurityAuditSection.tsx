@@ -19,6 +19,7 @@ const DEEP_AUDIT_PROMPT =
   "Run a thorough read-only security audit on my Mac and local AI setup (LM Studio plaintext logging, CORS & loopback 127.0.0.1 binding, ~/.lmstudio and ~/.m3-code/userdata permissions, LM Link / Tailscale relay, model weight file formats .safetensors/.gguf vs pickle, M3 Code server exposure, macOS FileVault, Firewall & Stealth Mode, SIP & Gatekeeper, and active SSH/Screen Sharing daemons) and guide me step-by-step on fixing any findings.";
 
 interface AuditGuidance {
+  readonly friendlyTitle: string;
   readonly why: string;
   readonly steps: readonly string[];
   readonly systemSettingsUrl?: string;
@@ -27,66 +28,75 @@ interface AuditGuidance {
 
 const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
   "lmstudio-logging": {
-    why: "Old server-logs files can retain plaintext prompts and replies on disk even after verbose logging is disabled.",
+    friendlyTitle: "Private local chat logs",
+    why: "LM Studio can save full local prompts to log files on disk. Clearing old logs and keeping logging off ensures nothing is left behind.",
     steps: [
-      "Click Fix Automatically below to disable logSensitiveData/verbose and wipe ~/.lmstudio/server-logs.",
-      "Or manually inspect and clear ~/.lmstudio/server-logs in Finder.",
+      "Click Fix Automatically below to turn off prompt logging and clear old LM Studio log files.",
+      "Or manually inspect ~/.lmstudio/server-logs in Finder.",
     ],
   },
   "lmstudio-loopback-only": {
-    why: "Restricting LM Studio to 127.0.0.1 with CORS off prevents other devices on Wi-Fi or websites in your browser from querying local models.",
+    friendlyTitle: "This Mac only (blocked from Wi-Fi & websites)",
+    why: "Keeps your local AI models reachable only on this Mac — blocking other devices on Wi-Fi and websites open in your browser.",
     steps: [
-      "Click Fix Automatically (or verify ~/.lmstudio/.internal/http-server-config.json).",
+      "Click Fix Automatically to restrict local AI strictly to this Mac (127.0.0.1, CORS off).",
       "Keep Serve on Local Network and Enable CORS turned off in LM Studio → Developer → Server Settings.",
     ],
   },
   "lmstudio-permissions": {
-    why: "Owner-only 0700/0600 permissions prevent other local macOS accounts or background processes from reading LM Studio configs or keys.",
+    friendlyTitle: "Locked LM Studio folder",
+    why: "Locks your LM Studio settings and keys so only your macOS user account can read them.",
     steps: [
-      "Click Fix Automatically to enforce 0700 on ~/.lmstudio and 0600 on internal key files.",
+      "Click Fix Automatically to set owner-only permissions on ~/.lmstudio.",
     ],
   },
   "lmstudio-dev-plugins": {
-    why: "Disabling unverified local development plugins prevents untrusted code from executing inside LM Studio.",
+    friendlyTitle: "Unverified plugins blocked",
+    why: "Stops untrusted developer plugins from running code inside LM Studio.",
     steps: [
-      "Click Fix Automatically to set allowDevelopmentPlugins: false in ~/.lmstudio/settings.json.",
+      "Click Fix Automatically to disable unverified development plugins in LM Studio.",
     ],
   },
   "lmstudio-remote-relay": {
-    why: "Signing out of LM Studio cloud and disabling LM Link ensures no background Tailscale relay exposes your local models.",
+    friendlyTitle: "No remote cloud relay",
+    why: "Confirms LM Studio isn't signed into a cloud account or running a remote tunnel (LM Link) to your local models.",
     steps: [
       "Open LM Studio → Account and sign out if you don't use LM Link.",
-      "Quit and reopen LM Studio to ensure lmlink-connector is stopped.",
+      "Quit and reopen LM Studio to make sure no background relay is running.",
     ],
   },
   "model-weights-safe": {
-    why: ".safetensors and .gguf weights are pure tensor data, whereas pickle (.pt/.pkl/.bin) or .py files can execute arbitrary code when loaded.",
+    friendlyTitle: "Safe local model files",
+    why: "Checks that your downloaded models use safe data-only formats (.safetensors / .gguf) with no executable code scripts.",
     steps: [
       "Stick to .safetensors (MLX) or .gguf models from trusted publishers.",
-      "Inspect ~/.lmstudio/models if any flagged pickle or .py files appear.",
+      "Inspect ~/.lmstudio/models if any flagged files appear.",
     ],
   },
   "m3-server-exposure": {
-    why: "Network-accessible mode lets your phone or another Mac connect over LAN. Switching to Local-only removes LAN listeners if you don't use companion devices.",
+    friendlyTitle: "M3 local network access",
+    why: "Network-accessible mode lets your phone or another Mac connect over Wi-Fi. Switch to Local-only if you only use M3 on this Mac.",
     steps: [
       "Toggle Local-only right above in Settings → Sharing & access.",
-      "Private local chats remain isolated from cloud AI providers regardless of this setting.",
     ],
   },
   "m3-userdata-permissions": {
-    why: "Owner-only 0700 permissions protect your local chat database and provider credentials from other macOS user accounts.",
+    friendlyTitle: "Locked M3 data & credentials",
+    why: "Locks your local M3 chat database and API keys so other macOS user accounts cannot read them.",
     steps: [
-      "Click Fix Automatically to lock ~/.m3-code/userdata and ~/.m3-code/userdata/secrets to 0700.",
+      "Click Fix Automatically to set owner-only permissions on ~/.m3-code/userdata.",
     ],
   },
   "m3-ephemeral-storage": {
-    why: "Verifies M3's local-only isolation guarantees for private local sessions.",
+    friendlyTitle: "Private local isolation",
+    why: "Confirms local-only private sessions stay isolated from cloud AI providers.",
     steps: [
-      "No action required — local-only private sessions block all cloud providers automatically.",
+      "No action needed — this protection is built into M3 Code.",
     ],
   },
   "macos-filevault": {
-    why: "Full-disk encryption ensures nobody can read your local files, models, or chats if your Mac is lost or stolen.",
+    friendlyTitle: "Mac drive encryption (FileVault)",
+    why: "Encrypts your Mac's drive so nobody can read your files, models, or chats if your Mac is lost or stolen.",
     steps: [
       "Open System Settings → Privacy & Security → FileVault.",
       "Confirm FileVault is On and your recovery key is stored safely.",
@@ -96,7 +106,8 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
     systemSettingsLabel: "Open FileVault Settings",
   },
   "macos-firewall": {
-    why: "Application Firewall blocks unsolicited incoming connections, and Stealth Mode stops your Mac from responding to network probes on public Wi-Fi.",
+    friendlyTitle: "Mac Firewall & Stealth Mode",
+    why: "Blocks unsolicited incoming connections and hides your Mac from scans on public Wi-Fi.",
     steps: [
       "Open System Settings → Network → Firewall.",
       "Turn on Firewall and enable Stealth Mode under Options (AirDrop and AirPlay keep working).",
@@ -105,16 +116,18 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
     systemSettingsLabel: "Open Firewall Settings",
   },
   "macos-sip-gatekeeper": {
-    why: "System Integrity Protection and Gatekeeper stop unsigned malware from modifying macOS system files or running silently.",
+    friendlyTitle: "macOS app & system protection",
+    why: "Blocks unsigned malware and prevents apps from modifying core macOS system files.",
     steps: [
       "Open System Settings → Privacy & Security → Security.",
-      "Verify apps are allowed from App Store & Known Developers.",
+      "Confirm apps are allowed from App Store & Known Developers.",
     ],
     systemSettingsUrl: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
     systemSettingsLabel: "Open Privacy & Security",
   },
   "macos-remote-services": {
-    why: "Leaving Remote Login (SSH) or Screen Sharing enabled opens listening ports on your network.",
+    friendlyTitle: "Remote login & screen sharing",
+    why: "Checks whether SSH Remote Login or Screen Sharing are turned off when you don't need them.",
     steps: [
       "Open System Settings → General → Sharing.",
       "Turn off Remote Login and Screen Sharing unless you actively use them.",
@@ -469,7 +482,7 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
                                     : "bg-warning shadow-[0_0_8px_color-mix(in_srgb,var(--warning)_55%,transparent)]",
                               )}
                             />
-                            <span className="truncate">{check.title}</span>
+                            <span className="truncate">{guide?.friendlyTitle ?? check.title}</span>
                           </div>
                           <p className="mt-0.5 pl-4.5 text-xs text-muted-foreground">
                             {check.summary}
