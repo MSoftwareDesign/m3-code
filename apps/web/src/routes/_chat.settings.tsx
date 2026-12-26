@@ -1,14 +1,13 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { useOwnerWindow } from "../lib/ownerWindow";
 import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { Maximize2Icon, PanelRightIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import { RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 import { useCloseAppModal } from "../components/sidebar/mainAppLocation";
-import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
-import { useSettingsLayoutStore } from "../settingsLayoutStore";
 
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
@@ -152,24 +151,8 @@ function SettingsContentLayout() {
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
   const closeAppModal = useCloseAppModal();
-  const { shownTarget } = useShownThreadRouteTarget();
-  const settingsMode = useSettingsLayoutStore((state) => state.mode);
-  const toggleSettingsMode = useSettingsLayoutStore((state) => state.toggleMode);
-  const [isWide, setIsWide] = useState(() =>
-    typeof window === "undefined" ? true : window.innerWidth >= 960,
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks viewport width to match side-by-side split availability
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mql = window.matchMedia("(min-width: 960px)");
-    const update = () => setIsWide(mql.matches);
-    update();
-    mql.addEventListener("change", update);
-    return () => mql.removeEventListener("change", update);
-  }, []);
-
-  const canSplitBesideChat = shownTarget !== null && isWide;
-  const splitDocked = canSplitBesideChat && settingsMode === "split";
+  const ownerWindow = useOwnerWindow();
+  const isNativePopoutWindow = typeof window !== "undefined" && ownerWindow !== window;
 
   const contentScopeKey =
     pathname === "/settings/diagnostics" ||
@@ -178,28 +161,6 @@ function SettingsContentLayout() {
       ? environment?.environmentId
       : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
-
-  const layoutToggleButton = canSplitBesideChat ? (
-    <SharedTooltipTrigger
-      render={
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          data-testid="settings-layout-toggle"
-          aria-label={splitDocked ? gt`Expand Settings` : gt`Dock Settings beside chat`}
-          onClick={toggleSettingsMode}
-        />
-      }
-      label={splitDocked ? gt`Expand Settings` : gt`Dock beside chat`}
-      side="bottom"
-    >
-      {splitDocked ? (
-        <Maximize2Icon className="size-3.5" aria-hidden />
-      ) : (
-        <PanelRightIcon className="size-3.5" aria-hidden />
-      )}
-    </SharedTooltipTrigger>
-  ) : null;
 
   const innerContent = (
     <div className="relative flex min-h-0 flex-1">
@@ -213,8 +174,7 @@ function SettingsContentLayout() {
                 onRestored={() => setRestoreSignal((value) => value + 1)}
               />
             ) : null}
-            {layoutToggleButton}
-            {splitDocked ? (
+            {isNativePopoutWindow ? (
               <SharedTooltipTrigger
                 render={
                   <Button
@@ -243,7 +203,7 @@ function SettingsContentLayout() {
     </div>
   );
 
-  if (splitDocked) {
+  if (isNativePopoutWindow) {
     return innerContent;
   }
 

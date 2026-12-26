@@ -99,6 +99,25 @@ const TITLEBAR_DARK_SYMBOL_COLOR = "#f8fafc";
 const MAIN_WINDOW_BOUNDS_PERSIST_DEBOUNCE_MS = 500;
 // Wide enough for the right panel to sit beside the chat instead of opening as a sheet.
 const THREAD_POPOUT_SIZE = { width: 1080, height: 800 } as const;
+const SETTINGS_POPOUT_FRAME_NAME = "t3-settings-popout";
+const SETTINGS_POPOUT_SIZE = { width: 920, height: 700, minWidth: 740, minHeight: 520 } as const;
+
+function resolveCenteredSettingsPopoutBounds(
+  parentBounds: Electron.Rectangle,
+  workArea: Electron.Rectangle,
+  desiredWidth: number,
+  desiredHeight: number,
+): Electron.Rectangle {
+  const maxWidth = Math.max(480, workArea.width - 40);
+  const maxHeight = Math.max(400, workArea.height - 40);
+  const width = Math.min(desiredWidth, maxWidth);
+  const height = Math.min(desiredHeight, maxHeight);
+  const centeredX = Math.round(parentBounds.x + (parentBounds.width - width) / 2);
+  const centeredY = Math.round(parentBounds.y + (parentBounds.height - height) / 2);
+  const x = Math.min(Math.max(centeredX, workArea.x), workArea.x + workArea.width - width);
+  const y = Math.min(Math.max(centeredY, workArea.y), workArea.y + workArea.height - height);
+  return { x, y, width, height };
+}
 const DEVELOPMENT_LOAD_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000] as const;
 const RENDERER_RECOVERY_RELOAD_DELAY_MS = 500;
 const RENDERER_RECOVERY_MAX_ATTEMPTS = 3;
@@ -462,9 +481,11 @@ export const make = Effect.gen(function* () {
       direction === "reset" ? 0 : webContents.getZoomLevel() + (direction === "in" ? 0.5 : -0.5),
     );
     if (environment.platform === "darwin") syncMacosWindowButtons(window);
-    for (const popout of threadPopouts.values()) {
+    for (const [frameName, popout] of threadPopouts.entries()) {
       popout.webContents.setZoomLevel(webContents.getZoomLevel());
-      if (environment.platform === "darwin") syncMacosWindowButtons(popout);
+      if (environment.platform === "darwin" && frameName !== SETTINGS_POPOUT_FRAME_NAME) {
+        syncMacosWindowButtons(popout);
+      }
     }
     // App zoom propagates to guests; restore each preview's own zoom.
     yield* previewManager.reapplyZoom();
@@ -817,6 +838,28 @@ export const make = Effect.gen(function* () {
       if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
         return openWebLink(details);
       }
+      if (details.frameName === SETTINGS_POPOUT_FRAME_NAME) {
+        const parentBounds = window.getBounds();
+        const { workArea } = Electron.screen.getDisplayMatching(parentBounds);
+        const bounds = resolveCenteredSettingsPopoutBounds(
+          parentBounds,
+          workArea,
+          SETTINGS_POPOUT_SIZE.width,
+          SETTINGS_POPOUT_SIZE.height,
+        );
+        return {
+          action: "allow",
+          overrideBrowserWindowOptions: {
+            ...bounds,
+            minWidth: SETTINGS_POPOUT_SIZE.minWidth,
+            minHeight: SETTINGS_POPOUT_SIZE.minHeight,
+            title: "Settings",
+            autoHideMenuBar: true,
+            backgroundColor: window.getBackgroundColor(),
+            ...iconOption,
+          },
+        };
+      }
       const { workAreaSize } = Electron.screen.getDisplayMatching(window.getBounds());
       return {
         action: "allow",
@@ -893,7 +936,21 @@ export const make = Effect.gen(function* () {
       // timers and resize observers, which would freeze every pop-out it draws.
       holdBackgroundThrottlingOff(window.webContents, "thread-popouts", true);
       popout.webContents.setZoomLevel(window.webContents.getZoomLevel());
-      if (environment.platform === "darwin") {
+      if (frameName === SETTINGS_POPOUT_FRAME_NAME) {
+        if (!window.isDestroyed()) {
+          const parentBounds = window.getBounds();
+          const { workArea } = Electron.screen.getDisplayMatching(parentBounds);
+          const bounds = resolveCenteredSettingsPopoutBounds(
+            parentBounds,
+            workArea,
+            SETTINGS_POPOUT_SIZE.width,
+            SETTINGS_POPOUT_SIZE.height,
+          );
+          popout.setBounds(bounds);
+        }
+        popout.moveTop();
+        popout.focus();
+      } else if (environment.platform === "darwin") {
         syncMacosWindowButtons(popout);
         // The page that draws the pop-out runs in this window, so it hears the pop-out's state here.
         // A pop-out opened from a full screen window starts full screen without an enter event.
@@ -1433,7 +1490,29 @@ export const make = Effect.gen(function* () {
     }),
     revealThreadPopout: Effect.fn("desktop.window.revealThreadPopout")(function* (name) {
       const popout = threadPopouts.get(name);
-      if (popout && !popout.isDestroyed()) yield* electronWindow.reveal(popout);
+      if (!popout || popout.isDestroyed()) return;
+      if (name === SETTINGS_POPOUT_FRAME_NAME) {
+        const mainWindow = yield* electronWindow.main;
+        if (Option.isSome(mainWindow) && !mainWindow.value.isDestroyed()) {
+          const parentBounds = mainWindow.value.getBounds();
+          const parentDisplay = Electron.screen.getDisplayMatching(parentBounds);
+          const popoutBounds = popout.getBounds();
+          const popoutDisplay = Electron.screen.getDisplayMatching(popoutBounds);
+          if (popout.isMinimized() || popoutDisplay.id !== parentDisplay.id) {
+            if (popout.isMinimized()) popout.restore();
+            popout.setBounds(
+              resolveCenteredSettingsPopoutBounds(
+                parentBounds,
+                parentDisplay.workArea,
+                popoutBounds.width,
+                popoutBounds.height,
+              ),
+            );
+          }
+        }
+        popout.moveTop();
+      }
+      yield* electronWindow.reveal(popout);
     }),
     threadPopout: Effect.fn("desktop.window.threadPopout")(function* (name) {
       const popout = yield* Effect.sync(() => threadPopouts.get(name));
@@ -1455,8 +1534,13 @@ export const make = Effect.gen(function* () {
         syncWindowAppearance(window, titleBarOverlay, shouldUseDarkColors, environment.platform),
       );
       // Chromium makes a pop-out's window, so ElectronWindow does not know it has an overlay.
-      for (const popout of threadPopouts.values()) {
-        yield* syncWindowAppearance(popout, true, shouldUseDarkColors, environment.platform);
+      for (const [frameName, popout] of threadPopouts.entries()) {
+        yield* syncWindowAppearance(
+          popout,
+          frameName !== SETTINGS_POPOUT_FRAME_NAME,
+          shouldUseDarkColors,
+          environment.platform,
+        );
       }
     }).pipe(Effect.withSpan("desktop.window.syncAppearance")),
   });
