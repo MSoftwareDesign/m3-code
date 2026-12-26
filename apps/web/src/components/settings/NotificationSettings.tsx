@@ -162,7 +162,7 @@ export function NotificationSettings() {
             : gt`System alerts when a thread finishes, fails, or needs input or approval. Sound plays for the open chat too; system banners appear while M3 Code is unfocused.`)
         }
         control={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
             <Select
               value={mode}
               disabled={requesting}
@@ -221,27 +221,29 @@ export function NotificationSettings() {
               </SelectPopup>
             </Select>
             {hasDesktopNotifications(mode) ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={testingBanner}
-                onClick={() => void sendTestBanner()}
-              >
-                <BellIcon aria-hidden className="size-3.5" />
-                {gt`Test banner`}
-              </Button>
-            ) : null}
-            {isMacPlatform(navigator.platform) && hasDesktopNotifications(mode) ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => void openNotificationSettings()}
-              >
-                {gt`Mac Settings`}
-                <ExternalLinkIcon aria-hidden className="size-3 opacity-70" />
-              </Button>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={testingBanner}
+                  onClick={() => void sendTestBanner()}
+                >
+                  <BellIcon aria-hidden className="size-3.5" />
+                  {gt`Test banner`}
+                </Button>
+                {isMacPlatform(navigator.platform) ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void openNotificationSettings()}
+                  >
+                    {gt`Mac Settings`}
+                    <ExternalLinkIcon aria-hidden className="size-3 opacity-70" />
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
         }
