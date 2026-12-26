@@ -546,6 +546,7 @@ function LiveActivityRow({
         failed={failed}
         announceFailure={failed}
         active={animated && !shimmer}
+        iconAnimated={animated}
       />
       {showShimmer ? (
         <ActivityShimmerOverlay>
@@ -555,6 +556,7 @@ function LiveActivityRow({
             iconNode={iconNode}
             toolIcon={toolIcon}
             highlighted
+            iconAnimated={animated}
           />
         </ActivityShimmerOverlay>
       ) : null}
@@ -571,6 +573,7 @@ function LiveActivityContent({
   announceFailure = false,
   active = false,
   highlighted = false,
+  iconAnimated = false,
 }: {
   label: ReactNode;
   iconName: WorkEntryIconName | undefined;
@@ -580,6 +583,7 @@ function LiveActivityContent({
   announceFailure?: boolean;
   active?: boolean;
   highlighted?: boolean;
+  iconAnimated?: boolean;
 }) {
   const gt = useGT();
   const showTrailingFailureMark =
@@ -608,7 +612,8 @@ function LiveActivityContent({
                 icon={toolIcon}
                 fallbackName={iconName}
                 className="block size-4 shrink-0 stroke-2"
-                muted={!highlighted}
+                muted={!highlighted && !iconAnimated}
+                animated={iconAnimated}
               />
             )}
           </span>

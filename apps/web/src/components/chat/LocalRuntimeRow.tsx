@@ -9,6 +9,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { localModelLibraryConfigured, requestModels, type LocalModel } from "./LocalModelLibrary";
 import { summarizeLocalRuntime, type LocalRuntimeSnapshot } from "./localModelRuntime.logic";
+import { useLocalModelRuntimeStore } from "../../localModelRuntimeStore";
 
 interface InventoryPayload {
   readonly models: readonly LocalModel[];
@@ -24,10 +25,13 @@ function MiniProgressBar({ tone }: { readonly tone: "loading" | "unloading" }) {
     <span
       role="progressbar"
       aria-label={tone === "loading" ? "Loading local model" : "Unloading local model"}
-      className="relative inline-flex h-[3px] w-14 shrink-0 overflow-hidden rounded-full bg-foreground/10"
+      className="relative inline-flex h-[4px] w-14 shrink-0 overflow-hidden rounded-full bg-foreground/12"
     >
       <span
-        className="m3-local-progress-bar h-full w-1/2 rounded-full bg-[#3A98FB]"
+        className={cn(
+          "m3-local-progress-bar h-full w-1/2 rounded-full",
+          tone === "unloading" ? "bg-amber-400" : "bg-[#3A98FB]",
+        )}
       />
     </span>
   );
@@ -190,7 +194,9 @@ export function LocalRuntimeRow({
   );
 }
 
-/** Compact ellipse-styled pill in the composer footer showing local model loading/loaded/unloading state. */
+/** Compact ellipse-styled pill in the composer footer showing color-coded local model state:
+ * Blue = loading (+ #3A98FB progress bar), Yellow = unloading/swapping, Green = loaded, Red = error.
+ */
 export function LocalRuntimePill({
   environmentId,
   model,
@@ -205,12 +211,21 @@ export function LocalRuntimePill({
     reportFailure: false,
   });
   const configured = localModelLibraryConfigured();
+  const runtimePhase = useLocalModelRuntimeStore((state) => state.phase);
+  const runtimeStatusMessage = useLocalModelRuntimeStore((state) => state.statusMessage);
+  const runtimeErrorMessage = useLocalModelRuntimeStore((state) => state.errorMessage);
+  const inventoryRevision = useLocalModelRuntimeStore((state) => state.inventoryRevision);
+  const loadModelInBackground = useLocalModelRuntimeStore((state) => state.loadModelInBackground);
+  const clearError = useLocalModelRuntimeStore((state) => state.clearError);
   const [snapshot, setSnapshot] = useState<LocalRuntimeSnapshot | null>(null);
   const [unloading, setUnloading] = useState(false);
 
+  const isUnloadingOrSwapping = unloading || runtimePhase === "unloading";
   const isLoadingModel =
-    !unloading && loading && (snapshot === null || snapshot.state !== "loaded");
-  const pollIntervalMs = isLoadingModel || unloading ? POLL_LOADING_MS : POLL_IDLE_MS;
+    !isUnloadingOrSwapping &&
+    (runtimePhase === "loading" || (loading && (snapshot === null || snapshot.state !== "loaded")));
+  const isError = !isUnloadingOrSwapping && !isLoadingModel && runtimePhase === "error";
+  const pollIntervalMs = isLoadingModel || isUnloadingOrSwapping ? POLL_LOADING_MS : POLL_IDLE_MS;
 
   const pollOnce = useCallback(
     async (signal?: AbortSignal) => {
@@ -267,13 +282,14 @@ export function LocalRuntimePill({
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [configured, pollIntervalMs, pollOnce]);
+  }, [configured, inventoryRevision, pollIntervalMs, pollOnce]);
 
   if (!configured) return null;
 
   const handleUnload = async () => {
     if (!snapshot?.loadedInstanceId || unloading) return;
     setUnloading(true);
+    clearError();
     try {
       await requestModels("/unload", { instance_id: snapshot.loadedInstanceId });
       await pollOnce();
@@ -286,37 +302,54 @@ export function LocalRuntimePill({
     }
   };
 
-  const transitionTone = unloading ? "unloading" : isLoadingModel ? "loading" : null;
+  const handleLoadNow = () => {
+    if (!model || isLoadingModel || isUnloadingOrSwapping) return;
+    void loadModelInBackground({ modelSlugOrKey: model });
+  };
+
+  const transitionTone = isUnloadingOrSwapping ? "unloading" : isLoadingModel ? "loading" : null;
+  const visualState = isError
+    ? "error"
+    : isUnloadingOrSwapping
+      ? "unloading"
+      : isLoadingModel
+        ? "loading"
+        : (snapshot?.state ?? "checking");
+
   const dotClass =
-    transitionTone === "unloading"
-      ? "animate-pulse bg-amber-500"
-      : transitionTone === "loading"
-        ? "animate-pulse bg-emerald-500"
-        : snapshot?.state === "loaded"
-          ? "bg-emerald-500"
-          : snapshot?.state === "other_loaded"
-            ? "bg-amber-500"
+    visualState === "error"
+      ? "bg-red-500"
+      : visualState === "loading"
+        ? "animate-pulse bg-[#3A98FB]"
+        : visualState === "unloading" || visualState === "other_loaded"
+          ? "animate-pulse bg-amber-400"
+          : visualState === "loaded"
+            ? "bg-emerald-500"
             : "bg-muted-foreground/50";
 
-  const displayLabel = unloading
-    ? gt`Unloading…`
-    : isLoadingModel
-      ? gt`Loading model…`
-      : (snapshot?.value ?? gt`Checking local…`);
+  const displayLabel = isError
+    ? (runtimeStatusMessage ?? gt`Load failed`)
+    : isUnloadingOrSwapping
+      ? (runtimeStatusMessage ?? gt`Unloading…`)
+      : isLoadingModel
+        ? (runtimeStatusMessage ?? gt`Loading model…`)
+        : (snapshot?.value ?? gt`Checking local…`);
 
   return (
     <div
       data-local-runtime-pill="visible"
-      data-local-runtime-state={
-        unloading ? "unloading" : isLoadingModel ? "loading" : (snapshot?.state ?? "checking")
-      }
+      data-local-runtime-state={visualState}
       className={cn(
         "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors",
-        transitionTone === "unloading"
-          ? "border-amber-500/35 bg-amber-500/10 text-foreground"
-          : transitionTone === "loading" || snapshot?.state === "loaded"
-            ? "border-emerald-500/30 bg-emerald-500/8 text-foreground"
-            : "border-border/70 bg-secondary/60 text-foreground/85",
+        visualState === "error"
+          ? "border-red-500/45 bg-red-500/12 text-foreground"
+          : visualState === "loading"
+            ? "border-[#3A98FB]/50 bg-[#3A98FB]/12 text-foreground"
+            : visualState === "unloading" || visualState === "other_loaded"
+              ? "border-amber-400/45 bg-amber-400/10 text-foreground"
+              : visualState === "loaded"
+                ? "border-emerald-500/35 bg-emerald-500/8 text-foreground"
+                : "border-border/70 bg-secondary/60 text-foreground/85",
       )}
     >
       <Tooltip>
@@ -324,16 +357,18 @@ export function LocalRuntimePill({
           render={
             <div className="flex min-w-0 items-center gap-1.5">
               <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden />
-              <span className="max-w-32 truncate text-2xs font-medium">{displayLabel}</span>
+              <span className="max-w-36 truncate text-2xs font-medium">{displayLabel}</span>
               {transitionTone ? <MiniProgressBar tone={transitionTone} /> : null}
             </div>
           }
         />
         <TooltipPopup side="top" sideOffset={8} className="max-w-xs space-y-0.5 text-xs">
-          {unloading ? (
-            <div>{gt`Releasing model memory from LM Studio…`}</div>
+          {isError ? (
+            <div>{runtimeErrorMessage ?? gt`LM Studio failed to load this model.`}</div>
+          ) : isUnloadingOrSwapping ? (
+            <div>{gt`Releasing previous model memory from LM Studio…`}</div>
           ) : isLoadingModel ? (
-            <div>{gt`Starting LM Studio and loading the selected model into memory…`}</div>
+            <div>{gt`Loading the selected model 100% onto Apple Silicon GPU…`}</div>
           ) : snapshot ? (
             snapshot.details.map((line) => <div key={line}>{line}</div>)
           ) : (
@@ -341,7 +376,16 @@ export function LocalRuntimePill({
           )}
         </TooltipPopup>
       </Tooltip>
-      {snapshot?.loadedInstanceId && !unloading ? (
+      {isError && model ? (
+        <button
+          type="button"
+          data-testid="local-runtime-retry"
+          onClick={handleLoadNow}
+          className="ml-0.5 inline-flex h-5 cursor-pointer items-center rounded-full border border-red-500/40 bg-background/65 px-2 text-[10.5px] font-medium text-foreground transition-colors hover:bg-background"
+        >
+          {gt`Retry`}
+        </button>
+      ) : snapshot?.loadedInstanceId && !isUnloadingOrSwapping && !isLoadingModel ? (
         <button
           type="button"
           data-testid="local-runtime-unload"
@@ -349,6 +393,18 @@ export function LocalRuntimePill({
           className="ml-0.5 inline-flex h-5 cursor-pointer items-center rounded-full border border-border/60 bg-background/60 px-2 text-[10.5px] font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
         >
           {gt`Unload`}
+        </button>
+      ) : !isUnloadingOrSwapping &&
+        !isLoadingModel &&
+        model &&
+        (snapshot?.state === "unloaded" || snapshot?.state === "standby") ? (
+        <button
+          type="button"
+          data-testid="local-runtime-load"
+          onClick={handleLoadNow}
+          className="ml-0.5 inline-flex h-5 cursor-pointer items-center rounded-full border border-border/60 bg-background/60 px-2 text-[10.5px] font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+        >
+          {gt`Load`}
         </button>
       ) : null}
     </div>

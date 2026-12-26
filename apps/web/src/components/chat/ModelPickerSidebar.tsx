@@ -4,7 +4,7 @@ import { Toolbar } from "@base-ui/react/toolbar";
 import { type ProviderInstanceId } from "@t3tools/contracts";
 import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { msg, T, useMessages } from "gt-react";
-import { PlusIcon, StarIcon } from "lucide-react";
+import { CloudDownloadIcon, PlusIcon, StarIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import lmStudioLogo from "./lm-studio-logo.png";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -154,6 +154,8 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   onAddProvider?: () => void;
   onOpenLocalModels?: () => void;
   localModelsOpen?: boolean;
+  /** True when LM Studio already has its own purple provider tab in the rail for picking models. */
+  hasLmStudioModelTab?: boolean;
 }) {
   const m = useMessages();
   const showFavorites = props.showFavorites ?? true;
@@ -247,15 +249,21 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
               className={RAIL_BUTTON_CLASS_NAME}
               onClick={props.onOpenLocalModels}
               type="button"
-              aria-label={m(msg("LM Studio"))}
+              aria-label={
+                props.hasLmStudioModelTab ? m(msg("LM Studio Manager")) : m(msg("LM Studio"))
+              }
               aria-pressed={Boolean(props.localModelsOpen)}
             >
-              <img
-                src={lmStudioLogo}
-                alt=""
-                draggable={false}
-                className="size-5 shrink-0 rounded-sm"
-              />
+              {props.hasLmStudioModelTab ? (
+                <CloudDownloadIcon className="size-4.5 shrink-0" aria-hidden />
+              ) : (
+                <img
+                  src={lmStudioLogo}
+                  alt=""
+                  draggable={false}
+                  className="size-5 shrink-0 rounded-sm"
+                />
+              )}
             </Toolbar.Button>
           }
         />
@@ -264,7 +272,11 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
           sideOffset={PICKER_TOOLTIP_SIDE_OFFSET}
           align="center"
         >
-          <T>LM Studio</T>
+          {props.hasLmStudioModelTab ? (
+            <T>LM Studio Manager · Fit, Discover &amp; Setup</T>
+          ) : (
+            <T>LM Studio</T>
+          )}
         </TooltipPopup>
       </Tooltip>
     </div>

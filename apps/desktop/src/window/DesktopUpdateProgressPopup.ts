@@ -18,23 +18,32 @@ let cachedAppIconDataUri: string | null | undefined;
 function resolveAppIconDataUri(): string | null {
   if (cachedAppIconDataUri !== undefined) return cachedAppIconDataUri;
   const moduleDir = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+  const appPath = typeof Electron.app?.getAppPath === "function" ? Electron.app.getAppPath() : "";
   const resourcesPath =
     typeof process.resourcesPath === "string" && process.resourcesPath.length > 0
       ? process.resourcesPath
       : "";
-  const candidates = [
+  const pngCandidates = [
+    ...(appPath
+      ? [
+          NodePath.join(appPath, "apps", "desktop", "prod-resources", "icon.png"),
+          NodePath.join(appPath, "apps", "server", "dist", "client", "m3-app-icon.png"),
+        ]
+      : []),
     ...(resourcesPath
       ? [
           NodePath.join(resourcesPath, "resources", "icon.png"),
           NodePath.join(resourcesPath, "icon.png"),
         ]
       : []),
-    NodePath.resolve(moduleDir, "../../resources/icon.png"),
+    NodePath.resolve(moduleDir, "../prod-resources/icon.png"),
+    NodePath.resolve(moduleDir, "../resources/icon.png"),
     NodePath.resolve(moduleDir, "../../prod-resources/icon.png"),
+    NodePath.resolve(moduleDir, "../../resources/icon.png"),
     NodePath.resolve(moduleDir, "../../../web/public/m3-app-icon.png"),
     NodePath.resolve(moduleDir, "../../../../apps/web/public/m3-app-icon.png"),
   ];
-  for (const candidate of candidates) {
+  for (const candidate of pngCandidates) {
     try {
       if (NodeFS.existsSync(candidate)) {
         const bytes = NodeFS.readFileSync(candidate);
@@ -45,6 +54,20 @@ function resolveAppIconDataUri(): string | null {
       }
     } catch {
       // Try next candidate.
+    }
+  }
+  if (resourcesPath && typeof Electron.nativeImage?.createFromPath === "function") {
+    try {
+      const icnsPath = NodePath.join(resourcesPath, "icon.icns");
+      if (NodeFS.existsSync(icnsPath)) {
+        const image = Electron.nativeImage.createFromPath(icnsPath);
+        if (!image.isEmpty()) {
+          cachedAppIconDataUri = image.resize({ width: 96, height: 96 }).toDataURL();
+          return cachedAppIconDataUri;
+        }
+      }
+    } catch {
+      // Fall back to styled M3 badge below.
     }
   }
   cachedAppIconDataUri = null;

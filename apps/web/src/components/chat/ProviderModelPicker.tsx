@@ -22,6 +22,8 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { localModelLibraryConfigured } from "./LocalModelLibrary";
+import { useLocalModelRuntimeStore } from "../../localModelRuntimeStore";
+import { isLocalPrivateModelSlug } from "../../privateThreadsStore";
 import { isElectron } from "../../env";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
@@ -248,6 +250,15 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     if (showingLocalModels) {
       setIsMenuOpen(false);
       return;
+    }
+    if (isLocalPrivateModelSlug(model)) {
+      const targetOption = (props.modelOptionsByInstance.get(instanceId) ?? []).find(
+        (option) => option.slug === model,
+      );
+      void useLocalModelRuntimeStore.getState().loadModelInBackground({
+        modelSlugOrKey: model,
+        displayName: targetOption?.name,
+      });
     }
     if (!docked) {
       setIsMenuOpen(false);

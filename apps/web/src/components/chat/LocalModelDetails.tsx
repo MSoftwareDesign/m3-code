@@ -6,13 +6,13 @@ import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import type { LocalModel, requestModels } from "./LocalModelLibrary";
 import {
-  DEFAULT_LOCAL_IDLE_TTL_SECONDS,
   LOCAL_CONTEXT_PRESETS,
   LOCAL_IDLE_TTL_PRESETS,
   formatCompactTokens,
   resolveInitialContextPreset,
   safeLocalContextCap,
 } from "./localModelRuntime.logic";
+import { useLocalModelRuntimeStore } from "../../localModelRuntimeStore";
 
 export function LocalModelDetails({
   model,
@@ -46,9 +46,8 @@ export function LocalModelDetails({
   const [contextLength, setContextLength] = useState<number>(() =>
     resolveInitialContextPreset(ramBytes, model.max_context_length),
   );
-  const [idleTtlSeconds, setIdleTtlSeconds] = useState<number | null>(
-    DEFAULT_LOCAL_IDLE_TTL_SECONDS,
-  );
+  const idleTtlSeconds = useLocalModelRuntimeStore((state) => state.idleTtlSeconds);
+  const setIdleTtlSeconds = useLocalModelRuntimeStore((state) => state.setIdleTtlSeconds);
 
   const metadata = [
     [gt`Model ID`, model.key],

@@ -202,10 +202,11 @@ it("opens the LM Studio catalog and selects a downloaded model from the picker",
   });
   const onModelChange = vi.fn();
   await using screen = await render(<LocalModelsPicker onModelChange={onModelChange} />);
-  await screen.getByRole("button", { name: "LM Studio", exact: true }).click();
+  await screen.getByRole("button", { name: "LM Studio Manager", exact: true }).click();
   await expect
     .element(screen.getByRole("button", { name: "On this Mac" }))
     .toHaveAttribute("aria-pressed", "true");
+  await expect.element(screen.getByTestId("lm-studio-idle-ttl-bar")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: /Gemma 4/ })).toBeVisible();
   await expect.element(screen.getByText("2", { exact: true })).toBeVisible();
   await expect.element(screen.getByText(/M3 starts LM Studio automatically/)).toBeVisible();
@@ -281,7 +282,7 @@ it("allows selecting a freshly downloaded LM Studio model and hides embedding mo
   });
   const onModelChange = vi.fn();
   await using screen = await render(<LocalModelsPicker onModelChange={onModelChange} />);
-  await screen.getByRole("button", { name: "LM Studio", exact: true }).click();
+  await screen.getByRole("button", { name: "LM Studio Manager", exact: true }).click();
   await expect
     .element(screen.getByRole("heading", { name: "Qwen4 35B A3B", exact: true }))
     .toBeVisible();
@@ -310,7 +311,7 @@ it("searches on Enter without submitting the composer behind the picker", async 
     </form>,
   );
 
-  await page.getByRole("button", { name: "LM Studio", exact: true }).click();
+  await page.getByRole("button", { name: "LM Studio Manager", exact: true }).click();
   await page.getByRole("button", { name: "Discover" }).click();
   const search = page.getByRole("textbox", { name: "Search Hugging Face models" });
   await search.fill("phi 4");

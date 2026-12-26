@@ -5,7 +5,6 @@ import { getProjectFaviconCacheKey } from "@t3tools/shared/projectFavicon";
 import { use, useState } from "react";
 import {
   BotIcon,
-  BrainIcon,
   CheckIcon,
   CircleAlertIcon,
   EyeIcon,
@@ -80,10 +79,17 @@ export function ToolActivityIconView(props: {
   fallbackName: WorkEntryIconName;
   className: string;
   muted: boolean;
+  animated?: boolean;
 }) {
   const fallbackClassName = cn(props.className, props.muted && "opacity-70 light:brightness-60");
   if (!props.icon) {
-    return <WorkEntryIcon name={props.fallbackName} className={fallbackClassName} />;
+    return (
+      <WorkEntryIcon
+        name={props.fallbackName}
+        className={fallbackClassName}
+        animated={props.animated}
+      />
+    );
   }
   if (props.icon._tag === "website") {
     const { resolvedTheme } = use(TimelineRowCtx);
@@ -229,14 +235,64 @@ function ToolActivityImageIcon(props: {
   );
 }
 
-function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className: string }) {
+function WorkEntryIcon({
+  name,
+  className,
+  animated = false,
+}: {
+  name: WorkEntryIconName;
+  className: string;
+  animated?: boolean | undefined;
+}) {
   switch (name) {
     case "pull-request":
       return <PullRequestGlyph.pullRequest className={className} aria-hidden />;
     case "bot":
       return <BotIcon className={className} aria-hidden />;
     case "brain":
-      return <BrainIcon className={className} aria-hidden />;
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          className={cn(className, animated && "text-primary opacity-100")}
+          data-thinking-icon="precision-grid"
+          data-thinking-animated={animated ? "true" : "false"}
+          aria-hidden
+        >
+          <rect
+            className={animated ? "m3-thinking-grid-cell-1" : undefined}
+            x="4.5"
+            y="4.5"
+            width="6.2"
+            height="6.2"
+            rx="2"
+          />
+          <rect
+            className={animated ? "m3-thinking-grid-cell-2" : undefined}
+            x="13.3"
+            y="4.5"
+            width="6.2"
+            height="6.2"
+            rx="2"
+          />
+          <rect
+            className={animated ? "m3-thinking-grid-cell-3" : undefined}
+            x="13.3"
+            y="13.3"
+            width="6.2"
+            height="6.2"
+            rx="2"
+          />
+          <rect
+            className={animated ? "m3-thinking-grid-cell-4" : undefined}
+            x="4.5"
+            y="13.3"
+            width="6.2"
+            height="6.2"
+            rx="2"
+          />
+        </svg>
+      );
     case "browser":
     case "computer":
       return <BrowserAppIcon className={className} />;
@@ -247,7 +303,10 @@ function WorkEntryIcon({ name, className }: { name: WorkEntryIconName; className
     case "t3-code":
       return (
         <span
-          className={cn(className, "inline-grid shrink-0 place-items-center font-bold text-[8px] leading-none")}
+          className={cn(
+            className,
+            "inline-grid shrink-0 place-items-center font-bold text-[8px] leading-none",
+          )}
           aria-label="M3"
         >
           M3

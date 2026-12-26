@@ -3046,9 +3046,39 @@ code {
   animation: m3-local-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
+@keyframes m3-precision-grid-cell {
+  0%,
+  100% {
+    opacity: 0.24;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+.m3-thinking-grid-cell-1 {
+  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 0s;
+}
+.m3-thinking-grid-cell-2 {
+  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 0.4s;
+}
+.m3-thinking-grid-cell-3 {
+  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 0.8s;
+}
+.m3-thinking-grid-cell-4 {
+  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 1.2s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .m3-local-progress-bar {
     animation: none;
     transform: translateX(50%);
+  }
+  .m3-thinking-grid-cell-1,
+  .m3-thinking-grid-cell-2,
+  .m3-thinking-grid-cell-3,
+  .m3-thinking-grid-cell-4 {
+    animation: none;
+    opacity: 0.85;
   }
 }

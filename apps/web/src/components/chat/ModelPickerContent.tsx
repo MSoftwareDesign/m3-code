@@ -1042,13 +1042,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             selectedInstanceId={selectedInstanceId}
             onSelectInstance={handleSelectInstance}
             onFocusSearch={focusSearchInput}
-            instanceEntries={sidebarInstanceEntries.filter(
-              (entry) => entry.instanceId !== props.localModelInstanceId,
-            )}
+            instanceEntries={sidebarInstanceEntries}
             {...(!hasLocalModelsRailItem
               ? {}
               : {
                   localModelsOpen: Boolean(props.localModelsOpen),
+                  hasLmStudioModelTab:
+                    props.localModelInstanceId !== undefined &&
+                    sidebarInstanceEntries.some(
+                      (entry) => entry.instanceId === props.localModelInstanceId,
+                    ),
                   onOpenLocalModels: () => {
                     props.onLocalModelsOpenChange?.(true);
                     view.requestAnimationFrame(focusSearchInput);
@@ -1074,6 +1077,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               environmentId={props.environmentId}
               providerInstanceId={props.localModelInstanceId}
               hasProviderInstance={props.localModelInstanceId !== undefined}
+              onBackToModels={
+                props.localModelInstanceId !== undefined
+                  ? () => {
+                      props.onLocalModelsOpenChange?.(false);
+                      handleSelectInstance(props.localModelInstanceId!);
+                    }
+                  : undefined
+              }
               activeModelSlug={
                 props.localModelInstanceId !== undefined &&
                 props.activeInstanceId === props.localModelInstanceId
@@ -1368,6 +1379,27 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 onRequestClose={onRequestClose}
                 onOpenProviderSetup={onOpenProviderSetup}
               />
+              {props.localModelInstanceId !== undefined &&
+              selectedInstanceId === props.localModelInstanceId &&
+              !isSearching &&
+              hasLocalModelsRailItem ? (
+                <div className="shrink-0 border-t border-border/60 p-2">
+                  <button
+                    type="button"
+                    data-testid="open-lm-studio-manager"
+                    onClick={() => {
+                      props.onLocalModelsOpenChange?.(true);
+                      view.requestAnimationFrame(focusSearchInput);
+                    }}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-border/70 bg-background/55 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:bg-primary/10"
+                  >
+                    <span>
+                      <T>Manage, Discover &amp; Setup…</T>
+                    </span>
+                    <ChevronRightIcon aria-hidden className="size-3.5 text-muted-foreground" />
+                  </button>
+                </div>
+              ) : null}
               {props.listFooter}
             </div>
           </Combobox>

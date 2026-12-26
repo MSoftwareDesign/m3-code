@@ -1,5 +1,11 @@
 import { type EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
-import { DownloadIcon, ExternalLinkIcon, RefreshCwIcon, WrenchIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  RefreshCwIcon,
+  WrenchIcon,
+} from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -15,6 +21,8 @@ import { LocalModelDetails } from "./LocalModelDetails";
 import { ModelLoadBadge } from "./ModelLoadBadge";
 import { modelMemoryEstimate } from "./localModelCatalog.logic";
 import { LocalModelCatalog } from "./LocalModelCatalog";
+import { LOCAL_IDLE_TTL_PRESETS } from "./localModelRuntime.logic";
+import { useLocalModelRuntimeStore } from "../../localModelRuntimeStore";
 import lmStudioLogo from "./lm-studio-logo.png";
 
 export function localModelLibraryConfigured() {
@@ -95,6 +103,7 @@ function listModels(signal?: AbortSignal) {
 
 export function LocalModelLibrary({
   onUseModel,
+  onBackToModels,
   searchInputRef,
   environmentId: providedEnvironmentId,
   providerInstanceId,
@@ -103,6 +112,7 @@ export function LocalModelLibrary({
   knownModelSlugs,
 }: {
   onUseModel: (key: string) => boolean;
+  onBackToModels?: (() => void) | undefined;
   searchInputRef?: React.RefObject<HTMLInputElement | null> | undefined;
   environmentId?: EnvironmentId | null;
   providerInstanceId?: ProviderInstanceId | undefined;
@@ -111,6 +121,9 @@ export function LocalModelLibrary({
   knownModelSlugs?: ReadonlySet<string> | undefined;
 }) {
   const gt = useGT();
+  const idleTtlSeconds = useLocalModelRuntimeStore((state) => state.idleTtlSeconds);
+  const setIdleTtlSeconds = useLocalModelRuntimeStore((state) => state.setIdleTtlSeconds);
+  const bumpInventoryRevision = useLocalModelRuntimeStore((state) => state.bumpInventoryRevision);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const effectiveEnvironmentId = providedEnvironmentId ?? primaryEnvironmentId;
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
@@ -220,6 +233,7 @@ export function LocalModelLibrary({
 
   const refresh = async () => {
     setInventory(await listModels());
+    bumpInventoryRevision();
     syncProviderInventory();
   };
   const visibleModels = inventory?.models
@@ -269,6 +283,12 @@ export function LocalModelLibrary({
       description={<T>Discover, download, and run local models on this Mac.</T>}
       headerAction={
         <div className="flex items-center gap-1.5">
+          {onBackToModels ? (
+            <Button variant="outline" size="sm" onClick={onBackToModels}>
+              <ArrowLeftIcon aria-hidden className="size-3.5" />
+              <T>Models</T>
+            </Button>
+          ) : null}
           {typeof window !== "undefined" && window.desktopBridge?.openLmStudioApp ? (
             <Button
               variant="outline"
@@ -383,6 +403,38 @@ export function LocalModelLibrary({
         ) : null}
         {tab === "library" ? (
           <>
+            <div
+              data-testid="lm-studio-idle-ttl-bar"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/45 px-3 py-2 text-xs"
+            >
+              <span className="text-muted-foreground">
+                <T>Auto-unload idle after</T>
+              </span>
+              <div
+                className="flex flex-wrap items-center gap-1"
+                role="group"
+                aria-label={gt`Auto-unload idle after`}
+              >
+                {LOCAL_IDLE_TTL_PRESETS.map((preset) => {
+                  const selectedPreset = idleTtlSeconds === preset.seconds;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      aria-pressed={selectedPreset}
+                      onClick={() => setIdleTtlSeconds(preset.seconds)}
+                      className={
+                        selectedPreset
+                          ? "cursor-pointer rounded-full border border-primary/55 bg-primary/18 px-2.5 py-0.5 text-2xs font-medium text-foreground"
+                          : "cursor-pointer rounded-full border border-transparent bg-foreground/5 px-2.5 py-0.5 text-2xs font-medium text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+                      }
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <form
               className="flex flex-wrap items-end gap-2"
               onSubmit={(event) => {
