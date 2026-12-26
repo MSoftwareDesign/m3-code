@@ -23,7 +23,7 @@ function buildPopupHtml(): string {
       --fg: rgba(0, 0, 0, 0.88);
       --muted: rgba(0, 0, 0, 0.56);
       --track: rgba(0, 0, 0, 0.12);
-      --accent: #007aff;
+      --accent: #3a98fb;
       --success: #28cd41;
       --danger: #ff3b30;
       --btn-bg: rgba(0, 0, 0, 0.07);
@@ -35,7 +35,7 @@ function buildPopupHtml(): string {
         --fg: rgba(255, 255, 255, 0.92);
         --muted: rgba(255, 255, 255, 0.58);
         --track: rgba(255, 255, 255, 0.14);
-        --accent: #0a84ff;
+        --accent: #3a98fb;
         --success: #30d158;
         --danger: #ff453a;
         --btn-bg: rgba(255, 255, 255, 0.10);

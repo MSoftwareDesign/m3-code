@@ -653,7 +653,14 @@ export function M3SetupTutorialHost() {
                             <CircleAlertIcon className="size-3.5 text-amber-500" />
                             {peekabooStatus.appInstalled === false
                               ? "Install & open Peekaboo.app first"
-                              : "Permissions still needed"}
+                              : (() => {
+                                  const missing = peekabooStatus.permissions
+                                    .filter((p) => p.isRequired && !p.isGranted)
+                                    .map((p) => p.name);
+                                  return missing.length > 0
+                                    ? `${missing.join(" & ")} still needed`
+                                    : "Permissions still needed";
+                                })()}
                           </span>
                         )}
                       </div>
@@ -947,11 +954,11 @@ export function M3SetupTutorialHost() {
               >
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="text-[13px] font-semibold text-foreground">
-                    And much more inside M3 Code
+                    Settings &amp; Setup Tutorial
                   </div>
                   <p className="text-[12px] text-foreground/70">
-                    Browse the complete feature directory with direct links to every setting and
-                    tool.
+                    You can reopen this tutorial anytime or customize permissions, themes, and
+                    security in Settings.
                   </p>
                 </div>
                 <Button
@@ -960,7 +967,7 @@ export function M3SetupTutorialHost() {
                   className="rounded-xl"
                   onClick={openAllFeatures}
                 >
-                  Explore all features
+                  Open Settings
                   <ArrowRightIcon className="size-3.5" aria-hidden />
                 </Button>
               </div>

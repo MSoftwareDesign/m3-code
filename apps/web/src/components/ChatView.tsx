@@ -2738,7 +2738,8 @@ export default function ChatView(props: ChatViewProps) {
     revalidateOnReturn: isLocalDraftThread || canOverrideServerThreadEnvMode,
   });
   const workspaceModesOffered = offersWorkspaceModes({
-    isScratchProject: activeProjectIsScratch,
+    isScratchProject:
+      activeProjectIsScratch || activeProject?.title?.trim().toLowerCase() === "no project",
     isGitRepo,
     tracksGitRepositories: worktreeRepositoryChoices.tracksGitRepositories,
   });

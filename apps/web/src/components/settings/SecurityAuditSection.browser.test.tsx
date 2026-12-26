@@ -41,9 +41,11 @@ describe("SecurityAuditSection", () => {
       })),
     };
 
+    const openSystemSettings = vi.fn(async () => true);
     const prevBridge = window.desktopBridge;
     window.desktopBridge = {
       ...(prevBridge ?? ({} as never)),
+      openSystemSettings,
       runLocalSecurityAudit: vi.fn(async () => initialReport),
       hardenLocalPrivacy: vi.fn(async () => ({
         appliedSteps: ["Wiped previous plaintext LM Studio server logs."],
@@ -61,13 +63,16 @@ describe("SecurityAuditSection", () => {
       // Failing row auto-expands with Why this matters guidance.
       await expect.element(screen.getByText(/Why this matters:/)).toBeVisible();
 
-      // Passing row is also clickable to expand its Guide drawer.
+      // Passing row is also clickable to expand its Guide drawer and open the exact macOS pane.
       await screen.getByText("Mac drive encryption (FileVault)").click();
-      await expect.element(screen.getByText("Open FileVault Settings")).toBeVisible();
+      await screen.getByRole("button", { name: "Open FileVault Settings" }).click();
+      expect(openSystemSettings).toHaveBeenCalledWith("filevault");
 
-      // 1-click Fix Automatically upgrades posture to Strong Security.
+      // 1-click Fix Automatically clears the at-risk item.
       await screen.getByRole("button", { name: "Fix Automatically (1)" }).click();
-      await expect.element(screen.getByText("Strong Security")).toBeVisible();
+      await expect
+        .element(screen.getByText("All local AI, M3 isolation, and macOS checks are protected."))
+        .toBeVisible();
     } finally {
       if (prevBridge === undefined) {
         delete (window as { desktopBridge?: unknown }).desktopBridge;

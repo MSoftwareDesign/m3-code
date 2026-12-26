@@ -109,6 +109,25 @@ export function ChatTabBar({
     });
   }, [activeProjectTitle, activeThreadRef, activeThreadTitle, isServerThread, openTab]);
 
+  // Automatically close browser tabs whose threads were deleted (moved to Recently Deleted or purged)
+  // so stale ghost tabs never leave the user clicking into an empty screen.
+  useEffect(() => {
+    if (threadShells.length === 0) return;
+    const liveKeys = new Set<string>();
+    for (const shell of threadShells) {
+      if (shell.deletedAt != null) continue;
+      liveKeys.add(scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)));
+    }
+    const currentTabs = useChatTabsStore.getState().tabs;
+    for (const tab of currentTabs) {
+      if (liveKeys.has(tab.key)) continue;
+      const nextTab = closeTab(tab.key, activeKey);
+      if (tab.key === activeKey && nextTab) {
+        onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
+      }
+    }
+  }, [activeKey, closeTab, onOpenTab, threadShells]);
+
   // FLIP-animate neighboring tabs smoothly when tab order changes or an incoming pop-out tab
   // hovers into the top tab bar (and keep an actively dragged tab glued to the pointer).
   useLayoutEffect(() => {

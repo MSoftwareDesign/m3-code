@@ -1,9 +1,14 @@
-import type { LocalSecurityAuditCheck, LocalSecurityAuditReport } from "@t3tools/contracts";
+import type {
+  LocalSecurityAuditCheck,
+  LocalSecurityAuditReport,
+  SystemSettingsPane,
+} from "@t3tools/contracts";
 import {
   ChevronDownIcon,
   CopyIcon,
   CpuIcon,
   ExternalLinkIcon,
+  EyeIcon,
   LaptopIcon,
   LockIcon,
   RefreshCwIcon,
@@ -15,14 +20,14 @@ import { useCallback, useEffect, useState } from "react";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 
-const DEEP_AUDIT_PROMPT =
+export const DEEP_AUDIT_PROMPT =
   "Run a thorough read-only security audit on my Mac and local AI setup (LM Studio plaintext logging, CORS & loopback 127.0.0.1 binding, ~/.lmstudio and ~/.m3-code/userdata permissions, LM Link / Tailscale relay, model weight file formats .safetensors/.gguf vs pickle, M3 Code server exposure, macOS FileVault, Firewall & Stealth Mode, SIP & Gatekeeper, and active SSH/Screen Sharing daemons) and guide me step-by-step on fixing any findings.";
 
 interface AuditGuidance {
   readonly friendlyTitle: string;
   readonly why: string;
   readonly steps: readonly string[];
-  readonly systemSettingsUrl?: string;
+  readonly systemSettingsPane?: SystemSettingsPane;
   readonly systemSettingsLabel?: string;
 }
 
@@ -46,16 +51,12 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
   "lmstudio-permissions": {
     friendlyTitle: "Locked LM Studio folder",
     why: "Locks your LM Studio settings and keys so only your macOS user account can read them.",
-    steps: [
-      "Click Fix Automatically to set owner-only permissions on ~/.lmstudio.",
-    ],
+    steps: ["Click Fix Automatically to set owner-only permissions on ~/.lmstudio."],
   },
   "lmstudio-dev-plugins": {
     friendlyTitle: "Unverified plugins blocked",
     why: "Stops untrusted developer plugins from running code inside LM Studio.",
-    steps: [
-      "Click Fix Automatically to disable unverified development plugins in LM Studio.",
-    ],
+    steps: ["Click Fix Automatically to disable unverified development plugins in LM Studio."],
   },
   "lmstudio-remote-relay": {
     friendlyTitle: "No remote cloud relay",
@@ -76,33 +77,26 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
   "m3-server-exposure": {
     friendlyTitle: "M3 local network access",
     why: "Network-accessible mode lets your phone or another Mac connect over Wi-Fi. Switch to Local-only if you only use M3 on this Mac.",
-    steps: [
-      "Toggle Local-only right above in Settings → Sharing & access.",
-    ],
+    steps: ["Toggle Local-only right above in Settings → Sharing & access."],
   },
   "m3-userdata-permissions": {
     friendlyTitle: "Locked M3 data & credentials",
     why: "Locks your local M3 chat database and API keys so other macOS user accounts cannot read them.",
-    steps: [
-      "Click Fix Automatically to set owner-only permissions on ~/.m3-code/userdata.",
-    ],
+    steps: ["Click Fix Automatically to set owner-only permissions on ~/.m3-code/userdata."],
   },
   "m3-ephemeral-storage": {
     friendlyTitle: "Private local isolation",
     why: "Confirms local-only private sessions stay isolated from cloud AI providers.",
-    steps: [
-      "No action needed — this protection is built into M3 Code.",
-    ],
+    steps: ["No action needed — this protection is built into M3 Code."],
   },
   "macos-filevault": {
     friendlyTitle: "Mac drive encryption (FileVault)",
     why: "Encrypts your Mac's drive so nobody can read your files, models, or chats if your Mac is lost or stolen.",
     steps: [
       "Open System Settings → Privacy & Security → FileVault.",
-      "Confirm FileVault is On and your recovery key is stored safely.",
+      "Confirm FileVault is On and your recovery key is stored safely (optional if you have a workflow that needs it off).",
     ],
-    systemSettingsUrl:
-      "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_FileVault",
+    systemSettingsPane: "filevault",
     systemSettingsLabel: "Open FileVault Settings",
   },
   "macos-firewall": {
@@ -112,7 +106,7 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
       "Open System Settings → Network → Firewall.",
       "Turn on Firewall and enable Stealth Mode under Options (AirDrop and AirPlay keep working).",
     ],
-    systemSettingsUrl: "x-apple.systempreferences:com.apple.Network-Settings.extension",
+    systemSettingsPane: "firewall",
     systemSettingsLabel: "Open Firewall Settings",
   },
   "macos-sip-gatekeeper": {
@@ -122,7 +116,7 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
       "Open System Settings → Privacy & Security → Security.",
       "Confirm apps are allowed from App Store & Known Developers.",
     ],
-    systemSettingsUrl: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension",
+    systemSettingsPane: "security",
     systemSettingsLabel: "Open Privacy & Security",
   },
   "macos-remote-services": {
@@ -132,7 +126,7 @@ const CHECK_GUIDANCE: Readonly<Record<string, AuditGuidance>> = {
       "Open System Settings → General → Sharing.",
       "Turn off Remote Login and Screen Sharing unless you actively use them.",
     ],
-    systemSettingsUrl: "x-apple.systempreferences:com.apple.Sharing-Settings.extension",
+    systemSettingsPane: "sharing",
     systemSettingsLabel: "Open Sharing Settings",
   },
 };
@@ -157,8 +151,8 @@ const AUDIT_SECTIONS: ReadonlyArray<{
   },
   {
     key: "macos",
-    title: "macOS System Hardening",
-    description: "FileVault, Firewall & Stealth Mode, SIP, sharing",
+    title: "macOS System Protections",
+    description: "Optional OS controls — adjust only what fits your workflow",
     icon: LaptopIcon,
   },
 ];
@@ -180,8 +174,7 @@ function inferCategory(check: LocalSecurityAuditCheck): "local-ai" | "app" | "ma
  * Standalone Mac & Local AI Security Audit panel.
  * Embedded in Settings → Sharing & access and as an optional selectable step in the Setup Tutorial.
  * - Zero AI required for scanning or 1-click auto-fixing.
- * - Uses theme-adaptive liquid-glass surfaces, unified macOS system blue progress bar,
- *   equal-width status ellipses (Protected / Review / At Risk), and expandable Guide drawers on every row.
+ * - No pushy completion meter: each row clearly shows Protected / Review / At Risk with an expandable Guide.
  */
 export function SecurityAuditSection({ compact = false }: { readonly compact?: boolean }) {
   const [audit, setAudit] = useState<LocalSecurityAuditReport | null>(null);
@@ -189,6 +182,7 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
   const [hardening, setHardening] = useState(false);
   const [hardenNote, setHardenNote] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
 
   const runAudit = useCallback(async () => {
@@ -198,7 +192,6 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
     try {
       const report = await fn();
       setAudit(report);
-      // Auto-expand the first failing check on initial load so guidance is immediately discoverable.
       setExpandedIds((prev) => {
         if (prev.size > 0) return prev;
         const firstFail = report.checks.find((c) => c.status === "fail");
@@ -240,25 +233,13 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
     });
   };
 
-  const openSystemSettingsUrl = (url: string) => {
-    void window.desktopBridge?.openExternal(url);
+  const openSystemSettingsPane = (pane: SystemSettingsPane) => {
+    void window.desktopBridge?.openSystemSettings(pane);
   };
 
-  const passedCount = audit?.passedCount ?? 0;
-  const totalCount = audit?.totalCount ?? 0;
+  const autoFixableCount = (audit?.checks ?? []).filter((c) => c.autoFixable).length;
   const failCount = (audit?.checks ?? []).filter((c) => c.status === "fail").length;
   const warnCount = (audit?.checks ?? []).filter((c) => c.status === "warn").length;
-  const autoFixableCount = (audit?.checks ?? []).filter((c) => c.autoFixable).length;
-  const passPercent = totalCount > 0 ? Math.round((passedCount / totalCount) * 100) : 0;
-
-  const posture: "strong" | "moderate" | "unsafe" =
-    failCount > 0 ? "unsafe" : warnCount > 0 ? "moderate" : "strong";
-  const postureLabel =
-    posture === "strong"
-      ? "Strong Security"
-      : posture === "moderate"
-        ? "Needs Review"
-        : "At Risk";
 
   if (typeof window !== "undefined" && !window.desktopBridge?.runLocalSecurityAudit) {
     return null;
@@ -273,7 +254,7 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
         compact && "rounded-2xl shadow-sm",
       )}
     >
-      {/* Header with subtle theme-matched glow */}
+      {/* Header with subtle theme-matched glow & direct actions */}
       <div
         className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4"
         style={{
@@ -285,7 +266,8 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
           <span
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border text-foreground shadow-[0_4px_14px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.18)]"
             style={{
-              borderColor: "color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 42%, transparent)",
+              borderColor:
+                "color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 42%, transparent)",
               background:
                 "linear-gradient(180deg, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 20%, transparent), rgba(255,255,255,0.03))",
             }}
@@ -293,139 +275,92 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
             <ShieldCheckIcon className="size-4.5" aria-hidden />
           </span>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold tracking-tight text-foreground">
-                Mac &amp; Local AI Security Audit
-              </h2>
-              {audit ? (
-                <span
-                  className={cn(
-                    "inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold",
-                    posture === "strong"
-                      ? "border-success/30 bg-success/12 text-success"
-                      : posture === "moderate"
-                        ? "border-warning/35 bg-warning/12 text-warning"
-                        : "border-destructive/35 bg-destructive/12 text-destructive",
-                  )}
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "size-1.5 rounded-full",
-                      posture === "strong"
-                        ? "bg-success"
-                        : posture === "moderate"
-                          ? "bg-warning"
-                          : "bg-destructive",
-                    )}
-                  />
-                  {postureLabel}
-                </span>
-              ) : null}
-            </div>
+            <h2 className="text-sm font-semibold tracking-tight text-foreground">
+              Mac &amp; Local AI Security Audit
+            </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Checks LM Studio, M3 isolation, and macOS protections locally — zero AI required.
+              {audit
+                ? failCount > 0
+                  ? `${failCount} item${failCount === 1 ? "" : "s"} at risk${warnCount > 0 ? ` · ${warnCount} to review` : ""} — click Guide on any row to inspect or adjust.`
+                  : warnCount > 0
+                    ? `${warnCount} optional item${warnCount === 1 ? "" : "s"} to review — adjust only what fits your setup.`
+                    : "All local AI, M3 isolation, and macOS checks are protected."
+                : "Checks LM Studio, M3 isolation, and macOS protections locally — zero AI required."}
             </p>
           </div>
         </div>
 
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={auditing}
-          onClick={() => void runAudit()}
-          className="rounded-full"
-        >
-          <RefreshCwIcon className={cn("mr-1.5 size-3", auditing && "animate-spin")} aria-hidden />
-          {auditing ? "Scanning…" : "Re-run"}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {autoFixableCount > 0 ? (
+            <Button
+              size="xs"
+              variant="default"
+              disabled={hardening}
+              onClick={() => void handleAutoHarden()}
+              className="rounded-full text-white"
+              style={{
+                background:
+                  "linear-gradient(180deg, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 86%, #fff 14%), var(--m3-audit-accent, var(--primary)))",
+                borderColor:
+                  "color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 55%, transparent)",
+              }}
+            >
+              <SparklesIcon className="mr-1.5 size-3" aria-hidden />
+              {hardening ? "Fixing…" : `Fix Automatically (${autoFixableCount})`}
+            </Button>
+          ) : null}
+          <Button
+            size="xs"
+            variant="outline"
+            className="rounded-full"
+            onClick={() => {
+              void navigator.clipboard.writeText(DEEP_AUDIT_PROMPT);
+              setPromptCopied(true);
+              setShowPromptPreview(true);
+            }}
+          >
+            <CopyIcon className="mr-1.5 size-3" aria-hidden />
+            {promptCopied ? "Prompt Copied" : "Copy Deep AI Audit Prompt"}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            className="rounded-full"
+            onClick={() => setShowPromptPreview((v) => !v)}
+            title="Preview the Deep AI Audit Prompt"
+          >
+            <EyeIcon className="mr-1 size-3" aria-hidden />
+            {showPromptPreview ? "Hide prompt" : "View prompt"}
+          </Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={auditing}
+            onClick={() => void runAudit()}
+            className="rounded-full"
+          >
+            <RefreshCwIcon className={cn("mr-1.5 size-3", auditing && "animate-spin")} aria-hidden />
+            {auditing ? "Scanning…" : "Re-run"}
+          </Button>
+        </div>
       </div>
 
       {/* Body */}
       <div className={cn("space-y-4 p-5", compact && "space-y-3 p-4")}>
-        {/* Readiness Card with unified macOS Blue Progress Bar */}
-        <div className="rounded-2xl border border-border/80 bg-background/55 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="text-[13px] font-semibold text-foreground">
-                {audit
-                  ? posture === "strong"
-                    ? "Strong Security Verified"
-                    : autoFixableCount > 0
-                      ? `${autoFixableCount} Automated Fix${autoFixableCount === 1 ? "" : "es"} Available`
-                      : `${warnCount} Optional Review Item${warnCount === 1 ? "" : "s"}`
-                  : "Scanning Mac & Local AI setup…"}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {audit
-                  ? `${passedCount} of ${totalCount} controls protected — click Guide on any row to inspect steps or apply fixes.`
-                  : "Checking LM Studio config, permissions, FileVault, and Firewall…"}
-              </p>
+        {showPromptPreview ? (
+          <div className="space-y-2 rounded-xl border border-primary/30 bg-primary/8 px-4 py-3 text-xs leading-relaxed text-foreground">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="font-semibold">
+                {promptCopied ? "Deep AI Audit Prompt copied" : "Deep AI Audit Prompt"}
+              </strong>
+              <span className="text-[11px] text-muted-foreground">
+                Best with Gemini Pro / Claude Opus / Codex, or a local LM Studio model to stay
+                offline
+              </span>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="xs"
-                variant="default"
-                disabled={hardening || autoFixableCount === 0}
-                onClick={() => void handleAutoHarden()}
-                className="rounded-full text-white"
-                style={{
-                  background:
-                    "linear-gradient(180deg, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 86%, #fff 14%), var(--m3-audit-accent, var(--primary)))",
-                  borderColor: "color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 55%, transparent)",
-                }}
-              >
-                <SparklesIcon className="mr-1.5 size-3" aria-hidden />
-                {hardening
-                  ? "Fixing…"
-                  : autoFixableCount > 0
-                    ? `Fix Automatically (${autoFixableCount})`
-                    : "All Auto-Fixes Applied"}
-              </Button>
-              <Button
-                size="xs"
-                variant="outline"
-                className="rounded-full"
-                onClick={() => {
-                  void navigator.clipboard.writeText(DEEP_AUDIT_PROMPT);
-                  setPromptCopied(true);
-                }}
-              >
-                <CopyIcon className="mr-1.5 size-3" aria-hidden />
-                {promptCopied ? "Prompt Copied" : "Copy Deep AI Audit Prompt"}
-              </Button>
-            </div>
-          </div>
-
-          <div className="mt-3 flex items-center gap-3">
-            <div
-              role="progressbar"
-              aria-valuenow={passPercent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Security audit completion"
-              className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary shadow-[inset_0_1px_2px_rgba(0,0,0,0.28)]"
-            >
-              <div
-                className="h-full rounded-full bg-[#007aff] transition-[width] duration-300 ease-out dark:bg-[#0a84ff]"
-                style={{ width: `${passPercent}%` }}
-              />
-            </div>
-            <span className="min-w-8 text-right text-[11.5px] font-semibold text-muted-foreground tabular-nums">
-              {passPercent}%
-            </span>
-          </div>
-        </div>
-
-        {promptCopied ? (
-          <div className="rounded-xl border border-primary/35 bg-primary/10 px-4 py-2.5 text-xs leading-relaxed text-foreground">
-            <strong className="font-semibold">Deep AI Audit Prompt copied.</strong> Paste it in a
-            new chat — for the most thorough audit, pick a strong reasoning model (such as{" "}
-            <strong className="font-semibold">Gemini Pro</strong>,{" "}
-            <strong className="font-semibold">Claude Opus</strong>, or{" "}
-            <strong className="font-semibold">Codex</strong>), or run it on a{" "}
-            <strong className="font-semibold">local LM Studio model</strong> to keep the audit
-            completely offline.
+            <p className="rounded-lg border border-border/70 bg-background/70 p-2.5 font-mono text-[11px] leading-relaxed text-foreground/90 select-text">
+              {DEEP_AUDIT_PROMPT}
+            </p>
           </div>
         ) : null}
 
@@ -549,17 +484,23 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
                                 variant="default"
                                 disabled={hardening}
                                 onClick={() => void handleAutoHarden()}
-                                className="rounded-full"
+                                className="rounded-full text-white"
+                                style={{
+                                  background:
+                                    "linear-gradient(180deg, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 86%, #fff 14%), var(--m3-audit-accent, var(--primary)))",
+                                  borderColor:
+                                    "color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 55%, transparent)",
+                                }}
                               >
                                 <SparklesIcon className="mr-1.5 size-3" aria-hidden />
                                 {hardening ? "Fixing…" : "Fix Automatically"}
                               </Button>
                             ) : null}
-                            {guide?.systemSettingsUrl ? (
+                            {guide?.systemSettingsPane ? (
                               <Button
                                 size="xs"
                                 variant="outline"
-                                onClick={() => openSystemSettingsUrl(guide.systemSettingsUrl!)}
+                                onClick={() => openSystemSettingsPane(guide.systemSettingsPane!)}
                                 className="rounded-full"
                               >
                                 <ExternalLinkIcon className="mr-1.5 size-3" aria-hidden />

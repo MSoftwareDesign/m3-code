@@ -27,7 +27,7 @@ function MiniProgressBar({ tone }: { readonly tone: "loading" | "unloading" }) {
       className="relative inline-flex h-[3px] w-14 shrink-0 overflow-hidden rounded-full bg-foreground/10"
     >
       <span
-        className="m3-local-progress-bar h-full w-1/2 rounded-full bg-[#007aff] dark:bg-[#0a84ff]"
+        className="m3-local-progress-bar h-full w-1/2 rounded-full bg-[#3A98FB]"
       />
     </span>
   );

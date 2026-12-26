@@ -144,8 +144,8 @@ async function checkMacFirewallStatus(): Promise<LocalSecurityAuditCheck> {
       execFileAsync(fwBin, ["--getglobalstate"], { timeout: 3_000 }),
       execFileAsync(fwBin, ["--getstealthmode"], { timeout: 3_000 }),
     ]);
-    const fwOn = /enabled/i.test(globalRes.stdout);
-    const stealthOn = /enabled/i.test(stealthRes.stdout);
+    const fwOn = /\b(enabled|on)\b/i.test(globalRes.stdout);
+    const stealthOn = /\b(enabled|on)\b/i.test(stealthRes.stdout);
     if (fwOn && stealthOn) {
       return {
         id: "macos-firewall",
