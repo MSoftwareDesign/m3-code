@@ -265,16 +265,16 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
         className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-4"
         style={{
           background:
-            "radial-gradient(60% 145% at 12% 0%, color-mix(in srgb, var(--primary) 18%, transparent), transparent 72%), color-mix(in srgb, var(--background) 45%, transparent)",
+            "radial-gradient(60% 145% at 12% 0%, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 22%, transparent), transparent 72%), color-mix(in srgb, var(--background) 45%, transparent)",
         }}
       >
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <span
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl border text-foreground shadow-[0_4px_14px_rgba(0,0,0,0.2),inset_0_1px_0_rgba(255,255,255,0.18)]"
             style={{
-              borderColor: "color-mix(in srgb, var(--primary) 38%, transparent)",
+              borderColor: "color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 42%, transparent)",
               background:
-                "linear-gradient(180deg, color-mix(in srgb, var(--primary) 18%, transparent), rgba(255,255,255,0.03))",
+                "linear-gradient(180deg, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 20%, transparent), rgba(255,255,255,0.03))",
             }}
           >
             <ShieldCheckIcon className="size-4.5" aria-hidden />
@@ -355,7 +355,12 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
                 variant="default"
                 disabled={hardening || autoFixableCount === 0}
                 onClick={() => void handleAutoHarden()}
-                className="rounded-full"
+                className="rounded-full text-white"
+                style={{
+                  background:
+                    "linear-gradient(180deg, color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 86%, #fff 14%), var(--m3-audit-accent, var(--primary)))",
+                  borderColor: "color-mix(in srgb, var(--m3-audit-accent, var(--primary)) 55%, transparent)",
+                }}
               >
                 <SparklesIcon className="mr-1.5 size-3" aria-hidden />
                 {hardening

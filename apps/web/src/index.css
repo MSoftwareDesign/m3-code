@@ -928,6 +928,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 
   html[data-theme-id="ember"] {
+    --m3-audit-accent: #d25e28;
     --stage-art-top: oklch(0.782439 0.118806 52.569);
     --stage-art-mid: oklch(0.62863 0.15922 39.401);
     --stage-art-bottom: oklch(0.404251 0.117664 30.424);
