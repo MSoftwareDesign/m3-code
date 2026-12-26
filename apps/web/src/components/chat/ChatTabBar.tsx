@@ -20,6 +20,7 @@ import { useThreadShells } from "../../state/entities";
 import { popOutThread } from "../../threadPopoutActions";
 import { threadPopoutsSupported } from "../../threadPopoutStore";
 import { useUiStateStore } from "../../uiStateStore";
+import { resolveThreadListV2Status } from "@t3tools/client-runtime/state/thread-list";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 
 interface ChatTabBarProps {
@@ -38,6 +39,7 @@ const TAB_SLIDE_TRANSITION = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 const TAB_DOT_CLASS_NAME = {
   working: "animate-pulse bg-info",
+  waiting: "bg-amber-400",
   unread: "bg-success",
   attention: "bg-warning",
   failed: "bg-error",
@@ -467,19 +469,27 @@ export function ChatTabBar({
         const isActive = tab.key === activeKey;
         const shell = shellByKey.get(tab.key);
         const liveTitle = shell?.title?.trim() || tab.title;
-        const rawDot = shell
-          ? resolveSidebarFolderDot([
-              {
-                ...shell,
-                lastVisitedAt: resolveThreadLastVisitedAt(
-                  shell.lastVisitedAt,
-                  localLastVisitedAtById[tab.key],
-                ),
-              },
-            ])
+        const shellWithVisited = shell
+          ? {
+              ...shell,
+              lastVisitedAt: resolveThreadLastVisitedAt(
+                shell.lastVisitedAt,
+                localLastVisitedAtById[tab.key],
+              ),
+            }
           : null;
-        // Show blue dot while working, green dot when Done (unread), amber/red for attention/failed.
-        const tabDot = isActive && rawDot === "unread" ? null : rawDot;
+        const rawDot = shellWithVisited ? resolveSidebarFolderDot([shellWithVisited]) : null;
+        const listStatus = shellWithVisited ? resolveThreadListV2Status(shellWithVisited) : null;
+        // Show blue dot while working, yellow dot while waiting on a background task/wakeup,
+        // green dot when Done (unread), amber/red for attention/failed.
+        const tabDot =
+          rawDot === "failed" || rawDot === "attention" || rawDot === "working"
+            ? rawDot
+            : listStatus === "waiting"
+              ? "waiting"
+              : isActive && rawDot === "unread"
+                ? null
+                : rawDot;
         const isDraggingThis = dragState?.key === tab.key;
 
         return (
