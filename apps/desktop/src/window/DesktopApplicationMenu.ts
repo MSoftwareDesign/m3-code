@@ -21,6 +21,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import { pickCustomFrontend } from "./DesktopFrontendPicker.ts";
+import * as DesktopUpdateProgressPopup from "./DesktopUpdateProgressPopup.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
@@ -110,17 +111,23 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       defaultId: 0,
       cancelId: 1,
     });
-    if (response === 0) yield* updates.download;
+    if (response === 0) {
+      yield* DesktopUpdateProgressPopup.showNativeUpdateProgressPopup();
+      yield* updates.download;
+    }
   } else if (updateState.status === "downloading") {
-    yield* electronDialog.showMessageBox({
-      type: "info",
-      title: m(msg("Update downloading")),
-      message:
-        updateState.availableVersion === null
-          ? m(msg("A new version of M3 Code is already downloading."))
-          : m(msg`M3 Code ${{ version: updateState.availableVersion }} is already downloading.`),
-      buttons: [m(msg("OK"))],
-    });
+    const shownNativePopup = yield* DesktopUpdateProgressPopup.showNativeUpdateProgressPopup();
+    if (!shownNativePopup) {
+      yield* electronDialog.showMessageBox({
+        type: "info",
+        title: m(msg("Update downloading")),
+        message:
+          updateState.availableVersion === null
+            ? m(msg("A new version of M3 Code is already downloading."))
+            : m(msg`M3 Code ${{ version: updateState.availableVersion }} is already downloading.`),
+        buttons: [m(msg("OK"))],
+      });
+    }
   } else if (updateState.status === "downloaded") {
     const version = updateState.downloadedVersion ?? updateState.availableVersion;
     const { response } = yield* electronDialog.showMessageBox({
