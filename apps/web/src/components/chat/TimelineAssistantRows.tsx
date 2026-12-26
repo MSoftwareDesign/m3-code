@@ -54,9 +54,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   );
   const text = liveText ?? row.message.text;
   const runId = row.projectedItem?.item.runId ?? row.message.runId ?? null;
-  const isLocalRun = isLocalLmStudioRun(
-    runId ? ctx.runs.find((candidate) => candidate.id === runId) : undefined,
-  );
+  const run = runId ? ctx.runs.find((candidate) => candidate.id === runId) : undefined;
+  const isLocalRun = isLocalLmStudioRun(run);
+  const showSpeedForLocal = useLocalTokenSpeedStore((state) => state.showForLocalModels);
+  const showSpeedForServer = useLocalTokenSpeedStore((state) => state.showForServerModels);
+  const showSpeedBadge = run !== undefined && (isLocalRun ? showSpeedForLocal : showSpeedForServer);
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
@@ -114,7 +116,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
-        {!row.showAssistantMeta && runId && isLocalRun ? (
+        {!row.showAssistantMeta && runId && showSpeedBadge ? (
           <div className="mt-1.5 flex items-center">
             <LocalAssistantSpeedBadge
               runId={runId}
@@ -134,7 +136,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             liveTextLength={text.length}
             showCopyButton={row.showAssistantCopyButton}
             copyStreaming={row.assistantCopyStreaming}
-            alwaysVisible={isLocalRun}
+            alwaysVisible={showSpeedBadge}
           />
         ) : null}
       </div>
@@ -357,25 +359,38 @@ function LocalAssistantSpeedBadge({
   const ctx = use(TimelineRowCtx);
   const run = ctx.runs.find((candidate) => candidate.id === runId);
   const isLocal = isLocalLmStudioRun(run);
+  const showForLocalModels = useLocalTokenSpeedStore((state) => state.showForLocalModels);
+  const showForServerModels = useLocalTokenSpeedStore((state) => state.showForServerModels);
+  const enabled = run !== undefined && (isLocal ? showForLocalModels : showForServerModels);
   const recordProgress = useLocalTokenSpeedStore((state) => state.recordProgress);
   const metrics = useLocalTokenSpeedStore((state) => state.metricsByMessageId[messageId]);
 
   const startedAtMs = createdAt ? Date.parse(createdAt) : null;
   const completedAtMs = updatedAt ? Date.parse(updatedAt) : null;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks live local LM Studio tok/s for both composer ellipse and reply footer
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks live tok/s for enabled local and server models
   useEffect(() => {
-    if (!isLocal) return;
+    if (!enabled) return;
     recordProgress({
       messageId,
+      isLocal,
       textLength,
       streaming,
       startedAtMs,
       completedAtMs,
     });
-  }, [completedAtMs, isLocal, messageId, recordProgress, startedAtMs, streaming, textLength]);
+  }, [
+    completedAtMs,
+    enabled,
+    isLocal,
+    messageId,
+    recordProgress,
+    startedAtMs,
+    streaming,
+    textLength,
+  ]);
 
-  if (!isLocal || !metrics || metrics.tokensPerSecond === null) return null;
+  if (!enabled || !metrics || metrics.tokensPerSecond === null) return null;
 
   return (
     <span

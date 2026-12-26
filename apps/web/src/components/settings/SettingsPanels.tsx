@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { useLocalTokenSpeedStore } from "../../localTokenSpeedStore";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
@@ -1625,6 +1626,10 @@ export function ChatSettingsPanel() {
         <ToolCallVisibilityRow />
       </SettingsSection>
 
+      <SettingsSection id="response-speed" title={gt`Response speed`}>
+        <TokenSpeedVisibilityRows />
+      </SettingsSection>
+
       <SettingsSection id="screen-reader" title={gt`Screen reader`}>
         <ScreenReaderAnnouncementsRow />
         <ScreenReaderWindowTitleRow />
@@ -1641,6 +1646,43 @@ const TOOL_CALL_VISIBILITY_LABELS: Record<ToolCallVisibility, string | Msg> = {
 };
 
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
+
+function TokenSpeedVisibilityRows() {
+  const gt = useGT();
+  const showForLocalModels = useLocalTokenSpeedStore((state) => state.showForLocalModels);
+  const showForServerModels = useLocalTokenSpeedStore((state) => state.showForServerModels);
+  const setShowForLocalModels = useLocalTokenSpeedStore((state) => state.setShowForLocalModels);
+  const setShowForServerModels = useLocalTokenSpeedStore((state) => state.setShowForServerModels);
+
+  return (
+    <>
+      <SettingsRow
+        id="token-speed-local"
+        title={gt`Local models (tok/s)`}
+        description={gt`Show live and completed tokens per second for local LM Studio models in the composer pill and reply footer.`}
+        control={
+          <Switch
+            checked={showForLocalModels}
+            onCheckedChange={(checked) => setShowForLocalModels(Boolean(checked))}
+            aria-label={gt`Show tokens per second for local models`}
+          />
+        }
+      />
+      <SettingsRow
+        id="token-speed-server"
+        title={gt`Server models (tok/s)`}
+        description={gt`Show live and completed tokens per second for cloud and server models in the reply footer.`}
+        control={
+          <Switch
+            checked={showForServerModels}
+            onCheckedChange={(checked) => setShowForServerModels(Boolean(checked))}
+            aria-label={gt`Show tokens per second for server models`}
+          />
+        }
+      />
+    </>
+  );
+}
 
 function ToolCallVisibilityRow() {
   const messages = useMessages();

@@ -1,7 +1,50 @@
 import { create } from "zustand";
 
+const TOKEN_SPEED_PREFS_STORAGE_KEY = "m3code:token-speed-prefs:v1";
+
+interface TokenSpeedPrefs {
+  readonly showForLocalModels: boolean;
+  readonly showForServerModels: boolean;
+}
+
+const DEFAULT_TOKEN_SPEED_PREFS: TokenSpeedPrefs = {
+  showForLocalModels: true,
+  showForServerModels: true,
+};
+
+function readTokenSpeedPrefs(): TokenSpeedPrefs {
+  if (typeof window === "undefined") return DEFAULT_TOKEN_SPEED_PREFS;
+  try {
+    const raw = window.localStorage.getItem(TOKEN_SPEED_PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_TOKEN_SPEED_PREFS;
+    const parsed = JSON.parse(raw) as Partial<TokenSpeedPrefs>;
+    return {
+      showForLocalModels:
+        typeof parsed.showForLocalModels === "boolean"
+          ? parsed.showForLocalModels
+          : DEFAULT_TOKEN_SPEED_PREFS.showForLocalModels,
+      showForServerModels:
+        typeof parsed.showForServerModels === "boolean"
+          ? parsed.showForServerModels
+          : DEFAULT_TOKEN_SPEED_PREFS.showForServerModels,
+    };
+  } catch {
+    return DEFAULT_TOKEN_SPEED_PREFS;
+  }
+}
+
+function persistTokenSpeedPrefs(prefs: TokenSpeedPrefs): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(TOKEN_SPEED_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
 export interface LocalTokenSpeedMetrics {
   readonly messageId: string;
+  readonly isLocal: boolean;
   readonly startedAtMs: number;
   readonly firstTokenAtMs: number | null;
   readonly lastUpdateAtMs: number;
@@ -12,10 +55,15 @@ export interface LocalTokenSpeedMetrics {
 }
 
 interface LocalTokenSpeedStoreState {
+  readonly showForLocalModels: boolean;
+  readonly showForServerModels: boolean;
   readonly metricsByMessageId: Readonly<Record<string, LocalTokenSpeedMetrics>>;
   readonly activeStreamMessageId: string | null;
+  readonly setShowForLocalModels: (enabled: boolean) => void;
+  readonly setShowForServerModels: (enabled: boolean) => void;
   readonly recordProgress: (input: {
     readonly messageId: string;
+    readonly isLocal?: boolean;
     readonly textLength: number;
     readonly streaming: boolean;
     readonly startedAtMs?: number | null;
@@ -28,11 +76,40 @@ function estimateTokensFromChars(chars: number): number {
   return Math.max(1, Math.round(chars / 4));
 }
 
+const initialPrefs = readTokenSpeedPrefs();
+
 export const useLocalTokenSpeedStore = create<LocalTokenSpeedStoreState>((set, get) => ({
+  showForLocalModels: initialPrefs.showForLocalModels,
+  showForServerModels: initialPrefs.showForServerModels,
   metricsByMessageId: {},
   activeStreamMessageId: null,
 
-  recordProgress: ({ messageId, textLength, streaming, startedAtMs, completedAtMs }) => {
+  setShowForLocalModels: (enabled) => {
+    const nextPrefs: TokenSpeedPrefs = {
+      showForLocalModels: enabled,
+      showForServerModels: get().showForServerModels,
+    };
+    persistTokenSpeedPrefs(nextPrefs);
+    set({ showForLocalModels: enabled });
+  },
+
+  setShowForServerModels: (enabled) => {
+    const nextPrefs: TokenSpeedPrefs = {
+      showForLocalModels: get().showForLocalModels,
+      showForServerModels: enabled,
+    };
+    persistTokenSpeedPrefs(nextPrefs);
+    set({ showForServerModels: enabled });
+  },
+
+  recordProgress: ({
+    messageId,
+    isLocal = true,
+    textLength,
+    streaming,
+    startedAtMs,
+    completedAtMs,
+  }) => {
     if (!messageId) return;
     const nowMs = Date.now();
     const existing = get().metricsByMessageId[messageId];
@@ -81,6 +158,7 @@ export const useLocalTokenSpeedStore = create<LocalTokenSpeedStoreState>((set, g
 
     const nextEntry: LocalTokenSpeedMetrics = {
       messageId,
+      isLocal,
       startedAtMs: baseStartedAtMs,
       firstTokenAtMs,
       lastUpdateAtMs: nowMs,
@@ -90,11 +168,12 @@ export const useLocalTokenSpeedStore = create<LocalTokenSpeedStoreState>((set, g
       streaming,
     };
 
-    const nextActiveId = streaming
-      ? messageId
-      : get().activeStreamMessageId === messageId
-        ? null
-        : get().activeStreamMessageId;
+    const nextActiveId =
+      isLocal && streaming
+        ? messageId
+        : get().activeStreamMessageId === messageId
+          ? null
+          : get().activeStreamMessageId;
 
     set((state) => ({
       metricsByMessageId: {
@@ -109,8 +188,9 @@ export const useLocalTokenSpeedStore = create<LocalTokenSpeedStoreState>((set, g
 export function selectActiveLocalTokenStream(
   state: LocalTokenSpeedStoreState,
 ): LocalTokenSpeedMetrics | null {
+  if (!state.showForLocalModels) return null;
   const id = state.activeStreamMessageId;
   if (!id) return null;
   const entry = state.metricsByMessageId[id];
-  return entry?.streaming ? entry : null;
+  return entry?.isLocal && entry.streaming ? entry : null;
 }

@@ -6,6 +6,8 @@ describe("localTokenSpeedStore", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-26T08:00:00.000Z"));
     useLocalTokenSpeedStore.setState({
+      showForLocalModels: true,
+      showForServerModels: true,
       metricsByMessageId: {},
       activeStreamMessageId: null,
     });
@@ -13,6 +15,31 @@ describe("localTokenSpeedStore", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("keeps server model streams out of the local composer pill and respects toggle preferences", () => {
+    const startedAtMs = Date.now();
+    const { recordProgress, setShowForLocalModels, setShowForServerModels } =
+      useLocalTokenSpeedStore.getState();
+
+    vi.advanceTimersByTime(400);
+    recordProgress({
+      messageId: "server-msg-1",
+      isLocal: false,
+      textLength: 200,
+      streaming: true,
+      startedAtMs,
+    });
+
+    expect(selectActiveLocalTokenStream(useLocalTokenSpeedStore.getState())).toBeNull();
+    expect(useLocalTokenSpeedStore.getState().metricsByMessageId["server-msg-1"]?.isLocal).toBe(
+      false,
+    );
+
+    setShowForLocalModels(false);
+    setShowForServerModels(false);
+    expect(useLocalTokenSpeedStore.getState().showForLocalModels).toBe(false);
+    expect(useLocalTokenSpeedStore.getState().showForServerModels).toBe(false);
   });
 
   it("tracks live tok/s while streaming and preserves metrics on completion even with stale completedAtMs", () => {
