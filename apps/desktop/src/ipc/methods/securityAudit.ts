@@ -213,7 +213,9 @@ async function checkMacSipAndGatekeeper(): Promise<LocalSecurityAuditCheck> {
         autoFixable: false,
       };
     }
-    const missing = [!sipOn ? "SIP" : null, !gkOn ? "Gatekeeper" : null].filter(Boolean).join(" & ");
+    const missing = [!sipOn ? "SIP" : null, !gkOn ? "Gatekeeper" : null]
+      .filter(Boolean)
+      .join(" & ");
     return {
       id: "macos-sip-gatekeeper",
       category: "macos",
@@ -279,6 +281,49 @@ async function checkMacRemoteServices(): Promise<LocalSecurityAuditCheck> {
   };
 }
 
+const UNREDACTED_PROMPT_LOG_PATTERN =
+  /with body\s*\{|"messages"\s*:|"prompt"\s*:|"role"\s*:\s*"(?:user|assistant|system)"|"content"\s*:\s*"|<\|im_start\|>user|<\|start_header_id\|>user|<start_of_turn>user|Authorization:\s*Bearer\s+\S+|\b(?:sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{35}|ghp_[A-Za-z0-9]{20,})\b/;
+
+async function inspectServerLogsRecursive(
+  dirPath: string,
+  depth = 0,
+): Promise<{ readonly totalLogs: number; readonly promptLogCount: number }> {
+  if (depth > 4) return { totalLogs: 0, promptLogCount: 0 };
+  let totalLogs = 0;
+  let promptLogCount = 0;
+  try {
+    const entries = await NodeFSP.readdir(dirPath, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = NodePath.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        const sub = await inspectServerLogsRecursive(fullPath, depth + 1);
+        totalLogs += sub.totalLogs;
+        promptLogCount += sub.promptLogCount;
+      } else if (entry.isFile()) {
+        totalLogs += 1;
+        try {
+          const handle = await NodeFSP.open(fullPath, "r");
+          try {
+            const buf = Buffer.alloc(1024 * 1024);
+            const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+            const sample = buf.subarray(0, bytesRead).toString("utf8");
+            if (UNREDACTED_PROMPT_LOG_PATTERN.test(sample)) {
+              promptLogCount += 1;
+            }
+          } finally {
+            await handle.close();
+          }
+        } catch {
+          // Ignore unreadable individual log files.
+        }
+      }
+    }
+  } catch {
+    return { totalLogs: 0, promptLogCount: 0 };
+  }
+  return { totalLogs, promptLogCount };
+}
+
 export async function inspectLocalPrivacySecurity(
   homeDir = NodeOS.homedir(),
 ): Promise<LocalSecurityAuditReport> {
@@ -294,17 +339,19 @@ export async function inspectLocalPrivacySecurity(
 
   // 1. LM Studio plaintext prompt logging
   const httpConfig = await readJsonFileSafe(httpConfigPath);
-  const logCount = await countFilesRecursive(serverLogsDir);
+  const { totalLogs, promptLogCount } = await inspectServerLogsRecursive(serverLogsDir);
   const logsSensitive =
-    httpConfig !== null &&
-    (httpConfig.logSensitiveData === true || httpConfig.verbose === true);
-  if (!logsSensitive && logCount === 0) {
+    httpConfig !== null && (httpConfig.logSensitiveData === true || httpConfig.verbose === true);
+  if (!logsSensitive && promptLogCount === 0) {
     checks.push({
       id: "lmstudio-logging",
       category: "local-ai",
       title: "Zero LM Studio prompt logging",
       status: "pass",
-      summary: "Plaintext prompt/verbose logging is disabled and ~/.lmstudio/server-logs is empty.",
+      summary:
+        totalLogs === 0
+          ? "Plaintext prompt/verbose logging is disabled and ~/.lmstudio/server-logs is empty."
+          : `Prompt logging is disabled — ${totalLogs} diagnostic log file${totalLogs === 1 ? "" : "s"} contain only redacted metadata & timing.`,
       autoFixable: false,
     });
   } else {
@@ -314,10 +361,9 @@ export async function inspectLocalPrivacySecurity(
       title: "Zero LM Studio prompt logging",
       status: "fail",
       summary: logsSensitive
-        ? `LM Studio is logging full prompts in plaintext (${logCount} log file${logCount === 1 ? "" : "s"} on disk).`
-        : `${logCount} old plaintext log file${logCount === 1 ? "" : "s"} remain in ~/.lmstudio/server-logs.`,
-      remediation:
-        'Click "Auto-Harden" to disable logSensitiveData/verbose and wipe server-logs.',
+        ? `LM Studio is logging full prompts in plaintext (${totalLogs} log file${totalLogs === 1 ? "" : "s"} on disk).`
+        : `${promptLogCount} log file${promptLogCount === 1 ? "" : "s"} in ~/.lmstudio/server-logs contain unredacted prompt content.`,
+      remediation: 'Click "Auto-Harden" to disable logSensitiveData/verbose and wipe prompt logs.',
       autoFixable: true,
     });
   }
@@ -404,7 +450,10 @@ export async function inspectLocalPrivacySecurity(
         ? "Signed into an LM Studio cloud account (may enable LM Link / Hub sync)."
         : "Signed out of LM Studio cloud with zero remote relay processes running.",
     ...(linkRunning || signedIn
-      ? { remediation: "Sign out in LM Studio → Account and disable LM Link, then restart LM Studio." }
+      ? {
+          remediation:
+            "Sign out in LM Studio → Account and disable LM Link, then restart LM Studio.",
+        }
       : {}),
     autoFixable: false,
   });
@@ -421,7 +470,10 @@ export async function inspectLocalPrivacySecurity(
       ? `Found potentially executable model files: ${[...scan.unsafeWeights, ...scan.pythonHooks].slice(0, 4).join(", ")}.`
       : "All local models use non-executable .safetensors / .gguf weights with zero custom .py code hooks.",
     ...(hasUnsafe
-      ? { remediation: "Remove untrusted pickle (.pt/.pkl/.bin) or .py files from ~/.lmstudio/models." }
+      ? {
+          remediation:
+            "Remove untrusted pickle (.pt/.pkl/.bin) or .py files from ~/.lmstudio/models.",
+        }
       : {}),
     autoFixable: false,
   });
@@ -523,9 +575,12 @@ export async function applyLocalPrivacyHardening(
   const remainingIssues: string[] = [];
 
   if (NodeFS.existsSync(lmDir)) {
+    const preConfig = await readJsonFileSafe(httpConfigPath);
+    const wasLoggingSensitive =
+      preConfig !== null && (preConfig.logSensitiveData === true || preConfig.verbose === true);
     try {
       await NodeFSP.mkdir(internalDir, { recursive: true });
-      const httpConfig = (await readJsonFileSafe(httpConfigPath)) ?? {};
+      const httpConfig = preConfig ?? {};
       const nextHttpConfig = {
         ...httpConfig,
         logSensitiveData: false,
@@ -536,7 +591,9 @@ export async function applyLocalPrivacyHardening(
       await NodeFSP.writeFile(httpConfigPath, `${JSON.stringify(nextHttpConfig, null, 2)}\n`, {
         mode: 0o600,
       });
-      appliedSteps.push("Disabled plaintext prompt/verbose logging and enforced 127.0.0.1 loopback.");
+      appliedSteps.push(
+        "Disabled plaintext prompt/verbose logging and enforced 127.0.0.1 loopback.",
+      );
     } catch (error) {
       remainingIssues.push(
         `Could not update http-server-config.json: ${error instanceof Error ? error.message : String(error)}`,
@@ -544,12 +601,13 @@ export async function applyLocalPrivacyHardening(
     }
 
     try {
-      if (NodeFS.existsSync(serverLogsDir)) {
+      const { promptLogCount } = await inspectServerLogsRecursive(serverLogsDir);
+      if (NodeFS.existsSync(serverLogsDir) && (wasLoggingSensitive || promptLogCount > 0)) {
         const entries = await NodeFSP.readdir(serverLogsDir);
         for (const entry of entries) {
           await NodeFSP.rm(NodePath.join(serverLogsDir, entry), { recursive: true, force: true });
         }
-        appliedSteps.push("Wiped previous plaintext LM Studio server logs.");
+        appliedSteps.push("Wiped previous plaintext LM Studio prompt logs.");
       }
     } catch (error) {
       remainingIssues.push(

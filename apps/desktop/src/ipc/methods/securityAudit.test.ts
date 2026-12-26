@@ -63,10 +63,7 @@ describe("Local Security Audit & Privacy Hardening", () => {
       assert.isAtLeast(hardened.appliedSteps.length, 4);
       assert.equal(hardened.remainingIssues.length, 0);
       assert.equal(hardened.report.readyForPrivacyMode, true);
-      assert.equal(
-        hardened.report.checks.find((c) => c.id === "lmstudio-logging")?.status,
-        "pass",
-      );
+      assert.equal(hardened.report.checks.find((c) => c.id === "lmstudio-logging")?.status, "pass");
       assert.equal(
         hardened.report.checks.find((c) => c.id === "lmstudio-loopback-only")?.status,
         "pass",
@@ -91,6 +88,40 @@ describe("Local Security Audit & Privacy Hardening", () => {
         hardened.report.checks.find((c) => c.id === "m3-ephemeral-storage")?.status,
         "pass",
       );
+    } finally {
+      await NodeFSP.rm(fakeHome, { recursive: true, force: true });
+    }
+  });
+
+  it("passes when LM Studio server-logs only contain redacted diagnostic metadata", async () => {
+    const fakeHome = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-sec-audit-meta-"));
+    try {
+      const lmDir = NodePath.join(fakeHome, ".lmstudio");
+      const internalDir = NodePath.join(lmDir, ".internal");
+      const logsDir = NodePath.join(lmDir, "server-logs", "2026-12");
+      await NodeFSP.mkdir(internalDir, { recursive: true });
+      await NodeFSP.mkdir(logsDir, { recursive: true });
+      await NodeFSP.writeFile(
+        NodePath.join(internalDir, "http-server-config.json"),
+        JSON.stringify({ logSensitiveData: false, verbose: false }),
+      );
+      await NodeFSP.writeFile(
+        NodePath.join(logsDir, "2026-12-26.1.log"),
+        "[2026-12-26 12:52:56][DEBUG] Received request: POST to /api/v1/models/unload with body [Sensitive]\n",
+      );
+
+      const report = await inspectLocalPrivacySecurity(fakeHome);
+      const logCheck = report.checks.find((c) => c.id === "lmstudio-logging");
+      assert.equal(logCheck?.status, "pass");
+      assert.include(logCheck?.summary ?? "", "redacted metadata");
+
+      // Adding unredacted prompt content should trigger fail
+      await NodeFSP.writeFile(
+        NodePath.join(logsDir, "2026-12-26.2.log"),
+        '{"messages":[{"role":"user","content":"secret"}]}',
+      );
+      const afterLeak = await inspectLocalPrivacySecurity(fakeHome);
+      assert.equal(afterLeak.checks.find((c) => c.id === "lmstudio-logging")?.status, "fail");
     } finally {
       await NodeFSP.rm(fakeHome, { recursive: true, force: true });
     }
