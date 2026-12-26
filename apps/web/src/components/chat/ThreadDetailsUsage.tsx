@@ -839,6 +839,7 @@ export function ComposerUsageRings({
   const now = Date.parse(`${nowMinute}:00Z`);
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const serverTokenSpeed = useLocalTokenSpeedStore(selectServerComposerTokenSpeed);
 
   if (isLocalProviderOrModel(providerInstanceId, model) && environmentId) {
     return <LocalRuntimePill environmentId={environmentId} model={model} loading={loading} />;
@@ -948,8 +949,6 @@ export function ComposerUsageRings({
       resetText,
     });
   }
-
-  const serverTokenSpeed = useLocalTokenSpeedStore(selectServerComposerTokenSpeed);
 
   if (items.length === 0 && serverTokenSpeed === null) return null;
 
