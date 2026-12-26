@@ -10,6 +10,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { localModelLibraryConfigured, requestModels, type LocalModel } from "./LocalModelLibrary";
 import { summarizeLocalRuntime, type LocalRuntimeSnapshot } from "./localModelRuntime.logic";
 import { useLocalModelRuntimeStore } from "../../localModelRuntimeStore";
+import { selectActiveLocalTokenStream, useLocalTokenSpeedStore } from "../../localTokenSpeedStore";
 
 interface InventoryPayload {
   readonly models: readonly LocalModel[];
@@ -217,6 +218,7 @@ export function LocalRuntimePill({
   const inventoryRevision = useLocalModelRuntimeStore((state) => state.inventoryRevision);
   const loadModelInBackground = useLocalModelRuntimeStore((state) => state.loadModelInBackground);
   const clearError = useLocalModelRuntimeStore((state) => state.clearError);
+  const activeTokenStream = useLocalTokenSpeedStore(selectActiveLocalTokenStream);
   const [snapshot, setSnapshot] = useState<LocalRuntimeSnapshot | null>(null);
   const [unloading, setUnloading] = useState(false);
 
@@ -316,10 +318,17 @@ export function LocalRuntimePill({
         ? "loading"
         : (snapshot?.state ?? "checking");
 
+  const isStreamingSpeed =
+    !isError &&
+    !isUnloadingOrSwapping &&
+    !isLoadingModel &&
+    activeTokenStream !== null &&
+    activeTokenStream.tokensPerSecond !== null;
+
   const dotClass =
     visualState === "error"
       ? "bg-red-500"
-      : visualState === "loading"
+      : visualState === "loading" || isStreamingSpeed
         ? "animate-pulse bg-[#3A98FB]"
         : visualState === "unloading" || visualState === "other_loaded"
           ? "animate-pulse bg-amber-400"
@@ -358,6 +367,14 @@ export function LocalRuntimePill({
             <div className="flex min-w-0 items-center gap-1.5">
               <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden />
               <span className="max-w-36 truncate text-2xs font-medium">{displayLabel}</span>
+              {isStreamingSpeed ? (
+                <span
+                  data-testid="local-runtime-live-tps"
+                  className="shrink-0 font-mono text-2xs font-semibold text-[#3A98FB] tabular-nums"
+                >
+                  {activeTokenStream.tokensPerSecond!.toFixed(1)} tok/s
+                </span>
+              ) : null}
               {transitionTone ? <MiniProgressBar tone={transitionTone} /> : null}
             </div>
           }

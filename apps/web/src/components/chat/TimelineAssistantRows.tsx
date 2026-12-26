@@ -1,4 +1,6 @@
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
+import { isLocalPrivateModelSlug } from "../../privateThreadsStore";
+import { useLocalTokenSpeedStore } from "../../localTokenSpeedStore";
 import {
   clearReadAloudHover,
   hoverReadAloudWord,
@@ -11,7 +13,7 @@ import { MessageId, ProviderDriverKind, type RunId, type TurnItemId } from "@t3t
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
 import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
 import { T, useGT, useMessages } from "gt-react";
-import { use, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, ReplyIcon } from "lucide-react";
@@ -283,7 +285,79 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem?.item.runId ? (
         <AssistantRunModelAttribution runId={projectedItem.item.runId} />
       ) : null}
+      {projectedItem?.item.runId ? (
+        <LocalAssistantSpeedBadge
+          runId={projectedItem.item.runId}
+          messageId={message.id}
+          textLength={message.text?.length ?? 0}
+          streaming={Boolean(message.streaming)}
+          createdAt={message.createdAt}
+          updatedAt={message.updatedAt}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function LocalAssistantSpeedBadge({
+  runId,
+  messageId,
+  textLength,
+  streaming,
+  createdAt,
+  updatedAt,
+}: {
+  readonly runId: RunId;
+  readonly messageId: string;
+  readonly textLength: number;
+  readonly streaming: boolean;
+  readonly createdAt?: string | null | undefined;
+  readonly updatedAt?: string | null | undefined;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const run = ctx.runs.find((candidate) => candidate.id === runId);
+  const isLocal = isLocalPrivateModelSlug(run?.modelSelection.model);
+  const recordProgress = useLocalTokenSpeedStore((state) => state.recordProgress);
+  const metrics = useLocalTokenSpeedStore((state) => state.metricsByMessageId[messageId]);
+
+  const startedAtMs = createdAt ? Date.parse(createdAt) : null;
+  const completedAtMs = updatedAt ? Date.parse(updatedAt) : null;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks live local LM Studio tok/s for both composer ellipse and reply footer
+  useEffect(() => {
+    if (!isLocal) return;
+    recordProgress({
+      messageId,
+      textLength,
+      streaming,
+      startedAtMs,
+      completedAtMs,
+    });
+  }, [completedAtMs, isLocal, messageId, recordProgress, startedAtMs, streaming, textLength]);
+
+  if (!isLocal || !metrics || metrics.tokensPerSecond === null) return null;
+
+  return (
+    <span
+      data-testid="local-reply-tps"
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs tabular-nums",
+        metrics.streaming
+          ? "border-[#3A98FB]/45 bg-[#3A98FB]/12 text-foreground"
+          : "border-border/70 bg-background/55 text-muted-foreground",
+      )}
+    >
+      {metrics.streaming ? (
+        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-[#3A98FB]" aria-hidden />
+      ) : null}
+      <span className="font-mono font-semibold text-foreground/90">
+        {metrics.tokensPerSecond.toFixed(1)} tok/s
+      </span>
+      {!metrics.streaming && metrics.ttftSeconds !== null ? (
+        <span className="opacity-70">· {metrics.ttftSeconds.toFixed(1)}s first</span>
+      ) : null}
+      <span className="opacity-70">· {metrics.outputTokens} tok</span>
+    </span>
   );
 }
 

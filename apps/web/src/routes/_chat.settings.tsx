@@ -1,10 +1,14 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { RotateCcwIcon } from "lucide-react";
+import { Maximize2Icon, PanelRightIcon, RotateCcwIcon, XIcon } from "lucide-react";
 import { Button } from "../components/ui/button";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
+import { useCloseAppModal } from "../components/sidebar/mainAppLocation";
+import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { useSettingsLayoutStore } from "../settingsLayoutStore";
 
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
@@ -147,6 +151,26 @@ function SettingsContentLayout() {
   const navPathname = useLocation({ select: (location) => location.pathname });
   const pathname = useRenderedSettingsPathname();
   const { search, environment } = useSettingsScope();
+  const closeAppModal = useCloseAppModal();
+  const { shownTarget } = useShownThreadRouteTarget();
+  const settingsMode = useSettingsLayoutStore((state) => state.mode);
+  const toggleSettingsMode = useSettingsLayoutStore((state) => state.toggleMode);
+  const [isWide, setIsWide] = useState(() =>
+    typeof window === "undefined" ? true : window.innerWidth >= 960,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks viewport width to match side-by-side split availability
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mql = window.matchMedia("(min-width: 960px)");
+    const update = () => setIsWide(mql.matches);
+    update();
+    mql.addEventListener("change", update);
+    return () => mql.removeEventListener("change", update);
+  }, []);
+
+  const canSplitBesideChat = shownTarget !== null && isWide;
+  const splitDocked = canSplitBesideChat && settingsMode === "split";
+
   const contentScopeKey =
     pathname === "/settings/diagnostics" ||
     pathname === "/settings/providers" ||
@@ -155,31 +179,75 @@ function SettingsContentLayout() {
       : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
 
-  return (
-    <AppRouteModal label={gt`Settings`}>
-      <div className="relative flex min-h-0 flex-1">
-        <SettingsSidebarNav pathname={navPathname} />
-        <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
-            <SettingsBreadcrumb pathname={pathname} />
-            <div className="ms-auto flex shrink-0 items-center gap-1">
-              {pathname === "/settings/general" ? (
-                <RestoreDeviceDefaultsButton
-                  onRestored={() => setRestoreSignal((value) => value + 1)}
-                />
-              ) : null}
+  const layoutToggleButton = canSplitBesideChat ? (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          data-testid="settings-layout-toggle"
+          aria-label={splitDocked ? gt`Expand Settings` : gt`Dock Settings beside chat`}
+          onClick={toggleSettingsMode}
+        />
+      }
+      label={splitDocked ? gt`Expand Settings` : gt`Dock beside chat`}
+      side="bottom"
+    >
+      {splitDocked ? (
+        <Maximize2Icon className="size-3.5" aria-hidden />
+      ) : (
+        <PanelRightIcon className="size-3.5" aria-hidden />
+      )}
+    </SharedTooltipTrigger>
+  ) : null;
+
+  const innerContent = (
+    <div className="relative flex min-h-0 flex-1">
+      <SettingsSidebarNav pathname={navPathname} />
+      <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
+          <SettingsBreadcrumb pathname={pathname} />
+          <div className="ms-auto flex shrink-0 items-center gap-1">
+            {pathname === "/settings/general" ? (
+              <RestoreDeviceDefaultsButton
+                onRestored={() => setRestoreSignal((value) => value + 1)}
+              />
+            ) : null}
+            {layoutToggleButton}
+            {splitDocked ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={gt`Close Settings`}
+                    onClick={() => void closeAppModal()}
+                  />
+                }
+                label={gt`Close Settings`}
+                side="bottom"
+              >
+                <XIcon className="size-4" aria-hidden />
+              </SharedTooltipTrigger>
+            ) : (
               <AppRouteModalClose />
-            </div>
-          </header>
-          <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
-            <SettingsScopeBoundary pathname={pathname}>
-              <Outlet />
-            </SettingsScopeBoundary>
+            )}
           </div>
+        </header>
+        <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
+          <SettingsScopeBoundary pathname={pathname}>
+            <Outlet />
+          </SettingsScopeBoundary>
         </div>
       </div>
-    </AppRouteModal>
+    </div>
   );
+
+  if (splitDocked) {
+    return innerContent;
+  }
+
+  return <AppRouteModal label={gt`Settings`}>{innerContent}</AppRouteModal>;
 }
 
 function SettingsRouteLayout() {
