@@ -53,6 +53,10 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const runId = row.projectedItem?.item.runId ?? row.message.runId ?? null;
+  const isLocalRun = isLocalLmStudioRun(
+    runId ? ctx.runs.find((candidate) => candidate.id === runId) : undefined,
+  );
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
     !row.message.streaming && !row.suppressEmptyResponse && text.trim().length === 0
@@ -110,13 +114,27 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             <AssistantStatusBadge status="interrupted" />
           </div>
         ) : null}
+        {!row.showAssistantMeta && runId && isLocalRun ? (
+          <div className="mt-1.5 flex items-center">
+            <LocalAssistantSpeedBadge
+              runId={runId}
+              messageId={row.message.id}
+              textLength={text.length}
+              streaming={Boolean(row.message.streaming)}
+              createdAt={row.message.createdAt}
+              updatedAt={row.message.updatedAt}
+            />
+          </div>
+        ) : null}
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
             className="mt-1.5"
             projectedItem={row.projectedItem}
             message={row.message}
+            liveTextLength={text.length}
             showCopyButton={row.showAssistantCopyButton}
             copyStreaming={row.assistantCopyStreaming}
+            alwaysVisible={isLocalRun}
           />
         ) : null}
       </div>
@@ -233,6 +251,7 @@ function AssistantMessageMeta({
   className,
   projectedItem,
   message,
+  liveTextLength,
   showCopyButton,
   copyStreaming,
   alwaysVisible = false,
@@ -240,12 +259,14 @@ function AssistantMessageMeta({
   className?: string;
   projectedItem?: Extract<TimelineRow, { kind: "message" }>["projectedItem"];
   message: ChatMessage;
+  liveTextLength?: number;
   showCopyButton: boolean;
   copyStreaming: boolean;
   alwaysVisible?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
   const m = useMessages();
+  const runId = projectedItem?.item.runId ?? message.runId ?? null;
 
   return (
     <div
@@ -285,17 +306,36 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem?.item.runId ? (
         <AssistantRunModelAttribution runId={projectedItem.item.runId} />
       ) : null}
-      {projectedItem?.item.runId ? (
+      {runId ? (
         <LocalAssistantSpeedBadge
-          runId={projectedItem.item.runId}
+          runId={runId}
           messageId={message.id}
-          textLength={message.text?.length ?? 0}
+          textLength={liveTextLength ?? message.text?.length ?? 0}
           streaming={Boolean(message.streaming)}
           createdAt={message.createdAt}
           updatedAt={message.updatedAt}
         />
       ) : null}
     </div>
+  );
+}
+
+function isLocalLmStudioRun(
+  run:
+    | {
+        readonly providerInstanceId?: string | null;
+        readonly modelSelection: {
+          readonly model?: string | null;
+          readonly instanceId?: string | null;
+        };
+      }
+    | undefined,
+): boolean {
+  if (!run) return false;
+  return (
+    isLocalPrivateModelSlug(run.modelSelection.model) ||
+    run.providerInstanceId === "opencode_lm_studio" ||
+    run.modelSelection.instanceId === "opencode_lm_studio"
   );
 }
 
@@ -316,7 +356,7 @@ function LocalAssistantSpeedBadge({
 }) {
   const ctx = use(TimelineRowCtx);
   const run = ctx.runs.find((candidate) => candidate.id === runId);
-  const isLocal = isLocalPrivateModelSlug(run?.modelSelection.model);
+  const isLocal = isLocalLmStudioRun(run);
   const recordProgress = useLocalTokenSpeedStore((state) => state.recordProgress);
   const metrics = useLocalTokenSpeedStore((state) => state.metricsByMessageId[messageId]);
 

@@ -53,7 +53,10 @@ export const useLocalTokenSpeedStore = create<LocalTokenSpeedStoreState>((set, g
     }
 
     const endMs =
-      !streaming && typeof completedAtMs === "number" && Number.isFinite(completedAtMs)
+      !streaming &&
+      !existing?.streaming &&
+      typeof completedAtMs === "number" &&
+      Number.isFinite(completedAtMs)
         ? Math.max(completedAtMs, firstTokenAtMs ?? baseStartedAtMs)
         : nowMs;
 
