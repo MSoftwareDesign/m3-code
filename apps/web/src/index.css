@@ -671,9 +671,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @utility visible-animate-spin {
-  animation: var(--animate-spin);
+  animation: spin 0.9s steps(12) infinite;
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
+  contain: layout paint;
 }
 
 @keyframes live-activity-focus {
@@ -3043,7 +3044,23 @@ code {
 }
 
 .m3-local-progress-bar {
-  animation: m3-local-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: m3-local-progress 1.15s steps(20) infinite;
+  will-change: transform;
+}
+
+@keyframes m3-soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.m3-soft-pulse {
+  animation: m3-soft-pulse 2.2s steps(8) infinite;
+  will-change: opacity;
 }
 
 @keyframes m3-precision-grid-cell {
@@ -3057,22 +3074,29 @@ code {
 }
 
 .m3-thinking-grid-cell-1 {
-  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 0s;
+  animation: m3-precision-grid-cell 1.6s steps(8) infinite 0s;
+  will-change: opacity;
 }
 .m3-thinking-grid-cell-2 {
-  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 0.4s;
+  animation: m3-precision-grid-cell 1.6s steps(8) infinite 0.4s;
+  will-change: opacity;
 }
 .m3-thinking-grid-cell-3 {
-  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 0.8s;
+  animation: m3-precision-grid-cell 1.6s steps(8) infinite 0.8s;
+  will-change: opacity;
 }
 .m3-thinking-grid-cell-4 {
-  animation: m3-precision-grid-cell 1.6s ease-in-out infinite 1.2s;
+  animation: m3-precision-grid-cell 1.6s steps(8) infinite 1.2s;
+  will-change: opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .m3-local-progress-bar {
     animation: none;
     transform: translateX(50%);
+  }
+  .m3-soft-pulse {
+    animation: none;
   }
   .m3-thinking-grid-cell-1,
   .m3-thinking-grid-cell-2,

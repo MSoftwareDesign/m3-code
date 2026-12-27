@@ -164,9 +164,9 @@ export function LocalRuntimeRow({
   const transitionTone = unloading ? "unloading" : isLoadingModel ? "loading" : null;
   const dotClass =
     transitionTone === "unloading"
-      ? "animate-pulse bg-amber-500"
+      ? "m3-soft-pulse bg-amber-500"
       : transitionTone === "loading"
-        ? "animate-pulse bg-emerald-500"
+        ? "m3-soft-pulse bg-emerald-500"
         : snapshot.state === "loaded"
           ? "bg-emerald-500"
           : snapshot.state === "other_loaded"
@@ -357,9 +357,9 @@ export function LocalRuntimePill({
     visualState === "error"
       ? "bg-red-500"
       : visualState === "loading" || isStreamingSpeed
-        ? "animate-pulse bg-[#3A98FB]"
+        ? "m3-soft-pulse bg-[#3A98FB]"
         : visualState === "unloading" || visualState === "other_loaded"
-          ? "animate-pulse bg-amber-400"
+          ? "m3-soft-pulse bg-amber-400"
           : visualState === "loaded"
             ? "bg-emerald-500"
             : "bg-muted-foreground/50";

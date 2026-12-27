@@ -403,7 +403,7 @@ function LocalAssistantSpeedBadge({
       )}
     >
       {metrics.streaming ? (
-        <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-[#3A98FB]" aria-hidden />
+        <span className="m3-soft-pulse size-1.5 shrink-0 rounded-full bg-[#3A98FB]" aria-hidden />
       ) : null}
       <span className="inline-block min-w-[9ch] text-right font-mono font-semibold text-foreground/90 tabular-nums">
         {metrics.tokensPerSecond.toFixed(1)} tok/s

@@ -1057,7 +1057,7 @@ export function ComposerUsageRings({
               >
                 {serverTokenSpeed.streaming ? (
                   <span
-                    className="size-1.5 shrink-0 animate-pulse rounded-full bg-[#3A98FB]"
+                    className="m3-soft-pulse size-1.5 shrink-0 rounded-full bg-[#3A98FB]"
                     aria-hidden
                   />
                 ) : null}
