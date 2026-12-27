@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { cn } from "../../lib/utils";
+import { useComputerUsePreviewStore } from "../../computerUsePreviewStore";
 import { computerObservationLabel, observedLiveTarget } from "./computerObservation.logic";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 
@@ -102,10 +103,14 @@ export function ComputerUsePreview({
   onImageExpand?: (image: ExpandedImagePreview) => void;
 }) {
   const gt = useGT();
+  const previewEnabled = useComputerUsePreviewStore((state) => state.enabled);
   const [corner, setCorner] = useState<PipCorner>(() => readStoredCorner());
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() =>
+    typeof document === "undefined" ? true : document.visibilityState === "visible",
+  );
   const [liveStatus, setLiveStatus] = useState<LiveWindowStatus>("connecting");
   const [dragOffset, setDragOffset] = useState<{ readonly x: number; readonly y: number } | null>(
     null,
@@ -129,6 +134,16 @@ export function ComputerUsePreview({
   const canFocus =
     !!liveTarget && liveTarget !== "__frontmost__" && !!window.desktopBridge?.computerWindow;
   const isPlaying = liveStatus === "playing";
+  const shouldStream = previewEnabled && !dismissed && !minimized && pageVisible;
+
+  // Pause ScreenCaptureKit completely when M3 Code is hidden/backgrounded so GPU usage drops to 0.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks document visibility for ScreenCaptureKit lifecycle
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVisibilityChange = () => setPageVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, []);
 
   // Keep corner coordinates accurate as the PiP resizes (compact/expanded/minimized) or window resizes.
   useLayoutEffect(() => {
@@ -155,7 +170,7 @@ export function ComputerUsePreview({
     };
   }, [dismissed, expanded, isPlaying, minimized]);
 
-  if (dismissed || typeof document === "undefined") return null;
+  if (!previewEnabled || dismissed || typeof document === "undefined") return null;
 
   void viewportTick;
   const vw =
@@ -252,14 +267,14 @@ export function ComputerUsePreview({
         transition: dragOffset ? "none" : PIP_SPRING_TRANSITION,
       }}
       className={cn(
-        "fixed z-40 max-w-[calc(100vw-1.5rem)] select-none overflow-hidden border border-white/15 bg-black/80 text-white shadow-2xl shadow-black/40 backdrop-blur-2xl will-change-transform [-webkit-app-region:no-drag]",
+        "fixed z-40 max-w-[calc(100vw-1.5rem)] select-none overflow-hidden border border-white/15 text-white shadow-2xl shadow-black/40 will-change-transform [-webkit-app-region:no-drag]",
         minimized || !isPlaying
-          ? "w-auto max-w-[min(17rem,calc(100vw-1.5rem))] rounded-full"
-          : "rounded-2xl",
+          ? "w-auto max-w-[min(17rem,calc(100vw-1.5rem))] rounded-full bg-black/80 backdrop-blur-md"
+          : "rounded-2xl bg-black/92",
         dragOffset ? "cursor-grabbing" : "cursor-grab",
       )}
     >
-      {/* Keep the live video mounted continuously so switching target apps never flashes or unmounts */}
+      {/* Only run ScreenCaptureKit while the PiP is actually expanded/visible; stops GPU capture when minimized or backgrounded. */}
       <div
         className={cn(
           "group/pip relative overflow-hidden bg-black",
@@ -268,11 +283,13 @@ export function ComputerUsePreview({
             : "pointer-events-none absolute size-px opacity-0",
         )}
       >
-        <LiveObservedStream
-          appId={liveTarget}
-          onStatusChange={setLiveStatus}
-          onClickVideo={canFocus ? () => void focusViewedApp() : undefined}
-        />
+        {shouldStream ? (
+          <LiveObservedStream
+            appId={liveTarget}
+            onStatusChange={setLiveStatus}
+            onClickVideo={canFocus ? () => void focusViewedApp() : undefined}
+          />
+        ) : null}
 
         {/* Subtle FaceTime-style top-left live badge */}
         <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-5.5rem)] items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-md">

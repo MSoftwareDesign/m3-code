@@ -283,7 +283,7 @@ function SidebarAppUpdateBannerContent() {
         {action === "download" && !isDownloading ? (
           <span
             aria-hidden
-            className="absolute -top-0.5 -right-0.5 size-1.5 animate-pulse rounded-full bg-primary"
+            className="m3-soft-pulse absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary"
           />
         ) : null}
       </span>

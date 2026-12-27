@@ -1,7 +1,5 @@
 ## What's New
 
-- **Responsive composer bar across tiny, normal, wide, and ultrawide windows**: Usage rings and the `tok/s` pill now step down cleanly as the composer narrows so the model selector, effort label (`Medium`), mic, and Send button never collide or clip off-screen.
-- **Tiny & zoomed window polish**: Capped composer editor height to `min(13rem, 30dvh)` so it never grows behind the top toolbar on short/zoomed windows, and enforced a minimum macOS traffic-light clearance height on the sidebar header when zoomed out.
-- **Consistent dynamic chat tabs**: Chat tabs now share uniform widths (like Chrome/Safari) and shrink smoothly together as more tabs are added before scrolling horizontally.
-- **Screen Preview PiP clamping**: The floating Computer Use screen preview now clamps inside the visible viewport and scales down naturally on smaller/semi-closed windows so it never sticks off the right edge.
-- **Automatic "What's New" release notes**: Every signed M3 Code release now includes a summary of changes.
+- **Live screen preview toggle in Settings**: Added **Settings → Chat → Activity → Live screen preview** so you can disable or enable the floating Computer Use preview anytime.
+- **Zero background GPU capture when minimized**: Fixed a bug where minimizing the Computer Use preview (or hiding/backgrounding M3 Code) kept `ScreenCaptureKit` streaming at 24 fps in the background. Full crisp `960×640 @ 24 fps` quality is preserved when open, with redundant `backdrop-blur-2xl` removed from the opaque video frame.
+- **Eliminated remaining 120Hz glass repaints**: Replaced the remaining uncapped `animate-pulse` dots on working chat tabs and the sidebar update badge with stepped GPU-composited animations (`m3-soft-pulse`) to further reduce macOS `WindowServer` and GPU usage while chats are running.

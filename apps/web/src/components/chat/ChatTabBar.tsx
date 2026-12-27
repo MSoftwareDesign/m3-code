@@ -39,7 +39,7 @@ const POPOUT_DRAG_VERTICAL_THRESHOLD_PX = 54;
 const TAB_SLIDE_TRANSITION = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
 
 const TAB_DOT_CLASS_NAME = {
-  working: "animate-pulse bg-info",
+  working: "m3-soft-pulse bg-info",
   waiting: "bg-amber-400",
   unread: "bg-success",
   attention: "bg-warning",

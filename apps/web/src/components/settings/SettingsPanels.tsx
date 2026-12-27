@@ -3,6 +3,7 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { useLocalTokenSpeedStore } from "../../localTokenSpeedStore";
+import { useComputerUsePreviewStore } from "../../computerUsePreviewStore";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
@@ -1624,6 +1625,7 @@ export function ChatSettingsPanel() {
 
       <SettingsSection id="activity" title={gt`Activity`}>
         <ToolCallVisibilityRow />
+        <ComputerUsePreviewVisibilityRow />
       </SettingsSection>
 
       <SettingsSection id="response-speed" title={gt`Response speed`}>
@@ -1646,6 +1648,27 @@ const TOOL_CALL_VISIBILITY_LABELS: Record<ToolCallVisibility, string | Msg> = {
 };
 
 const isToolCallVisibility = Schema.is(ToolCallVisibility);
+
+function ComputerUsePreviewVisibilityRow() {
+  const gt = useGT();
+  const enabled = useComputerUsePreviewStore((state) => state.enabled);
+  const setEnabled = useComputerUsePreviewStore((state) => state.setEnabled);
+
+  return (
+    <SettingsRow
+      id="computer-use-live-preview"
+      title={gt`Live screen preview`}
+      description={gt`Show a floating picture-in-picture preview while an agent uses Computer Use. Turn off to hide the preview and avoid screen capture overhead.`}
+      control={
+        <Switch
+          checked={enabled}
+          onCheckedChange={(checked) => setEnabled(Boolean(checked))}
+          aria-label={gt`Show live screen preview during Computer Use`}
+        />
+      }
+    />
+  );
+}
 
 function TokenSpeedVisibilityRows() {
   const gt = useGT();
