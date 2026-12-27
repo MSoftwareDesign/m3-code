@@ -1,13 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { T, useGT } from "gt-react";
-import {
-  ExternalLinkIcon,
-  Maximize2Icon,
-  Minimize2Icon,
-  MonitorIcon,
-  XIcon,
-} from "lucide-react";
+import { ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MonitorIcon, XIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -63,17 +57,30 @@ function computeCornerCoords(
   width: number,
   height: number,
 ): { readonly x: number; readonly y: number } {
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  const maxX = Math.max(PIP_EDGE_X, vw - width - PIP_EDGE_X);
-  const maxY = Math.max(PIP_TOP_INSET, vh - height - PIP_BOTTOM_INSET);
+  const vw =
+    typeof document !== "undefined" && document.documentElement.clientWidth > 0
+      ? document.documentElement.clientWidth
+      : typeof window !== "undefined"
+        ? window.innerWidth
+        : 1280;
+  const vh =
+    typeof document !== "undefined" && document.documentElement.clientHeight > 0
+      ? document.documentElement.clientHeight
+      : typeof window !== "undefined"
+        ? window.innerHeight
+        : 800;
+  const edgeX = vw < 520 ? 12 : PIP_EDGE_X;
+  const topInset = vh < 520 ? 56 : PIP_TOP_INSET;
+  const bottomInset = vh < 520 ? 64 : PIP_BOTTOM_INSET;
+  const maxX = Math.max(edgeX, vw - width - edgeX);
+  const maxY = Math.max(topInset, vh - height - bottomInset);
   switch (corner) {
     case "bottom-left":
-      return { x: PIP_EDGE_X, y: maxY };
+      return { x: edgeX, y: maxY };
     case "top-right":
-      return { x: maxX, y: PIP_TOP_INSET };
+      return { x: maxX, y: topInset };
     case "top-left":
-      return { x: PIP_EDGE_X, y: PIP_TOP_INSET };
+      return { x: edgeX, y: topInset };
     default:
       return { x: maxX, y: maxY };
   }
@@ -151,9 +158,38 @@ export function ComputerUsePreview({
   if (dismissed || typeof document === "undefined") return null;
 
   void viewportTick;
-  const baseCoords = computeCornerCoords(corner, pipSize.w, pipSize.h);
-  const liveX = baseCoords.x + (dragOffset?.x ?? 0);
-  const liveY = baseCoords.y + (dragOffset?.y ?? 0);
+  const vw =
+    typeof document !== "undefined" && document.documentElement.clientWidth > 0
+      ? document.documentElement.clientWidth
+      : typeof window !== "undefined"
+        ? window.innerWidth
+        : 1280;
+  const vh =
+    typeof document !== "undefined" && document.documentElement.clientHeight > 0
+      ? document.documentElement.clientHeight
+      : typeof window !== "undefined"
+        ? window.innerHeight
+        : 800;
+  const responsivePlayingWidth =
+    minimized || !isPlaying
+      ? null
+      : Math.max(176, Math.min(expanded ? 384 : 264, vw - (vw < 520 ? 24 : 40)));
+  const effectiveWidth =
+    responsivePlayingWidth !== null ? Math.max(pipSize.w, responsivePlayingWidth) : pipSize.w;
+  const effectiveHeight =
+    responsivePlayingWidth !== null
+      ? Math.max(pipSize.h, Math.round((responsivePlayingWidth * 10) / 16))
+      : pipSize.h;
+  const baseCoords = computeCornerCoords(corner, effectiveWidth, effectiveHeight);
+  const edgeX = vw < 520 ? 12 : PIP_EDGE_X;
+  const liveX = Math.min(
+    Math.max(edgeX, baseCoords.x + (dragOffset?.x ?? 0)),
+    Math.max(edgeX, vw - effectiveWidth - edgeX),
+  );
+  const liveY = Math.min(
+    Math.max(12, baseCoords.y + (dragOffset?.y ?? 0)),
+    Math.max(12, vh - effectiveHeight - 12),
+  );
 
   const focusViewedApp = async () => {
     if (!liveTarget || liveTarget === "__frontmost__" || !window.desktopBridge?.computerWindow) {
@@ -211,16 +247,15 @@ export function ComputerUsePreview({
       style={{
         left: 0,
         top: 0,
+        ...(responsivePlayingWidth !== null ? { width: `${responsivePlayingWidth}px` } : {}),
         transform: `translate3d(${Math.round(liveX)}px, ${Math.round(liveY)}px, 0)`,
         transition: dragOffset ? "none" : PIP_SPRING_TRANSITION,
       }}
       className={cn(
-        "fixed z-40 select-none overflow-hidden border border-white/15 bg-black/80 text-white shadow-2xl shadow-black/40 backdrop-blur-2xl will-change-transform [-webkit-app-region:no-drag]",
+        "fixed z-40 max-w-[calc(100vw-1.5rem)] select-none overflow-hidden border border-white/15 bg-black/80 text-white shadow-2xl shadow-black/40 backdrop-blur-2xl will-change-transform [-webkit-app-region:no-drag]",
         minimized || !isPlaying
-          ? "w-auto max-w-[17rem] rounded-full"
-          : expanded
-            ? "w-[24rem] rounded-2xl"
-            : "w-[16.5rem] rounded-2xl",
+          ? "w-auto max-w-[min(17rem,calc(100vw-1.5rem))] rounded-full"
+          : "rounded-2xl",
         dragOffset ? "cursor-grabbing" : "cursor-grab",
       )}
     >
@@ -243,7 +278,7 @@ export function ComputerUsePreview({
         <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-5.5rem)] items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-md">
           <span
             aria-hidden
-            className="size-1.5 shrink-0 rounded-full bg-emerald-400 motion-safe:animate-pulse"
+            className="m3-soft-pulse size-1.5 shrink-0 rounded-full bg-emerald-400"
           />
           <span className="truncate">{label}</span>
         </div>
@@ -294,10 +329,10 @@ export function ComputerUsePreview({
             className={cn(
               "size-1.5 shrink-0 rounded-full",
               isPlaying
-                ? "bg-emerald-400 motion-safe:animate-pulse"
+                ? "m3-soft-pulse bg-emerald-400"
                 : liveStatus === "permission"
                   ? "bg-amber-400"
-                  : "bg-white/55 motion-safe:animate-pulse",
+                  : "m3-soft-pulse bg-white/55",
             )}
           />
           <MonitorIcon className="size-3.5 shrink-0 text-white/75" aria-hidden />
@@ -389,8 +424,8 @@ function LiveObservedStream({
       if (appId !== "__frontmost__") {
         // Fall back smoothly to the active frontmost window so the live feed never drops blank.
         return (
-          (await bridge.computerWindow
-            ?.({ appId: "__frontmost__", action: "source" })
+          (await bridge
+            .computerWindow?.({ appId: "__frontmost__", action: "source" })
             .catch(() => null)) ?? null
         );
       }

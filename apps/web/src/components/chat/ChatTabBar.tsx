@@ -556,7 +556,7 @@ export function ChatTabBar({
                   : undefined
               }
               className={cn(
-                "group/tab relative flex h-7 max-w-[13.5rem] min-w-[6.5rem] shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition-colors",
+                "group/tab relative flex h-7 min-w-[6.25rem] max-w-[13.5rem] flex-1 basis-[12.5rem] cursor-pointer select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition-[color,background-color,border-color,flex-basis,max-width] duration-150",
                 isActive
                   ? "border-transparent text-foreground"
                   : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",

@@ -69,7 +69,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
     <div
       className={cn(
         "relative flex h-[calc(var(--workspace-topbar-height)-var(--sidebar-inner-inset,0px)*2)] shrink-0 flex-row items-center gap-2 pr-3",
-        isElectron && "drag-region",
+        isElectron && "min-h-9 drag-region",
       )}
     >
       {backdropVariant ? <SidebarStageBackdrop variant={backdropVariant} /> : null}

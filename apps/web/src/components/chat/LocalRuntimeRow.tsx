@@ -377,7 +377,7 @@ export function LocalRuntimePill({
       data-local-runtime-pill="visible"
       data-local-runtime-state={visualState}
       className={cn(
-        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors",
+        "hidden h-8 min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition-colors @min-[28rem]/composer-footer:inline-flex",
         visualState === "error"
           ? "border-red-500/45 bg-red-500/12 text-foreground"
           : visualState === "loading"

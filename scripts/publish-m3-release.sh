@@ -18,18 +18,30 @@ digest=$(shasum -a 256 "$output_dir/$dmg" | cut -d ' ' -f 1)
 
 notes=$(mktemp)
 trap 'rm -f "$notes"' EXIT
+prev_tag=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+{
+  if [[ -f M3_RELEASE_NOTES.md && -s M3_RELEASE_NOTES.md ]]; then
+    cat M3_RELEASE_NOTES.md
+    printf '\n\n---\n\n'
+  elif [[ -n "$prev_tag" ]]; then
+    changelog=$(git log --no-merges --pretty=format:'- %s' "$prev_tag..HEAD" | grep -v '^- Update Homebrew cask to ' || true)
+    if [[ -n "$changelog" ]]; then
+      printf "## What's New\n\n%s\n\n---\n\n" "$changelog"
+    fi
+  fi
+} > "$notes"
 assets=("$output_dir/$dmg" "$output_dir/SHA256SUMS")
 if [[ -f "$output_dir/latest-mac.yml" ]]; then
   assets+=("$output_dir/latest-mac.yml" "$output_dir/M3-Code-$version-arm64.zip")
   for blockmap in "$output_dir"/M3-Code-"$version"-arm64.*.blockmap; do
     [[ ! -f "$blockmap" ]] || assets+=("$blockmap")
   done
-  cat > "$notes" <<'NOTES'
+  cat >> "$notes" <<'NOTES'
 M3 Code for Apple Silicon includes a Developer ID signature and notarization.
 Choose Check for Updates in M3 to check for later signed releases.
 NOTES
 else
-cat > "$notes" <<'NOTES'
+cat >> "$notes" <<'NOTES'
 M3 Code is an unofficial desktop fork of T3 Code for Apple Silicon Macs. Download the DMG and drag M3 Code to Applications.
 
 This preview is ad-hoc signed and has no Apple notarization ticket. macOS may require you to review the app in Privacy & Security before opening it. Use the checksum to verify the DMG.

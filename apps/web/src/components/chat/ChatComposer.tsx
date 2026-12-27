@@ -4903,16 +4903,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <div
                 data-chat-composer-footer="true"
                 className={cn(
-                  "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
+                  "@container/composer-footer flex min-w-0 flex-nowrap items-center overflow-hidden px-2 pb-2",
                   pendingUserInputs.length > 0 && "pt-2",
                   showMobilePendingAnswerActions &&
                     speechInput.state.phase === "idle" &&
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+                {composerAttachButton ? (
+                  <div className="me-1.5 shrink-0">{composerAttachButton}</div>
+                ) : null}
                 {props.footerUsageSlot ? (
-                  <div className="me-1.5 flex shrink-0 items-center">{props.footerUsageSlot}</div>
+                  <div className="me-1.5 flex min-w-0 shrink items-center overflow-hidden">
+                    {props.footerUsageSlot}
+                  </div>
                 ) : null}
                 <div
                   data-chat-composer-actions="right"

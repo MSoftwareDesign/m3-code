@@ -953,13 +953,17 @@ export function ComposerUsageRings({
   if (items.length === 0 && serverTokenSpeed === null) return null;
 
   return (
-    <div data-composer-usage-rings="visible" className="flex shrink-0 items-center gap-1.5">
-      {items.map((item) => {
+    <div
+      data-composer-usage-rings="visible"
+      className="hidden shrink-0 items-center gap-1.5 @min-[28rem]/composer-footer:flex"
+    >
+      {items.map((item, index) => {
         const clamped = Math.max(0, Math.min(100, item.fill));
         const dashOffset = RING_CIRCUMFERENCE * (1 - clamped / 100);
         const isWarning = item.tone === "warning";
         const triggerClassName = cn(
           "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          index > 0 && "hidden @min-[35rem]/composer-footer:inline-flex",
           isWarning
             ? "border-warning/35 bg-warning-surface text-warning-foreground hover:bg-warning/15"
             : "border-border/70 bg-secondary/60 text-foreground/85 hover:bg-secondary",
@@ -1047,9 +1051,9 @@ export function ComposerUsageRings({
             render={
               <span
                 data-testid="server-composer-tps-pill"
-                style={{ width: "8.25rem" }}
+                style={{ width: "6.75rem" }}
                 className={cn(
-                  "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 font-mono text-2xs font-semibold tabular-nums transition-colors",
+                  "hidden h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-2 font-mono text-2xs font-semibold tabular-nums transition-colors @min-[43rem]/composer-footer:inline-flex",
                   serverTokenSpeed.streaming
                     ? "border-[#3A98FB]/50 bg-[#3A98FB]/12 text-[#3A98FB]"
                     : "border-border/70 bg-secondary/60 text-foreground/85",
