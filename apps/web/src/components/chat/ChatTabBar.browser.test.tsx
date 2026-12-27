@@ -1,6 +1,8 @@
+import "../../index.css";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import { useChatTabsStore } from "../../chatTabsStore";
 import { render } from "../../../test/render";
@@ -280,7 +282,7 @@ describe("ComputerUsePreview FaceTime corner PiP", () => {
       });
 
       // Minimizing collapses to the pill, stops ScreenCaptureKit (<video> unmounted), and keeps focus arrow.
-      const minimizeBtn = document.querySelector<HTMLButtonElement>('button[title="Minimize"]');
+      const minimizeBtn = document.querySelector<HTMLButtonElement>('[data-testid="pip-minimize"]');
       minimizeBtn?.click();
       await vi.waitFor(() => {
         expect(document.querySelector("video")).toBeNull();
@@ -289,8 +291,110 @@ describe("ComputerUsePreview FaceTime corner PiP", () => {
         ).toContain("Bambu Studio · 2 windows");
         expect(document.querySelector('[data-testid="pip-collapsed-focus"]')).not.toBeNull();
       });
+
+      // Test across MacBook full-screen, Magnet half, quarter, narrow, and external ultrawide viewports.
+      const expandPill = document.querySelector<HTMLButtonElement>(
+        '[data-testid="pip-collapsed-toggle"]',
+      );
+      expandPill?.click();
+      await vi.waitFor(() => {
+        expect(
+          document
+            .querySelector('[data-testid="facetime-live-pip"]')
+            ?.getAttribute("data-pip-status"),
+        ).toBe("playing");
+      });
+
+      const viewports = [
+        { width: 1512, height: 982 }, // MacBook Pro full screen
+        { width: 756, height: 982 }, // Magnet left/right half
+        { width: 500, height: 520 }, // Magnet quarter screen
+        { width: 360, height: 640 }, // Ultra-narrow window
+        { width: 2560, height: 1080 }, // External ultrawide monitor
+      ];
+
+      for (const vp of viewports) {
+        await page.viewport(vp.width, vp.height);
+        window.dispatchEvent(new Event("resize"));
+        await vi.waitFor(() => {
+          const pip = document.querySelector<HTMLElement>('[data-testid="facetime-live-pip"]');
+          expect(pip).not.toBeNull();
+          const rect = pip!.getBoundingClientRect();
+          expect(rect.left).toBeGreaterThanOrEqual(0);
+          expect(rect.right).toBeLessThanOrEqual(vp.width + 1);
+          expect(rect.top).toBeGreaterThanOrEqual(0);
+          expect(rect.bottom).toBeLessThanOrEqual(vp.height + 1);
+          expect(getComputedStyle(pip!).zIndex).toBe("60");
+        });
+
+        // Verify all top-right controls stay visible (opacity 1) with no hidden hover disappearance.
+        for (const testId of ["pip-toggle-expand", "pip-minimize", "pip-focus-window"]) {
+          const btn = document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`);
+          expect(btn).not.toBeNull();
+          expect(Number(getComputedStyle(btn!).opacity)).toBe(1);
+          const btnRect = btn!.getBoundingClientRect();
+          expect(btnRect.width).toBeGreaterThanOrEqual(20);
+          expect(btnRect.height).toBeGreaterThanOrEqual(20);
+        }
+      }
+
+      // Reset viewport to normal laptop size and test dragging from collapsed pill + re-docking.
+      await page.viewport(1280, 800);
+      window.dispatchEvent(new Event("resize"));
+      document.querySelector<HTMLButtonElement>('[data-testid="pip-minimize"]')?.click();
+      await vi.waitFor(() => {
+        expect(document.querySelector('[data-testid="pip-collapsed-toggle"]')).not.toBeNull();
+      });
+
+      const pip = document.querySelector<HTMLElement>('[data-testid="facetime-live-pip"]')!;
+      const collapsedBtn = document.querySelector<HTMLButtonElement>(
+        '[data-testid="pip-collapsed-toggle"]',
+      )!;
+      // Simulate dragging the minimized pill toward bottom-left corner.
+      collapsedBtn.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          button: 0,
+          clientX: 640,
+          clientY: 20,
+          pointerId: 1,
+        }),
+      );
+      pip.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          clientX: 120,
+          clientY: 700,
+          pointerId: 1,
+        }),
+      );
+      pip.dispatchEvent(
+        new PointerEvent("pointerup", {
+          bubbles: true,
+          clientX: 120,
+          clientY: 700,
+          pointerId: 1,
+        }),
+      );
+
+      await vi.waitFor(() => {
+        expect(pip.getAttribute("data-pip-dock")).toBe("corner");
+        expect(pip.getAttribute("data-pip-corner")).toBe("bottom-left");
+      });
+
+      // Expand and verify 1-click re-dock to top-bar Dynamic Island.
+      collapsedBtn.click();
+      await vi.waitFor(() => {
+        expect(document.querySelector('[data-testid="pip-dock-island"]')).not.toBeNull();
+      });
+      document.querySelector<HTMLButtonElement>('[data-testid="pip-dock-island"]')?.click();
+      await vi.waitFor(() => {
+        expect(pip.getAttribute("data-pip-dock")).toBe("island");
+      });
     } finally {
       for (const track of fakeStream.getTracks()) track.stop();
+      window.localStorage.removeItem("m3.facetimePipDock.v1");
+      window.localStorage.removeItem("m3.facetimePipCorner.v1");
       Object.defineProperty(window, "desktopBridge", { configurable: true, value: prevBridge });
       Object.defineProperty(navigator, "mediaDevices", {
         configurable: true,

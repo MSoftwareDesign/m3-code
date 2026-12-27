@@ -159,6 +159,7 @@ export function ComputerUsePreview({
 
   const asideRef = useRef<HTMLElement>(null);
   const dragOriginRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const dragOffsetRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const didDragRef = useRef(false);
 
   const fallbackLabel = gt`Live Screen`;
@@ -272,7 +273,12 @@ export function ComputerUsePreview({
     if ((event.target as HTMLElement).closest('button:not([data-allow-drag="true"])')) return;
     didDragRef.current = false;
     dragOriginRef.current = { x: event.clientX, y: event.clientY };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    dragOffsetRef.current = null;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // Ignore synthetic/unsupported pointer capture errors.
+    }
   };
 
   const handleDragPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -282,15 +288,19 @@ export function ComputerUsePreview({
     if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
       didDragRef.current = true;
     }
-    setDragOffset({ x: dx, y: dy });
+    const nextOffset = { x: dx, y: dy };
+    dragOffsetRef.current = nextOffset;
+    setDragOffset(nextOffset);
   };
 
   const handleDragPointerUp = () => {
     if (!dragOriginRef.current) return;
     dragOriginRef.current = null;
-    if (dragOffset && (Math.abs(dragOffset.x) > 24 || Math.abs(dragOffset.y) > 24)) {
-      const centerX = baseCoords.x + dragOffset.x + effectiveWidth / 2;
-      const centerY = baseCoords.y + dragOffset.y + effectiveHeight / 2;
+    const finalOffset = dragOffsetRef.current;
+    dragOffsetRef.current = null;
+    if (finalOffset && (Math.abs(finalOffset.x) > 24 || Math.abs(finalOffset.y) > 24)) {
+      const centerX = baseCoords.x + finalOffset.x + effectiveWidth / 2;
+      const centerY = baseCoords.y + finalOffset.y + effectiveHeight / 2;
       const nearTopCenter = centerY < 76 && Math.abs(centerX - vw / 2) < Math.max(140, vw * 0.18);
       if (nearTopCenter) {
         setDockMode("island");
@@ -331,10 +341,10 @@ export function ComputerUsePreview({
         transition: dragOffset ? "none" : PIP_SPRING_TRANSITION,
       }}
       className={cn(
-        "fixed z-40 max-w-[calc(100vw-1.5rem)] select-none overflow-hidden border border-white/15 text-white shadow-2xl shadow-black/40 will-change-transform [-webkit-app-region:no-drag]",
+        "fixed z-[60] max-w-[calc(100vw-1.5rem)] select-none overflow-hidden border border-white/18 text-white shadow-2xl shadow-black/50 will-change-transform [-webkit-app-region:no-drag]",
         minimized || !isPlaying
-          ? "w-auto max-w-[min(17rem,calc(100vw-1.5rem))] rounded-full bg-black/80 backdrop-blur-md"
-          : "rounded-2xl bg-black/92",
+          ? "w-auto max-w-[min(17rem,calc(100vw-1.5rem))] rounded-full bg-black/88 backdrop-blur-md"
+          : "rounded-2xl bg-black/94",
         dragOffset ? "cursor-grabbing" : "cursor-grab",
       )}
     >
@@ -365,58 +375,65 @@ export function ComputerUsePreview({
           />
         ) : null}
 
+        {/* Top protective scrim so badges & buttons keep high contrast over both pure-white and pure-black windows */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-11 bg-gradient-to-b from-black/55 via-black/20 to-transparent"
+        />
+
         {/* Subtle FaceTime-style top-left live badge */}
-        <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-6.25rem)] items-center gap-1.5 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white/95">
+        <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-7.25rem)] items-center gap-1.5 rounded-full bg-black/82 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm shadow-black/50 ring-1 ring-white/20">
           <span
             aria-hidden
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              isViewingActive ? "m3-soft-pulse bg-emerald-400" : "bg-white/55",
+              isViewingActive ? "m3-soft-pulse bg-emerald-400" : "bg-white/60",
             )}
           />
           <span className="truncate">{label}</span>
         </div>
 
-        {/* Top-right controls: Focus arrow is always visible; dock/resize/minimize appear on hover */}
+        {/* Top-right controls: always visible with guaranteed high contrast over light or dark content */}
         <div className="absolute top-2 right-2 flex items-center gap-1">
-          <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/pip:opacity-100 focus-within:opacity-100">
-            {dockMode === "corner" ? (
-              <button
-                type="button"
-                aria-label={gt`Dock preview to top bar`}
-                title={gt`Dock to top bar`}
-                onClick={() => {
-                  setDockMode("island");
-                  writeStoredDockMode("island");
-                }}
-                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
-              >
-                <PanelTopIcon className="size-3" aria-hidden />
-              </button>
-            ) : null}
+          {dockMode === "corner" ? (
             <button
               type="button"
-              aria-label={expanded ? gt`Compact preview` : gt`Enlarge preview`}
-              title={expanded ? gt`Compact` : gt`Enlarge`}
-              onClick={() => setExpanded((prev) => !prev)}
-              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
+              data-testid="pip-dock-island"
+              aria-label={gt`Dock preview to top bar`}
+              title={gt`Dock to top bar`}
+              onClick={() => {
+                setDockMode("island");
+                writeStoredDockMode("island");
+              }}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/82 text-white shadow-sm shadow-black/60 ring-1 ring-white/25 transition-colors hover:bg-black hover:ring-white/55"
             >
-              {expanded ? (
-                <Minimize2Icon className="size-3" aria-hidden />
-              ) : (
-                <Maximize2Icon className="size-3" aria-hidden />
-              )}
+              <PanelTopIcon className="size-3" aria-hidden />
             </button>
-            <button
-              type="button"
-              aria-label={gt`Minimize preview`}
-              title={gt`Minimize`}
-              onClick={() => setMinimized(true)}
-              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
-            >
-              <XIcon className="size-3" aria-hidden />
-            </button>
-          </div>
+          ) : null}
+          <button
+            type="button"
+            data-testid="pip-toggle-expand"
+            aria-label={expanded ? gt`Compact preview` : gt`Enlarge preview`}
+            title={expanded ? gt`Compact` : gt`Enlarge`}
+            onClick={() => setExpanded((prev) => !prev)}
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/82 text-white shadow-sm shadow-black/60 ring-1 ring-white/25 transition-colors hover:bg-black hover:ring-white/55"
+          >
+            {expanded ? (
+              <Minimize2Icon className="size-3" aria-hidden />
+            ) : (
+              <Maximize2Icon className="size-3" aria-hidden />
+            )}
+          </button>
+          <button
+            type="button"
+            data-testid="pip-minimize"
+            aria-label={gt`Minimize preview`}
+            title={gt`Minimize`}
+            onClick={() => setMinimized(true)}
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/82 text-white shadow-sm shadow-black/60 ring-1 ring-white/25 transition-colors hover:bg-black hover:ring-white/55"
+          >
+            <XIcon className="size-3" aria-hidden />
+          </button>
           {canFocus ? (
             <button
               type="button"
@@ -424,7 +441,7 @@ export function ComputerUsePreview({
               aria-label={gt`Bring ${label} into focus`}
               title={gt`Focus ${label}`}
               onClick={() => void focusViewedApp()}
-              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/80 text-white/95 ring-1 ring-white/20 transition-colors hover:bg-white/20"
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/88 text-white shadow-sm shadow-black/60 ring-1 ring-white/35 transition-colors hover:bg-black hover:ring-white/70"
             >
               <ArrowUpRightIcon className="size-3.5" aria-hidden />
             </button>
