@@ -1,5 +1,4 @@
 ## What's New
 
-- **Live screen preview toggle in Settings**: Added **Settings → Chat → Activity → Live screen preview** so you can disable or enable the floating Computer Use preview anytime.
-- **Zero background GPU capture when minimized**: Fixed a bug where minimizing the Computer Use preview (or hiding/backgrounding M3 Code) kept `ScreenCaptureKit` streaming at 24 fps in the background. Full crisp `960×640 @ 24 fps` quality is preserved when open, with redundant `backdrop-blur-2xl` removed from the opaque video frame.
-- **Eliminated remaining 120Hz glass repaints**: Replaced the remaining uncapped `animate-pulse` dots on working chat tabs and the sidebar update badge with stepped GPU-composited animations (`m3-soft-pulse`) to further reduce macOS `WindowServer` and GPU usage while chats are running.
+- **Click-to-focus on Peekaboo Live Screen Preview**: Resolved `app_target` / `appTarget` in Peekaboo tool calls so clicking the floating preview (or its Focus button) brings the viewed app (e.g. Bambu Studio) straight to the front—just like Codex Computer Use.
+- **Lower GPU cost during live video preview**: Removed 4 redundant `backdrop-blur-md` overlays sitting directly on top of the 24 fps `<video>` stream so Chromium no longer runs 4 per-frame video-readback GPU blur passes while the preview is open.

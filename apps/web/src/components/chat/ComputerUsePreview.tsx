@@ -123,6 +123,7 @@ export function ComputerUsePreview({
 
   const asideRef = useRef<HTMLElement>(null);
   const dragOriginRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const didDragRef = useRef(false);
 
   const target =
     observations.findLast(({ item }) => {
@@ -218,16 +219,19 @@ export function ComputerUsePreview({
   const handleDragPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest("button")) return;
+    didDragRef.current = false;
     dragOriginRef.current = { x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
 
   const handleDragPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragOriginRef.current) return;
-    setDragOffset({
-      x: event.clientX - dragOriginRef.current.x,
-      y: event.clientY - dragOriginRef.current.y,
-    });
+    const dx = event.clientX - dragOriginRef.current.x;
+    const dy = event.clientY - dragOriginRef.current.y;
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+      didDragRef.current = true;
+    }
+    setDragOffset({ x: dx, y: dy });
   };
 
   const handleDragPointerUp = () => {
@@ -287,12 +291,22 @@ export function ComputerUsePreview({
           <LiveObservedStream
             appId={liveTarget}
             onStatusChange={setLiveStatus}
-            onClickVideo={canFocus ? () => void focusViewedApp() : undefined}
+            onClickVideo={
+              canFocus
+                ? () => {
+                    if (didDragRef.current) {
+                      didDragRef.current = false;
+                      return;
+                    }
+                    void focusViewedApp();
+                  }
+                : undefined
+            }
           />
         ) : null}
 
         {/* Subtle FaceTime-style top-left live badge */}
-        <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-5.5rem)] items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-md">
+        <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-5.5rem)] items-center gap-1.5 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white/95">
           <span
             aria-hidden
             className="m3-soft-pulse size-1.5 shrink-0 rounded-full bg-emerald-400"
@@ -308,7 +322,7 @@ export function ComputerUsePreview({
               aria-label={gt`Bring viewed app forward`}
               title={gt`Focus app`}
               onClick={() => void focusViewedApp()}
-              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white/90 backdrop-blur-md transition-colors hover:bg-black/85"
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
             >
               <ExternalLinkIcon className="size-3" aria-hidden />
             </button>
@@ -318,7 +332,7 @@ export function ComputerUsePreview({
             aria-label={expanded ? gt`Compact preview` : gt`Enlarge preview`}
             title={expanded ? gt`Compact` : gt`Enlarge`}
             onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white/90 backdrop-blur-md transition-colors hover:bg-black/85"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
           >
             {expanded ? (
               <Minimize2Icon className="size-3" aria-hidden />
@@ -331,7 +345,7 @@ export function ComputerUsePreview({
             aria-label={gt`Minimize preview`}
             title={gt`Minimize`}
             onClick={() => setMinimized(true)}
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white/90 backdrop-blur-md transition-colors hover:bg-black/85"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
           >
             <XIcon className="size-3" aria-hidden />
           </button>

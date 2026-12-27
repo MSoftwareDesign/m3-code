@@ -115,12 +115,23 @@ export function observedLiveTarget(
 
   if (item.type === "dynamic_tool" && item.input && typeof item.input === "object") {
     const record = item.input as Record<string, unknown>;
+    const rawAppTarget =
+      typeof record.app_target === "string"
+        ? record.app_target.trim()
+        : typeof record.appTarget === "string"
+          ? record.appTarget.trim()
+          : undefined;
+    const normalizedAppTarget =
+      rawAppTarget && !/^(?:screen:\d+|frontmost|pid:\d+)$/i.test(rawAppTarget)
+        ? normalizeObservedAppName(rawAppTarget.replace(/^app:/i, ""))
+        : undefined;
     const explicit =
       normalizeObservedAppName(record.bundle_id) ??
       normalizeObservedAppName(record.bundleId) ??
       normalizeObservedAppName(record.app) ??
       normalizeObservedAppName(record.app_name) ??
-      normalizeObservedAppName(record.appName);
+      normalizeObservedAppName(record.appName) ??
+      normalizedAppTarget;
     if (explicit) return explicit;
   }
 
