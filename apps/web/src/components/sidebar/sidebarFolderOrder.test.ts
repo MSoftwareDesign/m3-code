@@ -41,12 +41,13 @@ describe("reorderKeysByPlacement", () => {
 describe("orderFoldersWithPinnedScratch", () => {
   const folders = [
     makeFolder("proj:zeta", "Zeta"),
+    makeFolder("proj:archive", "ChatGPT Archive"),
     makeFolder("proj:scratch", "No project", true),
     makeFolder("proj:alpha", "Alpha"),
     makeFolder("proj:beta", "Beta"),
   ];
 
-  it("always keeps No project first across az, za, and manual sorting", () => {
+  it("always keeps No project first and ChatGPT Archive last across az, za, and manual sorting", () => {
     const az = orderFoldersWithPinnedScratch({
       groups: folders,
       mode: "az",
@@ -54,7 +55,13 @@ describe("orderFoldersWithPinnedScratch", () => {
       getLabel: (f) => f.displayName,
       getActivityMs: () => 0,
     });
-    expect(az.map((f) => f.displayName)).toEqual(["No project", "Alpha", "Beta", "Zeta"]);
+    expect(az.map((f) => f.displayName)).toEqual([
+      "No project",
+      "Alpha",
+      "Beta",
+      "Zeta",
+      "ChatGPT Archive",
+    ]);
 
     const za = orderFoldersWithPinnedScratch({
       groups: folders,
@@ -63,7 +70,13 @@ describe("orderFoldersWithPinnedScratch", () => {
       getLabel: (f) => f.displayName,
       getActivityMs: () => 0,
     });
-    expect(za.map((f) => f.displayName)).toEqual(["No project", "Zeta", "Beta", "Alpha"]);
+    expect(za.map((f) => f.displayName)).toEqual([
+      "No project",
+      "Zeta",
+      "Beta",
+      "Alpha",
+      "ChatGPT Archive",
+    ]);
 
     const manual = orderFoldersWithPinnedScratch({
       groups: folders,
@@ -72,7 +85,13 @@ describe("orderFoldersWithPinnedScratch", () => {
       getLabel: (f) => f.displayName,
       getActivityMs: () => 0,
     });
-    expect(manual.map((f) => f.displayName)).toEqual(["No project", "Beta", "Zeta", "Alpha"]);
+    expect(manual.map((f) => f.displayName)).toEqual([
+      "No project",
+      "Beta",
+      "Zeta",
+      "Alpha",
+      "ChatGPT Archive",
+    ]);
   });
 });
 

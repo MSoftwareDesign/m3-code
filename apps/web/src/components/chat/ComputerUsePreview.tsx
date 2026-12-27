@@ -1,7 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { T, useGT } from "gt-react";
-import { ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MonitorIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  Maximize2Icon,
+  Minimize2Icon,
+  MonitorIcon,
+  PanelTopIcon,
+  XIcon,
+} from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -13,18 +20,45 @@ import { createPortal } from "react-dom";
 
 import { cn } from "../../lib/utils";
 import { useComputerUsePreviewStore } from "../../computerUsePreviewStore";
-import { computerObservationLabel, observedLiveTarget } from "./computerObservation.logic";
+import {
+  computerObservationLabel,
+  observedLiveTarget,
+  observedWindowEntries,
+} from "./computerObservation.logic";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 
 type LiveWindowStatus = "connecting" | "playing" | "permission" | "window" | "stream";
 type PipCorner = "bottom-right" | "bottom-left" | "top-right" | "top-left";
+type PipDockMode = "island" | "corner";
 
 const PIP_CORNER_STORAGE_KEY = "m3.facetimePipCorner.v1";
+const PIP_DOCK_STORAGE_KEY = "m3.facetimePipDock.v1";
 const PIP_EDGE_X = 20;
+const PIP_ISLAND_TOP = 6;
 const PIP_TOP_INSET = 96;
 const PIP_BOTTOM_INSET = 96;
 const PIP_SPRING_TRANSITION =
   "transform 340ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+
+function readStoredDockMode(): PipDockMode {
+  if (typeof window === "undefined") return "island";
+  try {
+    const raw = window.localStorage.getItem(PIP_DOCK_STORAGE_KEY);
+    if (raw === "island" || raw === "corner") return raw;
+  } catch {
+    // Ignore storage read errors.
+  }
+  return "island";
+}
+
+function writeStoredDockMode(mode: PipDockMode): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PIP_DOCK_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage write errors.
+  }
+}
 
 function readStoredCorner(): PipCorner {
   if (typeof window === "undefined") return "bottom-right";
@@ -104,10 +138,12 @@ export function ComputerUsePreview({
 }) {
   const gt = useGT();
   const previewEnabled = useComputerUsePreviewStore((state) => state.enabled);
+  const [dockMode, setDockMode] = useState<PipDockMode>(() => readStoredDockMode());
   const [corner, setCorner] = useState<PipCorner>(() => readStoredCorner());
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
   const [pageVisible, setPageVisible] = useState(() =>
     typeof document === "undefined" ? true : document.visibilityState === "visible",
   );
@@ -125,15 +161,19 @@ export function ComputerUsePreview({
   const dragOriginRef = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const didDragRef = useRef(false);
 
-  const target =
-    observations.findLast(({ item }) => {
-      const resolved = observedLiveTarget(item);
-      return resolved !== undefined && resolved !== "__frontmost__";
-    }) ?? observations.findLast(({ item }) => observedLiveTarget(item) !== undefined);
-  const liveTarget = target ? observedLiveTarget(target.item) : "__frontmost__";
-  const label = computerObservationLabel(target?.item ?? observation.item, gt`Live Screen`);
-  const canFocus =
-    !!liveTarget && liveTarget !== "__frontmost__" && !!window.desktopBridge?.computerWindow;
+  const fallbackLabel = gt`Live Screen`;
+  const windowEntries = observedWindowEntries(observations, fallbackLabel);
+  const activeEntry = windowEntries.find((entry) => entry.isActive) ?? windowEntries.at(-1);
+  const pinnedEntry = pinnedKey
+    ? windowEntries.find((entry) => entry.key === pinnedKey)
+    : undefined;
+  const selectedEntry = pinnedEntry ?? activeEntry;
+  const liveTarget =
+    selectedEntry?.target ?? observedLiveTarget(observation.item) ?? "__frontmost__";
+  const label = selectedEntry?.label ?? computerObservationLabel(observation.item, fallbackLabel);
+  const isViewingActive = !pinnedEntry || pinnedEntry.isActive;
+  const hasMultipleWindows = windowEntries.length >= 2;
+  const canFocus = !!liveTarget && !!window.desktopBridge?.computerWindow;
   const isPlaying = liveStatus === "playing";
   const shouldStream = previewEnabled && !dismissed && !minimized && pageVisible;
 
@@ -194,31 +234,42 @@ export function ComputerUsePreview({
     responsivePlayingWidth !== null ? Math.max(pipSize.w, responsivePlayingWidth) : pipSize.w;
   const effectiveHeight =
     responsivePlayingWidth !== null
-      ? Math.max(pipSize.h, Math.round((responsivePlayingWidth * 10) / 16))
+      ? Math.max(
+          pipSize.h,
+          Math.round((responsivePlayingWidth * 10) / 16) + (hasMultipleWindows ? 34 : 0),
+        )
       : pipSize.h;
-  const baseCoords = computeCornerCoords(corner, effectiveWidth, effectiveHeight);
+  const baseCoords =
+    dockMode === "island"
+      ? {
+          x: Math.max(vw < 520 ? 12 : PIP_EDGE_X, Math.round((vw - effectiveWidth) / 2)),
+          y: PIP_ISLAND_TOP,
+        }
+      : computeCornerCoords(corner, effectiveWidth, effectiveHeight);
   const edgeX = vw < 520 ? 12 : PIP_EDGE_X;
+  const minY = dockMode === "island" ? PIP_ISLAND_TOP : 12;
   const liveX = Math.min(
     Math.max(edgeX, baseCoords.x + (dragOffset?.x ?? 0)),
     Math.max(edgeX, vw - effectiveWidth - edgeX),
   );
   const liveY = Math.min(
-    Math.max(12, baseCoords.y + (dragOffset?.y ?? 0)),
-    Math.max(12, vh - effectiveHeight - 12),
+    Math.max(minY, baseCoords.y + (dragOffset?.y ?? 0)),
+    Math.max(minY, vh - effectiveHeight - 12),
   );
 
-  const focusViewedApp = async () => {
-    if (!liveTarget || liveTarget === "__frontmost__" || !window.desktopBridge?.computerWindow) {
+  const focusViewedApp = async (targetToFocus: string = liveTarget) => {
+    if (!targetToFocus || !window.desktopBridge?.computerWindow) {
       return;
     }
     await window.desktopBridge
-      .computerWindow({ appId: liveTarget, action: "focus" })
+      .computerWindow({ appId: targetToFocus, action: "focus" })
       .catch(() => null);
   };
 
   const handleDragPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
-    if ((event.target as HTMLElement).closest("button")) return;
+    // Allow dragging from the collapsed pill body too; only skip dedicated action buttons.
+    if ((event.target as HTMLElement).closest('button:not([data-allow-drag="true"])')) return;
     didDragRef.current = false;
     dragOriginRef.current = { x: event.clientX, y: event.clientY };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -238,13 +289,21 @@ export function ComputerUsePreview({
     if (!dragOriginRef.current) return;
     dragOriginRef.current = null;
     if (dragOffset && (Math.abs(dragOffset.x) > 24 || Math.abs(dragOffset.y) > 24)) {
-      const centerX = baseCoords.x + dragOffset.x + pipSize.w / 2;
-      const centerY = baseCoords.y + dragOffset.y + pipSize.h / 2;
-      const horizontal = centerX < window.innerWidth / 2 ? "left" : "right";
-      const vertical = centerY < window.innerHeight / 2 ? "top" : "bottom";
-      const nextCorner: PipCorner = `${vertical}-${horizontal}`;
-      setCorner(nextCorner);
-      writeStoredCorner(nextCorner);
+      const centerX = baseCoords.x + dragOffset.x + effectiveWidth / 2;
+      const centerY = baseCoords.y + dragOffset.y + effectiveHeight / 2;
+      const nearTopCenter = centerY < 76 && Math.abs(centerX - vw / 2) < Math.max(140, vw * 0.18);
+      if (nearTopCenter) {
+        setDockMode("island");
+        writeStoredDockMode("island");
+      } else {
+        const horizontal = centerX < vw / 2 ? "left" : "right";
+        const vertical = centerY < vh / 2 ? "top" : "bottom";
+        const nextCorner: PipCorner = `${vertical}-${horizontal}`;
+        setDockMode("corner");
+        writeStoredDockMode("corner");
+        setCorner(nextCorner);
+        writeStoredCorner(nextCorner);
+      }
     }
     setDragOffset(null);
   };
@@ -254,6 +313,7 @@ export function ComputerUsePreview({
       ref={asideRef}
       aria-label={gt`Live screen preview`}
       data-testid="facetime-live-pip"
+      data-pip-dock={dockMode}
       data-pip-corner={corner}
       data-pip-status={liveStatus}
       onPointerDown={handleDragPointerDown}
@@ -306,60 +366,123 @@ export function ComputerUsePreview({
         ) : null}
 
         {/* Subtle FaceTime-style top-left live badge */}
-        <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-5.5rem)] items-center gap-1.5 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white/95">
-          <span
-            aria-hidden
-            className="m3-soft-pulse size-1.5 shrink-0 rounded-full bg-emerald-400"
-          />
-          <span className="truncate">{label}</span>
-        </div>
-
-        {/* Hover-only subtle corner controls */}
-        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/pip:opacity-100 focus-within:opacity-100">
-          {canFocus ? (
-            <button
-              type="button"
-              aria-label={gt`Bring viewed app forward`}
-              title={gt`Focus app`}
-              onClick={() => void focusViewedApp()}
-              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
-            >
-              <ExternalLinkIcon className="size-3" aria-hidden />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            aria-label={expanded ? gt`Compact preview` : gt`Enlarge preview`}
-            title={expanded ? gt`Compact` : gt`Enlarge`}
-            onClick={() => setExpanded((prev) => !prev)}
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
-          >
-            {expanded ? (
-              <Minimize2Icon className="size-3" aria-hidden />
-            ) : (
-              <Maximize2Icon className="size-3" aria-hidden />
-            )}
-          </button>
-          <button
-            type="button"
-            aria-label={gt`Minimize preview`}
-            title={gt`Minimize`}
-            onClick={() => setMinimized(true)}
-            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
-          >
-            <XIcon className="size-3" aria-hidden />
-          </button>
-        </div>
-      </div>
-
-      {/* Subtle compact pill when minimized, connecting, or awaiting Screen Recording permission */}
-      {minimized || !isPlaying ? (
-        <div className="flex items-center gap-2 px-3 py-1.5 text-[11.5px] leading-none">
+        <div className="pointer-events-none absolute top-2 left-2 flex max-w-[calc(100%-6.25rem)] items-center gap-1.5 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white/95">
           <span
             aria-hidden
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              isPlaying
+              isViewingActive ? "m3-soft-pulse bg-emerald-400" : "bg-white/55",
+            )}
+          />
+          <span className="truncate">{label}</span>
+        </div>
+
+        {/* Top-right controls: Focus arrow is always visible; dock/resize/minimize appear on hover */}
+        <div className="absolute top-2 right-2 flex items-center gap-1">
+          <div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/pip:opacity-100 focus-within:opacity-100">
+            {dockMode === "corner" ? (
+              <button
+                type="button"
+                aria-label={gt`Dock preview to top bar`}
+                title={gt`Dock to top bar`}
+                onClick={() => {
+                  setDockMode("island");
+                  writeStoredDockMode("island");
+                }}
+                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
+              >
+                <PanelTopIcon className="size-3" aria-hidden />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label={expanded ? gt`Compact preview` : gt`Enlarge preview`}
+              title={expanded ? gt`Compact` : gt`Enlarge`}
+              onClick={() => setExpanded((prev) => !prev)}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
+            >
+              {expanded ? (
+                <Minimize2Icon className="size-3" aria-hidden />
+              ) : (
+                <Maximize2Icon className="size-3" aria-hidden />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label={gt`Minimize preview`}
+              title={gt`Minimize`}
+              onClick={() => setMinimized(true)}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/75 text-white/90 transition-colors hover:bg-black/95"
+            >
+              <XIcon className="size-3" aria-hidden />
+            </button>
+          </div>
+          {canFocus ? (
+            <button
+              type="button"
+              data-testid="pip-focus-window"
+              aria-label={gt`Bring ${label} into focus`}
+              title={gt`Focus ${label}`}
+              onClick={() => void focusViewedApp()}
+              className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/80 text-white/95 ring-1 ring-white/20 transition-colors hover:bg-white/20"
+            >
+              <ArrowUpRightIcon className="size-3.5" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Clickable multi-window pill strip — only shown when the agent has touched 2+ windows */}
+      {isPlaying && !minimized && hasMultipleWindows ? (
+        <div
+          data-testid="pip-window-switcher"
+          className="flex items-center gap-1 overflow-x-auto border-t border-white/10 bg-black/95 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {windowEntries.map((entry) => {
+            const isSelected = entry.key === selectedEntry?.key;
+            return (
+              <button
+                key={entry.key}
+                type="button"
+                data-testid={`pip-window-pill-${entry.key}`}
+                data-window-active={entry.isActive ? "true" : "false"}
+                data-window-selected={isSelected ? "true" : "false"}
+                title={
+                  entry.isActive
+                    ? gt`${entry.label} (AI is viewing)`
+                    : gt`Switch preview to ${entry.label}`
+                }
+                onClick={() => {
+                  setPinnedKey(entry.isActive ? null : entry.key);
+                }}
+                className={cn(
+                  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium leading-tight transition-colors",
+                  isSelected
+                    ? "bg-white/18 text-white ring-1 ring-white/25"
+                    : "text-white/65 hover:bg-white/10 hover:text-white/90",
+                )}
+              >
+                {entry.isActive ? (
+                  <span
+                    aria-hidden
+                    className="m3-soft-pulse size-1.5 shrink-0 rounded-full bg-emerald-400"
+                  />
+                ) : null}
+                <span className="max-w-[7.5rem] truncate">{entry.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Subtle compact pill when minimized, connecting, or awaiting Screen Recording permission */}
+      {minimized || !isPlaying ? (
+        <div className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] leading-none">
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              isPlaying || minimized
                 ? "m3-soft-pulse bg-emerald-400"
                 : liveStatus === "permission"
                   ? "bg-amber-400"
@@ -369,8 +492,14 @@ export function ComputerUsePreview({
           <MonitorIcon className="size-3.5 shrink-0 text-white/75" aria-hidden />
           <button
             type="button"
+            data-testid="pip-collapsed-toggle"
+            data-allow-drag="true"
             className="min-w-0 flex-1 cursor-pointer truncate text-left font-medium text-white/90"
             onClick={() => {
+              if (didDragRef.current) {
+                didDragRef.current = false;
+                return;
+              }
               if (liveStatus === "permission") {
                 void window.desktopBridge?.openSystemSettings("screen-recording");
               } else if (minimized) {
@@ -381,11 +510,29 @@ export function ComputerUsePreview({
             {liveStatus === "permission" ? (
               <T>Enable Screen Recording</T>
             ) : minimized ? (
-              label
+              hasMultipleWindows ? (
+                gt`${label} · ${windowEntries.length} windows`
+              ) : (
+                label
+              )
+            ) : hasMultipleWindows ? (
+              gt`${label} · ${windowEntries.length} windows`
             ) : (
               gt`Viewing ${label}…`
             )}
           </button>
+          {canFocus && liveStatus !== "permission" ? (
+            <button
+              type="button"
+              data-testid="pip-collapsed-focus"
+              aria-label={gt`Bring ${label} into focus`}
+              title={gt`Focus ${label}`}
+              onClick={() => void focusViewedApp()}
+              className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/80 transition-colors hover:bg-white/15 hover:text-white"
+            >
+              <ArrowUpRightIcon className="size-3" aria-hidden />
+            </button>
+          ) : null}
           <button
             type="button"
             aria-label={gt`Hide screen preview`}

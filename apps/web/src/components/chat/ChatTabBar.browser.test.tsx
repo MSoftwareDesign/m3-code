@@ -165,9 +165,137 @@ describe("ComputerUsePreview FaceTime corner PiP", () => {
 
     const pip = document.querySelector('[data-testid="facetime-live-pip"]');
     expect(pip).not.toBeNull();
+    expect(pip?.getAttribute("data-pip-dock")).toBe("island");
     expect(pip?.getAttribute("data-pip-corner")).toBe("bottom-right");
     // Ensure zero static <img> screenshot tiles are rendered inside the PiP.
     expect(pip?.querySelectorAll("img").length).toBe(0);
     expect(pip?.querySelector("video")).not.toBeNull();
+    // Single-window turns should not render the multi-window pill strip.
+    expect(document.querySelector('[data-testid="pip-window-switcher"]')).toBeNull();
+  });
+
+  it("switches between multiple Codex & Peekaboo windows, focuses any selected window, and collapses cleanly", async () => {
+    const calls: Array<{ appId: string; action: "focus" | "source" }> = [];
+    const prevBridge = window.desktopBridge;
+    const prevMediaDevices = navigator.mediaDevices;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 40;
+    canvas.getContext("2d")?.fillRect(0, 0, 64, 40);
+    const fakeStream = canvas.captureStream(5);
+
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: {
+        ...(prevBridge ?? {}),
+        computerWindow: async (input: { appId: string; action: "focus" | "source" }) => {
+          calls.push(input);
+          return input.action === "source" ? `window:42:${input.appId}` : "focused";
+        },
+        getSnapShotState: async () => ({ macPermissions: { screenRecording: true } }),
+      },
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => fakeStream.clone(),
+      },
+    });
+
+    try {
+      const obsBambu = {
+        sourceThreadId: ThreadId.make("thread-pip-multi"),
+        sourceItemId: "item-1",
+        item: {
+          type: "dynamic_tool",
+          toolName: "peekaboo.see",
+          toolSource: { key: "mcp:peekaboo", name: "peekaboo", kind: "integration" },
+          input: { app_target: "BambuStudio" },
+        },
+      } as never;
+      const obsFinder = {
+        sourceThreadId: ThreadId.make("thread-pip-multi"),
+        sourceItemId: "item-2",
+        item: {
+          type: "dynamic_tool",
+          toolName: "cua_repl.js",
+          toolSurface: "computer",
+          toolSource: { key: "native-app:com.apple.finder", name: "Finder", kind: "computer" },
+          toolIcon: { _tag: "native-app", app: { _tag: "app-id", appId: "com.apple.finder" } },
+        },
+      } as never;
+
+      await using _screen = await render(
+        <ComputerUsePreview
+          environmentId={ENV}
+          observation={obsFinder}
+          observations={[obsBambu, obsFinder]}
+        />,
+      );
+
+      // Wait for <video> to begin playing so the expanded PiP + multi-window strip render.
+      await vi.waitFor(() => {
+        expect(
+          document
+            .querySelector('[data-testid="facetime-live-pip"]')
+            ?.getAttribute("data-pip-status"),
+        ).toBe("playing");
+      });
+
+      const switcher = document.querySelector('[data-testid="pip-window-switcher"]');
+      expect(switcher).not.toBeNull();
+      const bambuPill = document.querySelector<HTMLButtonElement>(
+        '[data-testid="pip-window-pill-app:bambustudio"]',
+      );
+      const finderPill = document.querySelector<HTMLButtonElement>(
+        '[data-testid="pip-window-pill-app:finder"]',
+      );
+      expect(bambuPill?.textContent).toContain("Bambu Studio");
+      expect(finderPill?.textContent).toContain("Finder");
+      expect(finderPill?.getAttribute("data-window-active")).toBe("true");
+      expect(finderPill?.getAttribute("data-window-selected")).toBe("true");
+
+      // Focus arrow is always visible and focuses the currently displayed window (Finder).
+      const focusBtn = document.querySelector<HTMLButtonElement>(
+        '[data-testid="pip-focus-window"]',
+      );
+      expect(focusBtn).not.toBeNull();
+      focusBtn?.click();
+      await vi.waitFor(() => {
+        expect(calls).toContainEqual({ appId: "com.apple.finder", action: "focus" });
+      });
+
+      // Clicking Bambu Studio pins the preview to Bambu Studio and streams it.
+      bambuPill?.click();
+      await vi.waitFor(() => {
+        expect(bambuPill?.getAttribute("data-window-selected")).toBe("true");
+        expect(calls).toContainEqual({ appId: "name:BambuStudio", action: "source" });
+      });
+
+      // Clicking the Focus arrow now focuses Bambu Studio!
+      focusBtn?.click();
+      await vi.waitFor(() => {
+        expect(calls).toContainEqual({ appId: "name:BambuStudio", action: "focus" });
+      });
+
+      // Minimizing collapses to the pill, stops ScreenCaptureKit (<video> unmounted), and keeps focus arrow.
+      const minimizeBtn = document.querySelector<HTMLButtonElement>('button[title="Minimize"]');
+      minimizeBtn?.click();
+      await vi.waitFor(() => {
+        expect(document.querySelector("video")).toBeNull();
+        expect(
+          document.querySelector('[data-testid="pip-collapsed-toggle"]')?.textContent,
+        ).toContain("Bambu Studio · 2 windows");
+        expect(document.querySelector('[data-testid="pip-collapsed-focus"]')).not.toBeNull();
+      });
+    } finally {
+      for (const track of fakeStream.getTracks()) track.stop();
+      Object.defineProperty(window, "desktopBridge", { configurable: true, value: prevBridge });
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: prevMediaDevices,
+      });
+    }
   });
 });

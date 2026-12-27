@@ -4,6 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { useLocalTokenSpeedStore } from "../../localTokenSpeedStore";
 import { useComputerUsePreviewStore } from "../../computerUsePreviewStore";
+import currentReleaseNotesRaw from "../../../../../M3_RELEASE_NOTES.md?raw";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
@@ -2752,6 +2753,66 @@ export function MaintenanceSettingsPanel() {
   );
 }
 
+function parseReleaseNotesBullets(raw: string): readonly {
+  readonly title: string;
+  readonly body: string;
+}[] {
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("- "))
+    .map((line) => {
+      const stripped = line.slice(2).trim();
+      const boldMatch = /^\*\*([^*]+)\*\*:?\s*(.*)$/.exec(stripped);
+      if (boldMatch) {
+        return { title: boldMatch[1]!.trim(), body: boldMatch[2]!.trim() };
+      }
+      return { title: "", body: stripped };
+    })
+    .filter((entry) => entry.title.length > 0 || entry.body.length > 0);
+}
+
+function M3ReleaseNotesSection() {
+  const gt = useGT();
+  const bullets = parseReleaseNotesBullets(currentReleaseNotesRaw);
+  if (bullets.length === 0) return null;
+
+  return (
+    <SettingsSection
+      id="release-notes"
+      title={gt`What's New`}
+      headerAction={
+        <Button
+          size="xs"
+          variant="ghost"
+          render={
+            <a
+              href="https://github.com/MSoftwareDesign/m3-code/releases"
+              target="_blank"
+              rel="noreferrer noopener"
+            />
+          }
+        >
+          {gt`All releases ↗`}
+        </Button>
+      }
+    >
+      <div className="space-y-2 px-3 py-3 text-xs leading-relaxed text-muted-foreground sm:px-4">
+        <ul className="list-disc space-y-1.5 pl-4">
+          {bullets.map((bullet) => (
+            <li key={`${bullet.title}:${bullet.body}`}>
+              {bullet.title ? (
+                <span className="font-medium text-foreground">{bullet.title}: </span>
+              ) : null}
+              <span>{bullet.body}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </SettingsSection>
+  );
+}
+
 export function AboutSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -2811,6 +2872,8 @@ export function AboutSettingsPanel() {
           />
         )}
       </SettingsSection>
+
+      <M3ReleaseNotesSection />
 
       <M3FeaturesDirectorySection />
 

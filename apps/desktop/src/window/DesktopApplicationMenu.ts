@@ -4,7 +4,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { DesktopUpdateChannel } from "@t3tools/contracts";
+import type { DesktopUpdateChannel, DesktopUpdateReleaseNote } from "@t3tools/contracts";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
@@ -83,6 +83,29 @@ const trackLabel = (channel: DesktopUpdateChannel) =>
     ? m(msg({ context: "release track" })`Nightly`)
     : m(msg({ context: "release track" })`Stable`);
 
+const M3_RELEASES_URL = "https://github.com/MSoftwareDesign/m3-code/releases";
+
+function formatReleaseNotesForDialog(
+  notes: ReadonlyArray<DesktopUpdateReleaseNote>,
+): string | null {
+  const lines: string[] = [];
+  for (const entry of notes) {
+    for (const item of entry.items) {
+      const trimmed = item.trim();
+      if (trimmed.length > 0) {
+        lines.push(`• ${trimmed}`);
+      }
+      if (lines.length >= 5) break;
+    }
+    if (lines.length >= 5) break;
+    if (lines.length === 0 && entry.intro) {
+      const intro = entry.intro.trim();
+      if (intro.length > 0) lines.push(intro);
+    }
+  }
+  return lines.length > 0 ? lines.join("\n") : null;
+}
+
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
@@ -99,6 +122,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "available") {
+    const notesSummary = formatReleaseNotesForDialog(updateState.releaseNotes);
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("Update available")),
@@ -106,14 +130,28 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         updateState.availableVersion === null
           ? m(msg("A new version of M3 Code is available."))
           : m(msg`M3 Code ${{ version: updateState.availableVersion }} is available.`),
-      detail: m(msg`You're running M3 Code ${{ version: updateState.currentVersion }}.`),
-      buttons: [m(msg({ context: "button, downloads an app update" })`Download`), m(msg("Later"))],
+      detail: [
+        m(msg`You're running M3 Code ${{ version: updateState.currentVersion }}.`),
+        notesSummary,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      buttons: [
+        m(msg({ context: "button, downloads an app update" })`Download`),
+        m(msg("Release Notes")),
+        m(msg("Later")),
+      ],
       defaultId: 0,
-      cancelId: 1,
+      cancelId: 2,
     });
     if (response === 0) {
       yield* DesktopUpdateProgressPopup.showNativeUpdateProgressPopup();
       yield* updates.download;
+    } else if (response === 1) {
+      const releaseUrl = updateState.availableVersion
+        ? `${M3_RELEASES_URL}/tag/v${updateState.availableVersion}`
+        : M3_RELEASES_URL;
+      void Electron.shell.openExternal(releaseUrl);
     }
   } else if (updateState.status === "downloading") {
     const shownNativePopup = yield* DesktopUpdateProgressPopup.showNativeUpdateProgressPopup();
@@ -261,6 +299,12 @@ export const make = Effect.gen(function* () {
           {
             label: m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
+          },
+          {
+            label: m(msg("Release Notes...")),
+            click: () => {
+              void Electron.shell.openExternal(M3_RELEASES_URL);
+            },
           },
           { type: "separator" },
           {
@@ -462,6 +506,12 @@ export const make = Effect.gen(function* () {
           {
             label: m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
+          },
+          {
+            label: m(msg("Release Notes...")),
+            click: () => {
+              void Electron.shell.openExternal(M3_RELEASES_URL);
+            },
           },
         ],
       },

@@ -713,9 +713,23 @@ function useSidebarThreads(input: {
           activeThreads,
           keepEmpty,
         );
+  const dedupedProjectFolders = (() => {
+    if (groupedProjectFolders === null) return null;
+    const isNoProjectFolder = (entry: (typeof groupedProjectFolders)[number]) =>
+      entry.group.isScratch === true ||
+      entry.group.displayName.trim().toLowerCase() === "no project";
+    const noProjectWithThreads = groupedProjectFolders.some(
+      (entry) => isNoProjectFolder(entry) && entry.threads.length > 0,
+    );
+    if (!noProjectWithThreads) return groupedProjectFolders;
+    // Hide any empty duplicate `No project` scratch folder (e.g. legacy `~/.t3/scratch` vs `~/.m3-code/scratch`).
+    return groupedProjectFolders.filter(
+      (entry) => !isNoProjectFolder(entry) || entry.threads.length > 0,
+    );
+  })();
   const folderActivityMs = new Map<string, number>();
-  if (groupedProjectFolders !== null) {
-    for (const folder of groupedProjectFolders) {
+  if (dedupedProjectFolders !== null) {
+    for (const folder of dedupedProjectFolders) {
       let latest = 0;
       for (const thread of folder.threads) {
         const ms = Date.parse(
@@ -727,10 +741,10 @@ function useSidebarThreads(input: {
     }
   }
   const orderedFolderGroups =
-    groupedProjectFolders === null
+    dedupedProjectFolders === null
       ? null
       : orderFoldersWithPinnedScratch({
-          groups: groupedProjectFolders.map((entry) => entry.group),
+          groups: dedupedProjectFolders.map((entry) => entry.group),
           mode: folderSortMode,
           preferredOrder: folderOrder,
           getLabel: (group) =>
@@ -740,7 +754,7 @@ function useSidebarThreads(input: {
           getActivityMs: (group) => folderActivityMs.get(group.projectKey) ?? 0,
         });
   const groupedFolderByProjectKey = new Map(
-    groupedProjectFolders?.map((entry) => [entry.group.projectKey, entry] as const) ?? [],
+    dedupedProjectFolders?.map((entry) => [entry.group.projectKey, entry] as const) ?? [],
   );
   const projectFolders =
     orderedFolderGroups === null
@@ -767,10 +781,10 @@ function useSidebarThreads(input: {
             imported?.expanded,
           );
           const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
-          // A closed folder previews nothing; either way the open thread stays listed.
+          // A closed folder previews nothing; open folders show up to 20 items directly before collapsing.
           const previewCount = collapsed
             ? 0
-            : Math.max(PROJECT_FOLDER_PREVIEW_COUNT, imported?.threadIds.length ?? 0);
+            : Math.max(20, PROJECT_FOLDER_PREVIEW_COUNT, imported?.threadIds.length ?? 0);
           const tail = threads.slice(previewCount);
           const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
           const listsAll = showAll || hidden.length === 0;
@@ -3600,7 +3614,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         firstFailure = res.firstFailure;
       }
       if (firstFailure !== null) {
-        const firstError = squashAtomCommandFailure(firstFailure as Parameters<typeof squashAtomCommandFailure>[0]);
+        const firstError = squashAtomCommandFailure(
+          firstFailure as Parameters<typeof squashAtomCommandFailure>[0],
+        );
         toastManager.add(
           stackedThreadToast({
             type: "error",
@@ -4091,9 +4107,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
-  const instantBesideArchive = projectFolders?.some((folder) =>
-    isChatGptArchive(folder.label ?? folder.group.displayName),
-  );
+  // Always keep Instant pinned at the very top of the sidebar, regardless of sort order.
+  const instantBesideArchive = false;
   const [instantFolderCollapsed, setInstantFolderCollapsed] = useLocalStorage(
     "m3:sidebar:instant-collapsed",
     false,

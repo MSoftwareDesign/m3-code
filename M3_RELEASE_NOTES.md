@@ -1,4 +1,6 @@
 ## What's New
 
-- **Click-to-focus on Peekaboo Live Screen Preview**: Resolved `app_target` / `appTarget` in Peekaboo tool calls so clicking the floating preview (or its Focus button) brings the viewed app (e.g. Bambu Studio) straight to the front—just like Codex Computer Use.
-- **Lower GPU cost during live video preview**: Removed 4 redundant `backdrop-blur-md` overlays sitting directly on top of the 24 fps `<video>` stream so Chromium no longer runs 4 per-frame video-readback GPU blur passes while the preview is open.
+- **Top-Bar Dynamic Island & Multi-Window Screen Preview**: The live screen preview now docks cleanly in the top bar (zero chat overlap and 0% GPU when collapsed), morphs open into a multi-window switcher whenever an agent looks at 2+ windows (identical across Peekaboo and Codex), and can be dragged to any corner in both expanded and minimized states.
+- **Always-Visible Focus Arrow (`↗`)**: Jump straight to whichever window is being viewed—including space-less app names like `BambuStudio`, frontmost captures, and windows hidden on other Spaces or monitors.
+- **In-App Release Notes**: View **What's New** anytime in **Settings → About**, from **M3 Code → Release Notes…**, or directly inside the Update dialog.
+- **Cleaner Sidebar Ordering & Project Defaults**: Fixed duplicate empty `No project` folders, pinned **Instant → No project → Projects → ChatGPT Archive → Settled** regardless of sort mode, and raised the per-project thread preview limit from 6 to **20** before showing "Show more".

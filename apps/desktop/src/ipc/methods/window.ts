@@ -1111,52 +1111,63 @@ const EXCLUDED_BUNDLES = new Set([
   "com.apple.SystemUIServer",
   "com.apple.loginwindow",
 ]);
+function compactName(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
 function findApps(target) {
   const workspace = $.NSWorkspace.sharedWorkspace;
   const running = workspace.runningApplications;
-  const out = [];
+  const exact = [];
+  const partial = [];
   if (target === "__frontmost__") {
     for (let i = 0; i < Number(running.count); i++) {
       const app = running.objectAtIndex(i);
       const bid = app.bundleIdentifier ? ObjC.unwrap(app.bundleIdentifier) : "";
       if (!bid || EXCLUDED_BUNDLES.has(bid)) continue;
       if (Number(app.activationPolicy) !== 0) continue;
-      out.push(app);
+      exact.push(app);
     }
-    return out;
+    return exact;
   }
   if (target.startsWith("name:")) {
     const wanted = target.slice(5).trim().toLowerCase();
+    const wantedCompact = compactName(wanted);
     for (let i = 0; i < Number(running.count); i++) {
       const app = running.objectAtIndex(i);
       const bid = app.bundleIdentifier ? ObjC.unwrap(app.bundleIdentifier) : "";
       if (EXCLUDED_BUNDLES.has(bid)) continue;
       const name = app.localizedName ? ObjC.unwrap(app.localizedName).toLowerCase() : "";
-      if (name === wanted || name.includes(wanted)) out.push(app);
+      const nameCompact = compactName(name);
+      const execUrl = app.executableURL;
+      const execName = execUrl && execUrl.lastPathComponent ? ObjC.unwrap(execUrl.lastPathComponent).toLowerCase() : "";
+      const execCompact = compactName(execName);
+      const bidTail = bid ? bid.split(".").pop().toLowerCase() : "";
+      const bidTailCompact = compactName(bidTail);
+      if (
+        name === wanted ||
+        (wantedCompact && (nameCompact === wantedCompact || execCompact === wantedCompact || bidTailCompact === wantedCompact))
+      ) {
+        exact.push(app);
+      } else if (
+        (wanted && (name.includes(wanted) || execName.includes(wanted))) ||
+        (wantedCompact && (nameCompact.includes(wantedCompact) || wantedCompact.includes(nameCompact) && nameCompact.length >= 3))
+      ) {
+        partial.push(app);
+      }
     }
-    return out;
+    return exact.concat(partial);
   }
   const matches = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(target);
   for (let i = 0; i < Number(matches.count); i++) {
-    out.push(matches.objectAtIndex(i));
+    exact.push(matches.objectAtIndex(i));
   }
-  return out;
+  return exact;
 }
-function run(args) {
-  const target = args[0];
-  const action = args[1];
-  const apps = findApps(target);
-  if (apps.length === 0) return "";
-  if (action === "focus") {
-    if (target === "__frontmost__") return "";
-    const app = apps[0];
-    return app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps) ? "focused" : "";
-  }
-  const pids = new Set(apps.map((app) => Number(app.processIdentifier)));
-  const list = $.CGWindowListCopyWindowInfo(
-    $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements,
-    $.kCGNullWindowID
-  );
+function findWindowForPids(pids, onScreenOnly) {
+  const options = onScreenOnly
+    ? $.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements
+    : $.kCGWindowListOptionAll | $.kCGWindowListExcludeDesktopElements;
+  const list = $.CGWindowListCopyWindowInfo(options, $.kCGNullWindowID);
   $.CFMakeCollectable(list);
   for (let i = 0; i < $.CFArrayGetCount(list); i++) {
     const win = ObjC.castRefToObject($.CFArrayGetValueAtIndex(list, i));
@@ -1165,9 +1176,40 @@ function run(args) {
     if (Number(win.objectForKey("kCGWindowLayer").js) !== 0) continue;
     const bounds = ObjC.deepUnwrap(win.objectForKey("kCGWindowBounds"));
     if (!bounds || bounds.Width < 100 || bounds.Height < 100) continue;
-    return String(win.objectForKey("kCGWindowNumber").js);
+    return { windowNumber: String(win.objectForKey("kCGWindowNumber").js), pid };
   }
-  return "";
+  return null;
+}
+function run(args) {
+  const target = args[0];
+  const action = args[1];
+  const apps = findApps(target);
+  if (apps.length === 0) return "";
+  const pidToApp = new Map();
+  const pids = new Set();
+  for (const app of apps) {
+    const pid = Number(app.processIdentifier);
+    pids.add(pid);
+    if (!pidToApp.has(pid)) pidToApp.set(pid, app);
+  }
+  const onScreen = findWindowForPids(pids, true);
+  const matchedWindow = onScreen || findWindowForPids(pids, false);
+  if (action === "focus") {
+    const app = (matchedWindow && pidToApp.get(matchedWindow.pid)) || (target === "__frontmost__" ? null : apps[0]);
+    if (!app) return "";
+    if (app.isHidden) {
+      app.unhide();
+    }
+    const activated = app.activateWithOptions(
+      $.NSApplicationActivateAllWindows | $.NSApplicationActivateIgnoringOtherApps
+    );
+    const bid = app.bundleIdentifier ? ObjC.unwrap(app.bundleIdentifier) : "";
+    if (!onScreen && bid) {
+      return "reopen:" + bid;
+    }
+    return activated ? "focused" : (bid ? "reopen:" + bid : "");
+  }
+  return matchedWindow ? matchedWindow.windowNumber : "";
 }
 `;
 
@@ -1198,7 +1240,19 @@ export const computerWindow = DesktopIpc.makeIpcMethod({
         { timeout: 3000 },
       );
       const result = stdout.trim();
-      if (action === "focus") return result === "focused" ? result : null;
+      if (action === "focus") {
+        if (result === "focused") return result;
+        if (result.startsWith("reopen:")) {
+          const bundleId = result.slice("reopen:".length).trim();
+          if (bundleId && /^[A-Za-z0-9._-]+$/u.test(bundleId)) {
+            await runPeekabooExec("/usr/bin/open", ["-b", bundleId], { timeout: 3000 }).catch(
+              () => null,
+            );
+            return "focused";
+          }
+        }
+        return null;
+      }
       if (!/^\d+$/.test(result)) return null;
       const sources = await Electron.desktopCapturer.getSources({
         types: ["window"],

@@ -178,7 +178,8 @@ export function reorderKeysByPlacement(
 }
 
 /**
- * Orders project folders so `No project` (`isScratch`) is always first, while remaining
+ * Orders project folders so `No project` (`isScratch`) is always first and
+ * `ChatGPT Archive` is always last (right above `Settled`), while remaining
  * folders keep a persistent/sorted order that does not jump when threads update.
  */
 export function orderFoldersWithPinnedScratch<
@@ -199,8 +200,16 @@ export function orderFoldersWithPinnedScratch<
     group.isScratch === true ||
     input.getLabel(group).trim().toLowerCase() === "no project" ||
     group.displayName.trim().toLowerCase() === "no project";
+  const isPinnedBottomArchive = (group: TGroup) =>
+    input.getLabel(group).trim().toLowerCase() === "chatgpt archive" ||
+    group.displayName.trim().toLowerCase() === "chatgpt archive";
   const scratch = input.groups.filter(isPinnedNoProject);
-  const regular = input.groups.filter((group) => !isPinnedNoProject(group));
+  const bottomPinned = input.groups.filter(
+    (group) => !isPinnedNoProject(group) && isPinnedBottomArchive(group),
+  );
+  const regular = input.groups.filter(
+    (group) => !isPinnedNoProject(group) && !isPinnedBottomArchive(group),
+  );
 
   if (input.mode === "az" || input.mode === "za") {
     const dir = input.mode === "az" ? 1 : -1;
@@ -209,7 +218,7 @@ export function orderFoldersWithPinnedScratch<
         dir * compareLabels(input.getLabel(left), input.getLabel(right)) ||
         left.projectKey.localeCompare(right.projectKey),
     );
-    return [...scratch, ...regular];
+    return [...scratch, ...regular, ...bottomPinned];
   }
 
   if (input.mode === "newest" || input.mode === "oldest") {
@@ -220,7 +229,7 @@ export function orderFoldersWithPinnedScratch<
         compareLabels(input.getLabel(left), input.getLabel(right)) ||
         left.projectKey.localeCompare(right.projectKey),
     );
-    return [...scratch, ...regular];
+    return [...scratch, ...regular, ...bottomPinned];
   }
 
   // Manual / persistent order: known keys keep their exact saved positions; newly added folders
@@ -238,7 +247,7 @@ export function orderFoldersWithPinnedScratch<
       compareLabels(input.getLabel(left), input.getLabel(right)) ||
       left.projectKey.localeCompare(right.projectKey),
   );
-  return [...scratch, ...unseen, ...known];
+  return [...scratch, ...unseen, ...known, ...bottomPinned];
 }
 
 /**
