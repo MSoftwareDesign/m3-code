@@ -154,7 +154,7 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useProjectGroupUpdate, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -748,9 +748,7 @@ function useSidebarThreads(input: {
           mode: folderSortMode,
           preferredOrder: folderOrder,
           getLabel: (group) =>
-            folderLabelsByKey[group.projectKey] ??
-            importedLayoutForProject(group)?.name ??
-            group.displayName,
+            group.displayName || importedLayoutForProject(group)?.name || group.projectKey,
           getActivityMs: (group) => folderActivityMs.get(group.projectKey) ?? 0,
         });
   const groupedFolderByProjectKey = new Map(
@@ -790,7 +788,7 @@ function useSidebarThreads(input: {
           const listsAll = showAll || hidden.length === 0;
           return {
             group: folder.group,
-            label: imported?.name,
+            label: folder.group.displayName || imported?.name,
             collapsed,
             allThreads: threads,
             threads: listsAll
@@ -1399,19 +1397,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setRenamingFolderKey(null);
     setRenamingFolderTitle("");
   });
+  const { updateProjectGroup } = useProjectGroupUpdate();
   const commitFolderRename = useStableCallback((folderKey: string, nextTitle: string) => {
     const trimmed = nextTitle.trim();
     const defaultLabel = renamingFolderDefaultRef.current;
-    setFolderLabelsByKey((current) => {
-      if (!trimmed || trimmed === defaultLabel) {
+    const targetProjectGroup = projectGroups.find((group) => group.projectKey === folderKey);
+    if (targetProjectGroup) {
+      if (trimmed && trimmed !== targetProjectGroup.displayName) {
+        void updateProjectGroup(
+          targetProjectGroup.memberProjects,
+          { title: trimmed },
+          gt`Failed to rename project`,
+        );
+      }
+      // Clear any legacy local-only override so server project title stays in sync everywhere.
+      setFolderLabelsByKey((current) => {
         if (!(folderKey in current)) return current;
         const next = { ...current };
         delete next[folderKey];
         return next;
-      }
-      if (current[folderKey] === trimmed) return current;
-      return { ...current, [folderKey]: trimmed };
-    });
+      });
+    } else {
+      setFolderLabelsByKey((current) => {
+        if (!trimmed || trimmed === defaultLabel) {
+          if (!(folderKey in current)) return current;
+          const next = { ...current };
+          delete next[folderKey];
+          return next;
+        }
+        if (current[folderKey] === trimmed) return current;
+        return { ...current, [folderKey]: trimmed };
+      });
+    }
     setRenamingFolderKey(null);
     setRenamingFolderTitle("");
   });
@@ -1703,7 +1720,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "rename": {
             const defaultLabel = importedLayoutForProject(group)?.name ?? group.displayName;
-            const currentLabel = folderLabelsByKey[group.projectKey] ?? defaultLabel;
+            const currentLabel = defaultLabel;
             startFolderRename(group.projectKey, currentLabel, defaultLabel);
             return;
           }
@@ -4745,13 +4762,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           const defaultFolderLabel = folder.label ?? folder.group.displayName;
                           const isArchiveFolder = isChatGptArchive(defaultFolderLabel);
-                          const folderLabel =
-                            folderLabelsByKey[folder.group.projectKey] ?? folder.label;
-                          const resolvedFolderLabel =
-                            folderLabelsByKey[folder.group.projectKey] ?? defaultFolderLabel;
-                          if (instantFolderItems && isArchiveFolder) {
-                            items.push(...instantFolderItems);
-                          }
+                          const folderLabel = folder.label ?? folder.group.displayName;
+                          const resolvedFolderLabel = defaultFolderLabel;
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}

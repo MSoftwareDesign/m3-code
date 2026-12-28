@@ -1,4 +1,4 @@
 ## What's New
 
-- **Always-Visible High-Contrast PiP Controls**: Added a subtle top scrim and dark high-contrast button pills (`bg-black/82` → `hover:bg-black`) so the Focus arrow (`↗`), Enlarge, Minimize, and Dock buttons stay crisp over both bright white and dark windows—and never disappear on hover.
-- **Z-Index & Fast-Drag Polish**: Raised the Dynamic Island preview to `z-[60]` so header toolbar icons never poke through it, and switched drag tracking to a synchronous ref so quick trackpad flicks and minimized-pill drags snap reliably across all window sizes.
+- **Two-Way Project Rename Sync**: Renaming a project in the sidebar now saves directly to the project's server name, and renaming in **Project Settings** updates the sidebar immediately (no more stale local overrides).
+- **Removed Duplicate `Instant` & Settings `No project`**: Fixed `Instant` appearing twice in the sidebar and deduplicated the empty built-in `No project` entry in the Settings project picker dropdown.

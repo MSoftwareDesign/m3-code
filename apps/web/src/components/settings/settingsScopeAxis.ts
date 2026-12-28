@@ -89,10 +89,26 @@ export function projectScopeMenuGroups(
   search: Pick<SettingsScopeSearch, "machine">,
 ) {
   const { machine } = search;
-  if (machine === undefined) return groups;
-  return groups.filter((group) =>
-    group.memberProjects.some((member) => member.environmentId === machine),
-  );
+  const scoped =
+    machine === undefined
+      ? groups
+      : groups.filter((group) =>
+          group.memberProjects.some((member) => member.environmentId === machine),
+        );
+  const seenScratchEnvs = new Set<string>();
+  return scoped.filter((group) => {
+    const isNoProject =
+      group.isScratch === true || group.displayName.trim().toLowerCase() === "no project";
+    if (!isNoProject) return true;
+    const envKey =
+      group.memberProjects
+        .map((m) => m.environmentId)
+        .sort()
+        .join(",") || "local";
+    if (seenScratchEnvs.has(envKey)) return false;
+    seenScratchEnvs.add(envKey);
+    return true;
+  });
 }
 
 export function selectEnvironmentAxis(
