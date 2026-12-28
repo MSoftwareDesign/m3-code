@@ -123,9 +123,14 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     });
   } else if (updateState.status === "available") {
     const notesSummary = formatReleaseNotesForDialog(updateState.releaseNotes);
+    const isT3UpstreamUpdate = updateState.releaseNotes.some((entry) =>
+      entry.items.some((item) => /\bT3 Upstream Update\b/i.test(item)),
+    );
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
-      title: m(msg("Update available")),
+      title: isT3UpstreamUpdate
+        ? m(msg("T3 Upstream Update available"))
+        : m(msg("Update available")),
       message:
         updateState.availableVersion === null
           ? m(msg("A new version of M3 Code is available."))

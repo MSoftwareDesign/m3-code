@@ -404,6 +404,23 @@ describe("DesktopApplicationMenu", () => {
       assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
     }),
   );
+  it.effect("labels clean upstream sync updates as T3 Upstream Update in the menu dialog", () =>
+    Effect.gen(function* () {
+      const dialog = yield* checkForUpdatesFromMacMenu({
+        status: "available",
+        availableVersion: "0.1.71",
+        releaseNotes: [
+          {
+            version: "0.1.71",
+            items: ["T3 Upstream Update: Cleanly synced 12 commits from upstream"],
+            totalItems: 1,
+          },
+        ],
+      });
+      assert.equal(dialog.title, "T3 Upstream Update available");
+      assert.include(dialog.message, "0.1.71");
+    }),
+  );
   it.effect("explicitly tells the user their installed version is the latest version", () =>
     Effect.gen(function* () {
       const dialog = yield* checkForUpdatesFromMacMenu({

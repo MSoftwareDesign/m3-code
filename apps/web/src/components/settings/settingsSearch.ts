@@ -897,6 +897,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "t3-upstream-sync",
+    title: msg("Smart T3 Upstream Sync"),
+    to: "/settings/about",
+    searchTerms: [
+      msg("t3 upstream sync updates diff merge conflicts cherry pick ai prompt pingdotgg t3code"),
+    ],
+  },
+  {
     id: "m3-features-directory",
     title: msg("Everything in M3 Code"),
     to: "/settings/about",

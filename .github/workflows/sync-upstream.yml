@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       bump_version:
-        description: "Also bump M3_VERSION patch so merging the PR automatically cuts a signed release"
+        description: "Also bump M3_VERSION patch so merging a clean PR automatically cuts a signed T3 Upstream Update release"
         type: boolean
         default: false
 
@@ -23,6 +23,10 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     steps:
       - name: Checkout m3 branch
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -30,24 +34,77 @@ jobs:
           ref: m3
           fetch-depth: 0
 
-      - name: Fetch upstream pingdotgg/t3code
+      - name: Fetch upstream pingdotgg/t3code and analyze changes
         id: fetch
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/pingdotgg/t3code.git 2>/dev/null || git remote set-url upstream https://github.com/pingdotgg/t3code.git
           git fetch upstream main --quiet
 
-          UPSTREAM_SHA=$(git rev-parse --short upstream/main)
-          BEHIND=$(git rev-list --count HEAD..upstream/main)
+          M3_SHA=$(git rev-parse HEAD)
+          UPSTREAM_SHA=$(git rev-parse upstream/main)
+          UPSTREAM_SHORT=$(git rev-parse --short=10 upstream/main)
+          MERGE_BASE=$(git merge-base HEAD upstream/main)
+          BEHIND=$(git rev-list --first-parent --count "${MERGE_BASE}..upstream/main")
+          FILES_CHANGED=$(git diff --name-only "${MERGE_BASE}..upstream/main" | wc -l | tr -d ' ')
+
+          echo "m3_sha=$M3_SHA" >> "$GITHUB_OUTPUT"
           echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "upstream_short=$UPSTREAM_SHORT" >> "$GITHUB_OUTPUT"
+          echo "merge_base=$MERGE_BASE" >> "$GITHUB_OUTPUT"
           echo "behind=$BEHIND" >> "$GITHUB_OUTPUT"
+          echo "files_changed=$FILES_CHANGED" >> "$GITHUB_OUTPUT"
+
+          # Extract top notable upstream highlights as JSON for M3 Code's Settings → About panel.
+          python3 - "$MERGE_BASE" "$UPSTREAM_SHA" "$RUNNER_TEMP/highlights.json" <<'PY'
+          import json, re, subprocess, sys
+
+          merge_base, upstream_sha, out_path = sys.argv[1:4]
+          log = subprocess.check_output(
+              ["git", "log", "--first-parent", "-n", "120", "--format=%H%x1f%aI%x1f%an%x1f%s", f"{merge_base}..{upstream_sha}"],
+              text=True,
+          )
+          pr_re = re.compile(r"\s*\(#(\d+)\)\s*$")
+          conv_re = re.compile(r"^([a-z]+)(?:\(([^)]+)\))?!?:\s*(.+)$", re.I)
+          noisy_scopes = {"ci", "test", "tests", "deps", "build", "release", "chore", "docs", "i18n", "mobile-nitro"}
+          noisy_types = {"test", "ci", "chore", "build", "docs", "style", "revert"}
+
+          notable, fallback = [], []
+          for line in log.splitlines():
+              if not line.strip():
+                  continue
+              sha, date, author, title = line.split("\x1f", 3)
+              pr_m = pr_re.search(title)
+              pr_num = int(pr_m.group(1)) if pr_m else None
+              clean = pr_re.sub("", title).strip()
+              cm = conv_re.match(clean)
+              raw_type = (cm.group(1).lower() if cm else "")
+              scope = (cm.group(2).strip() if cm and cm.group(2) else "")
+              cat = "feature" if raw_type == "feat" else "fix" if raw_type == "fix" else "perf" if raw_type == "perf" else "other"
+              entry = {
+                  "sha": sha,
+                  "title": title,
+                  "prNumber": pr_num,
+                  "date": date,
+                  "author": author,
+                  "category": cat,
+              }
+              fallback.append(entry)
+              if raw_type not in noisy_types and scope.lower() not in noisy_scopes and cat in {"feature", "fix", "perf"}:
+                  notable.append(entry)
+
+          chosen = (notable if notable else fallback)[:25]
+          with open(out_path, "w", encoding="utf-8") as fh:
+              json.dump(chosen, fh, indent=2)
+          PY
 
           if [ "$BEHIND" -eq 0 ]; then
-            echo "Already up to date with upstream/main ($UPSTREAM_SHA)."
+            echo "Already up to date with upstream/main ($UPSTREAM_SHORT)."
             echo "has_updates=false" >> "$GITHUB_OUTPUT"
           else
-            echo "Found $BEHIND new upstream commit(s) up to $UPSTREAM_SHA."
+            echo "Found $BEHIND new upstream commit(s) up to $UPSTREAM_SHORT."
             echo "has_updates=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -55,9 +112,10 @@ jobs:
         if: steps.fetch.outputs.has_updates == 'true'
         id: merge
         run: |
+          set -euo pipefail
           git checkout -B sync/upstream-t3
 
-          if git merge --no-edit -m "Sync upstream T3 Code (${{ steps.fetch.outputs.upstream_sha }})" upstream/main; then
+          if git merge --no-edit -m "Sync upstream T3 Code (${{ steps.fetch.outputs.upstream_short }})" upstream/main; then
             echo "clean=true" >> "$GITHUB_OUTPUT"
             # Preserve clean personal archive file
             if [ -f apps/web/src/data/chatGptArchiveFolders.json ] && [ "$(jq -c . apps/web/src/data/chatGptArchiveFolders.json)" != "[]" ]; then
@@ -66,58 +124,148 @@ jobs:
               git commit --no-verify -m "Keep personal archive folders empty after upstream sync"
             fi
 
+            # Stamp M3_RELEASE_NOTES.md clearly as a T3 Upstream Update (distinct from M3 Code Updates).
+            python3 - "$RUNNER_TEMP/highlights.json" "${{ steps.fetch.outputs.upstream_short }}" "${{ steps.fetch.outputs.behind }}" <<'PY'
+          import json, sys
+          highlights_path, short_sha, behind = sys.argv[1:4]
+          with open(highlights_path, encoding="utf-8") as fh:
+              items = json.load(fh)[:8]
+          lines = [
+              "<!-- release-origin: t3-upstream -->",
+              "## What's New (T3 Upstream Update)",
+              "",
+              f"- **T3 Upstream Update**: Cleanly synced {behind} commit(s) from upstream `pingdotgg/t3code` (`{short_sha}`) with zero conflicts against M3 customizations.",
+          ]
+          for item in items:
+              lines.append(f"- {item['title']}")
+          with open("M3_RELEASE_NOTES.md", "w", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+            git add M3_RELEASE_NOTES.md
+            git commit --no-verify -m "Update M3_RELEASE_NOTES.md for T3 Upstream Update (${{ steps.fetch.outputs.upstream_short }})"
+
             if [ "${{ inputs.bump_version }}" = "true" ]; then
               CURRENT=$(tr -d '[:space:]' < M3_VERSION)
               IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
               NEXT="${MAJOR}.${MINOR}.$((PATCH + 1))"
               printf '%s\n' "$NEXT" > M3_VERSION
               git add M3_VERSION
-              git commit --no-verify -m "Bump M3_VERSION to $NEXT for upstream sync"
+              git commit --no-verify -m "Bump M3_VERSION to $NEXT for T3 Upstream Update"
               echo "next_version=$NEXT" >> "$GITHUB_OUTPUT"
             fi
 
             bash -n scripts/package-m3-release.sh
             bash -n scripts/publish-m3-release.sh
             git push --force-with-lease origin sync/upstream-t3
+            : > "$RUNNER_TEMP/conflicts.txt"
           else
             echo "clean=false" >> "$GITHUB_OUTPUT"
-            CONFLICTS=$(git diff --name-only --diff-filter=U | sort)
+            git diff --name-only --diff-filter=U | sort > "$RUNNER_TEMP/conflicts.txt"
             {
               echo "conflicts<<EOF"
-              echo "$CONFLICTS"
+              cat "$RUNNER_TEMP/conflicts.txt"
               echo "EOF"
             } >> "$GITHUB_OUTPUT"
             git merge --abort
           fi
+          git checkout m3
 
       - name: Open or update sync Pull Request
         if: steps.fetch.outputs.has_updates == 'true' && steps.merge.outputs.clean == 'true'
+        id: pr
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TITLE="Sync upstream T3 Code (${{ steps.fetch.outputs.upstream_sha }})"
-          BODY="Automated clean merge of **${{ steps.fetch.outputs.behind }}** new commit(s) from [pingdotgg/t3code](https://github.com/pingdotgg/t3code) (\`${{ steps.fetch.outputs.upstream_sha }}\`) into \`m3\`."
+          TITLE="T3 Upstream Update (${{ steps.fetch.outputs.upstream_short }})"
+          BODY="Automated clean merge of **${{ steps.fetch.outputs.behind }}** new commit(s) from [pingdotgg/t3code](https://github.com/pingdotgg/t3code) (\`${{ steps.fetch.outputs.upstream_short }}\`) into \`m3\`."
           if [ -n "${{ steps.merge.outputs.next_version }}" ]; then
-            BODY="${BODY}"$'\n\n'"Includes \`M3_VERSION\` bump to **\`${{ steps.merge.outputs.next_version }}\`** — merging this PR will automatically build, sign, notarize, and publish the update."
+            BODY="${BODY}"$'\n\n'"Includes \`M3_VERSION\` bump to **\`${{ steps.merge.outputs.next_version }}\`** — merging this PR will automatically build, sign, notarize, and publish this **T3 Upstream Update**."
           else
-            BODY="${BODY}"$'\n\n'"No \`M3_VERSION\` bump included yet. Merge when ready, and bump \`M3_VERSION\` whenever you want to publish a new signed release."
+            BODY="${BODY}"$'\n\n'"Tagged as a **T3 Upstream Update** in \`M3_RELEASE_NOTES.md\`. Merge when ready, and bump \`M3_VERSION\` whenever you want to publish a signed release."
           fi
 
           EXISTING=$(gh pr list --base m3 --head sync/upstream-t3 --state open --json number --jq '.[0].number // empty')
           if [ -n "$EXISTING" ]; then
-            gh pr edit "$EXISTING" --title "$TITLE" --body "$BODY"
+            PR_URL=$(gh pr edit "$EXISTING" --title "$TITLE" --body "$BODY")
           else
-            gh pr create --base m3 --head sync/upstream-t3 --title "$TITLE" --body "$BODY"
+            PR_URL=$(gh pr create --base m3 --head sync/upstream-t3 --title "$TITLE" --body "$BODY")
+          fi
+          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Publish live upstream sync status.json to m3-upstream-status branch
+        run: |
+          set -euo pipefail
+          STATUS="up_to_date"
+          if [ "${{ steps.fetch.outputs.has_updates }}" = "true" ]; then
+            if [ "${{ steps.merge.outputs.clean }}" = "true" ]; then
+              STATUS="clean_pr_ready"
+            else
+              STATUS="conflicts"
+            fi
           fi
 
-      - name: Report merge conflicts if manual resolution is needed
+          python3 - \
+            "$STATUS" \
+            "${{ steps.fetch.outputs.m3_sha }}" \
+            "${{ steps.fetch.outputs.merge_base }}" \
+            "${{ steps.fetch.outputs.upstream_sha }}" \
+            "${{ steps.fetch.outputs.behind }}" \
+            "${{ steps.fetch.outputs.files_changed }}" \
+            "${{ steps.pr.outputs.pr_url }}" \
+            "$RUNNER_TEMP/conflicts.txt" \
+            "$RUNNER_TEMP/highlights.json" \
+            "$RUNNER_TEMP/status.json" <<'PY'
+          import datetime, json, os, sys
+
+          status, m3_sha, merge_base, upstream_sha, behind, files_changed, pr_url, conflicts_path, highlights_path, out_path = sys.argv[1:11]
+          conflicts = []
+          if os.path.exists(conflicts_path):
+              with open(conflicts_path, encoding="utf-8") as fh:
+                  conflicts = [line.strip() for line in fh if line.strip()]
+          highlights = []
+          if os.path.exists(highlights_path):
+              with open(highlights_path, encoding="utf-8") as fh:
+                  highlights = json.load(fh)
+          payload = {
+              "schemaVersion": 1,
+              "checkedAt": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+              "status": status,
+              "m3Sha": m3_sha,
+              "mergeBaseSha": merge_base,
+              "upstreamSha": upstream_sha,
+              "commitsAhead": int(behind),
+              "upstreamFilesChangedCount": int(files_changed),
+              "prUrl": pr_url or None,
+              "conflictingFiles": conflicts,
+              "highlights": highlights,
+          }
+          with open(out_path, "w", encoding="utf-8") as fh:
+              json.dump(payload, fh, indent=2)
+              fh.write("\n")
+          PY
+
+          STATUS_DIR="$RUNNER_TEMP/m3-upstream-status-repo"
+          rm -rf "$STATUS_DIR"
+          mkdir -p "$STATUS_DIR"
+          git -C "$STATUS_DIR" init -b m3-upstream-status
+          git -C "$STATUS_DIR" config user.name "github-actions[bot]"
+          git -C "$STATUS_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp "$RUNNER_TEMP/status.json" "$STATUS_DIR/status.json"
+          git -C "$STATUS_DIR" add status.json
+          git -C "$STATUS_DIR" commit -m "Update upstream T3 sync status (${{ steps.fetch.outputs.upstream_short }})"
+          git -C "$STATUS_DIR" remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git -C "$STATUS_DIR" push --force origin m3-upstream-status
+
+      - name: Report merge conflicts issue (best-effort)
         if: steps.fetch.outputs.has_updates == 'true' && steps.merge.outputs.clean == 'false'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TITLE="Upstream T3 sync needs conflict resolution (${{ steps.fetch.outputs.upstream_sha }})"
-          CONFLICTS="${{ steps.merge.outputs.conflicts }}"
-          BODY="Automated sync from [pingdotgg/t3code](https://github.com/pingdotgg/t3code) (\`${{ steps.fetch.outputs.upstream_sha }}\`, **${{ steps.fetch.outputs.behind }}** commits ahead) hit merge conflicts in these files:"$'\n\n'"\`\`\`"$'\n'"${CONFLICTS}"$'\n'"\`\`\`"$'\n\n'"To resolve locally:"$'\n'"\`\`\`bash"$'\n'"./scripts/sync-upstream.sh"$'\n'"\`\`\`"
+          TITLE="Upstream T3 sync needs conflict resolution (${{ steps.fetch.outputs.upstream_short }})"
+          CONFLICTS=$(cat "$RUNNER_TEMP/conflicts.txt")
+          BODY="Automated sync from [pingdotgg/t3code](https://github.com/pingdotgg/t3code) (\`${{ steps.fetch.outputs.upstream_short }}\`, **${{ steps.fetch.outputs.behind }}** commits ahead) hit merge conflicts in these files:"$'\n\n'"\`\`\`"$'\n'"${CONFLICTS}"$'\n'"\`\`\`"$'\n\n'"Open **M3 Code → Settings → About → Smart T3 Upstream Sync** for a 1-click AI Review & Selective Merge Prompt, or resolve locally with:"$'\n'"\`\`\`bash"$'\n'"./scripts/sync-upstream.sh"$'\n'"\`\`\`"
 
           EXISTING=$(gh issue list --state open --search "Upstream T3 sync needs conflict resolution in:title" --json number --jq '.[0].number // empty')
           if [ -n "$EXISTING" ]; then

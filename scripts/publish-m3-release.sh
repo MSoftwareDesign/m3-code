@@ -54,8 +54,14 @@ if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
   printf 'Release %s already exists. Use a new version.\n' "$tag" >&2
   exit 1
 fi
+release_title="M3 Code $version"
+if [[ -f M3_RELEASE_NOTES.md ]] && grep -q 'release-origin: t3-upstream' M3_RELEASE_NOTES.md; then
+  release_title="M3 Code $version (T3 Upstream Update)"
+elif [[ -f M3_RELEASE_NOTES.md ]] && grep -q 'release-origin: hybrid' M3_RELEASE_NOTES.md; then
+  release_title="M3 Code $version (M3 + T3 Upstream)"
+fi
 gh release create "$tag" "${assets[@]}" \
-  --repo "$repo" --target "$revision" --title "M3 Code $version" --notes-file "$notes"
+  --repo "$repo" --target "$revision" --title "$release_title" --notes-file "$notes"
 
 mkdir -p Casks
 sed -e "s/@VERSION@/$version/g" -e "s/@SHA256@/$digest/g" scripts/m3-code.rb.in > Casks/m3-code.rb

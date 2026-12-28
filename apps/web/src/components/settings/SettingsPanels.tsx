@@ -5,6 +5,8 @@ import { NotificationSettings } from "./NotificationSettings";
 import { useLocalTokenSpeedStore } from "../../localTokenSpeedStore";
 import { useComputerUsePreviewStore } from "../../computerUsePreviewStore";
 import currentReleaseNotesRaw from "../../../../../M3_RELEASE_NOTES.md?raw";
+import { T3UpstreamSyncSection } from "./T3UpstreamSyncSection";
+import { detectReleaseOrigin, releaseOriginLabel } from "./t3UpstreamSync.logic";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
@@ -2775,6 +2777,7 @@ function parseReleaseNotesBullets(raw: string): readonly {
 function M3ReleaseNotesSection() {
   const gt = useGT();
   const bullets = parseReleaseNotesBullets(currentReleaseNotesRaw);
+  const origin = detectReleaseOrigin(currentReleaseNotesRaw);
   if (bullets.length === 0) return null;
 
   return (
@@ -2782,19 +2785,33 @@ function M3ReleaseNotesSection() {
       id="release-notes"
       title={gt`What's New`}
       headerAction={
-        <Button
-          size="xs"
-          variant="ghost"
-          render={
-            <a
-              href="https://github.com/MSoftwareDesign/m3-code/releases"
-              target="_blank"
-              rel="noreferrer noopener"
-            />
-          }
-        >
-          {gt`All releases ↗`}
-        </Button>
+        <div className="flex items-center gap-2">
+          <span
+            data-testid="m3-release-origin-badge"
+            className={
+              origin === "t3-upstream"
+                ? "inline-flex items-center rounded-full border border-sky-500/35 bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-500"
+                : origin === "hybrid"
+                  ? "inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-500"
+                  : "inline-flex items-center rounded-full border border-primary/35 bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary"
+            }
+          >
+            {releaseOriginLabel(origin)}
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            render={
+              <a
+                href="https://github.com/MSoftwareDesign/m3-code/releases"
+                target="_blank"
+                rel="noreferrer noopener"
+              />
+            }
+          >
+            {gt`All releases ↗`}
+          </Button>
+        </div>
       }
     >
       <div className="space-y-2 px-3 py-3 text-xs leading-relaxed text-muted-foreground sm:px-4">
@@ -2874,6 +2891,8 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <M3ReleaseNotesSection />
+
+      <T3UpstreamSyncSection />
 
       <M3FeaturesDirectorySection />
 

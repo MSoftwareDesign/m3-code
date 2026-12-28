@@ -21,6 +21,7 @@ import { SidebarProjectFolderHeader } from "../sidebar/SidebarProjectFolderHeade
 import { NotificationSettings } from "./NotificationSettings";
 import { ProjectIconPickerDialog } from "./ProjectIconPickerDialog";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
+import { T3UpstreamSyncSection } from "./T3UpstreamSyncSection";
 
 describe("End-to-end click-through audit of v0.1.68 features", () => {
   it("selects and tests Pop (Telegram style) in both Completion and Attention sound dropdowns", async () => {
@@ -300,5 +301,118 @@ describe("End-to-end click-through audit of v0.1.68 features", () => {
     await userEvent.click(renameIconBtn!);
     expect(onStartRename).toHaveBeenCalledTimes(1);
     expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("analyzes intertwined vs clean T3 upstream updates, selects features, and generates a copyable AI merge prompt", async () => {
+    let mode: "intertwined" | "clean" = "intertwined";
+    const fakeFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("m3-upstream-status/status.json")) {
+        return new Response(
+          JSON.stringify(
+            mode === "intertwined"
+              ? {
+                  checkedAt: "2026-12-28T08:00:00Z",
+                  mergeBaseSha: "64fe9a63cd58",
+                  upstreamSha: "b52a185901aa",
+                  commitsAhead: 42,
+                  status: "conflicts",
+                  conflictingFiles: [
+                    "apps/web/src/components/Sidebar.tsx",
+                    "packages/shared/src/themePalettes.ts",
+                  ],
+                  upstreamFilesChangedCount: 90,
+                  highlights: [
+                    {
+                      sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      title: "feat(web): live diff minimap (#68101)",
+                      category: "feature",
+                    },
+                    {
+                      sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      title: "fix(server): faster reconnect retry (#68102)",
+                      category: "fix",
+                    },
+                  ],
+                }
+              : {
+                  checkedAt: "2026-12-28T08:05:00Z",
+                  mergeBaseSha: "64fe9a63cd58",
+                  upstreamSha: "cccccccccc11",
+                  commitsAhead: 3,
+                  status: "clean_pr_ready",
+                  prUrl: "https://github.com/MSoftwareDesign/m3-code/pull/101",
+                  conflictingFiles: [],
+                  upstreamFilesChangedCount: 4,
+                  highlights: [
+                    {
+                      sha: "cccccccccccccccccccccccccccccccccccccccc",
+                      title: "feat(web): quick theme preview (#68110)",
+                      category: "feature",
+                    },
+                  ],
+                },
+          ),
+          { status: 200 },
+        );
+      }
+      // Return 403 on live GitHub API so component deterministically uses the exact Actions payload.
+      return new Response("Rate limited", { status: 403 });
+    }) as typeof fetch;
+
+    const copiedTexts: string[] = [];
+    const clipboardSpy = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockImplementation(async (text) => {
+        copiedTexts.push(text);
+      });
+
+    try {
+      await using screen = await render(<T3UpstreamSyncSection fetchImpl={fakeFetch} />);
+
+      // Wait for intertwined report to render.
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector('[data-testid="t3-upstream-status-badge"]')?.textContent,
+        ).toContain("Intertwined T3 Updates");
+      });
+
+      // Expand overlapping M3 files and confirm conflicting files are displayed.
+      await userEvent.click(screen.getByTestId("t3-upstream-conflicts-toggle"));
+      await vi.waitFor(() => {
+        const list = document.querySelector('[data-testid="t3-upstream-conflicts-list"]');
+        expect(list?.textContent).toContain("apps/web/src/components/Sidebar.tsx");
+        expect(list?.textContent).toContain("packages/shared/src/themePalettes.ts");
+      });
+
+      // Filter to Features only, select the diff minimap feature, and click Copy AI Merge Prompt.
+      await userEvent.click(screen.getByTestId("t3-upstream-filter-features"));
+      const checkbox = screen.getByRole("checkbox", { name: /live diff minimap/i });
+      await userEvent.click(checkbox);
+
+      const copyBtn = screen.getByTestId("t3-upstream-copy-prompt-btn");
+      expect(copyBtn.element().textContent).toContain("1 selected");
+      await userEvent.click(copyBtn);
+
+      await vi.waitFor(() => {
+        expect(copyBtn.element().textContent).toContain("Prompt Copied");
+        const preview = document.querySelector('[data-testid="t3-upstream-prompt-preview"]');
+        expect(preview?.textContent).toContain("live diff minimap (#68101)");
+        expect(preview?.textContent).toContain("apps/web/src/components/Sidebar.tsx");
+      });
+      expect(copiedTexts[0]).toContain("live diff minimap (#68101)");
+
+      // Switch backend payload to a clean T3 Upstream Update and click Check now!
+      mode = "clean";
+      await userEvent.click(screen.getByTestId("t3-upstream-check-btn"));
+      await vi.waitFor(() => {
+        expect(
+          document.querySelector('[data-testid="t3-upstream-status-badge"]')?.textContent,
+        ).toContain("Clean T3 Upstream Update");
+        expect(screen.getByText("Open Clean Sync PR ↗").element()).toBeTruthy();
+      });
+    } finally {
+      clipboardSpy.mockRestore();
+    }
   });
 });
