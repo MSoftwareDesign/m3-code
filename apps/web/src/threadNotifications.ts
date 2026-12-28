@@ -12,6 +12,7 @@ export type CompletionSound = ClientSettings["completionSound"];
 const COMPLETION_SOUND_STORAGE_KEY = "m3.completionSound.v1";
 const ATTENTION_KEY = "m3.attentionSound.v1";
 const VALID_COMPLETION_SOUNDS: ReadonlySet<string> = new Set([
+  "pop",
   "glass",
   "ping",
   "chime",
@@ -34,7 +35,10 @@ export function getEffectiveCompletionSound(fallback: CompletionSound = "glass")
   return readStoredCompletionSound() ?? fallback;
 }
 
-export function setEffectiveCompletionSound(sound: CompletionSound, key = COMPLETION_SOUND_STORAGE_KEY): void {
+export function setEffectiveCompletionSound(
+  sound: CompletionSound,
+  key = COMPLETION_SOUND_STORAGE_KEY,
+): void {
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(key, sound);
@@ -48,7 +52,12 @@ export function setEffectiveCompletionSound(sound: CompletionSound, key = COMPLE
 function subscribeCompletionSound(listener: () => void): () => void {
   completionSoundListeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === COMPLETION_SOUND_STORAGE_KEY || event.key === ATTENTION_KEY || event.key === null) listener();
+    if (
+      event.key === COMPLETION_SOUND_STORAGE_KEY ||
+      event.key === ATTENTION_KEY ||
+      event.key === null
+    )
+      listener();
   };
   if (typeof window !== "undefined") {
     window.addEventListener("storage", onStorage);
@@ -74,7 +83,11 @@ export function getAttentionSound(): CompletionSound {
 }
 
 export function useAttentionSound() {
-  return useSyncExternalStore(subscribeCompletionSound, getAttentionSound, () => "default" as const);
+  return useSyncExternalStore(
+    subscribeCompletionSound,
+    getAttentionSound,
+    () => "default" as const,
+  );
 }
 
 export function setAttentionSound(sound: CompletionSound) {
@@ -82,6 +95,7 @@ export function setAttentionSound(sound: CompletionSound) {
 }
 
 export const COMPLETION_SOUND_LABELS = {
+  pop: msg("Pop (Telegram style)"),
   glass: msg("Glass (macOS style)"),
   ping: msg("Ping"),
   chime: msg("Chime"),
@@ -199,7 +213,10 @@ export function unlockNotificationAudio() {
 }
 
 /** Plays a gentle, macOS-inspired synthesized completion chime via Web Audio. */
-function playSynthesizedCompletionSound(context: AudioContext, sound: Exclude<CompletionSound, "default">) {
+function playSynthesizedCompletionSound(
+  context: AudioContext,
+  sound: Exclude<CompletionSound, "default">,
+) {
   const now = context.currentTime;
   const playTone = (opts: {
     readonly frequency: number;
@@ -226,6 +243,41 @@ function playSynthesizedCompletionSound(context: AudioContext, sound: Exclude<Co
     osc.stop(start + opts.duration + 0.02);
   };
 
+  if (sound === "pop") {
+    // Subtle, rounded bubble-pop inspired by Telegram Desktop's send/notification pop.
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(1600, now);
+    filter.Q.setValueAtTime(1.2, now);
+    filter.connect(context.destination);
+
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(260, now);
+    osc.frequency.exponentialRampToValueAtTime(720, now + 0.052);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.32, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.078);
+    osc.connect(gain);
+    gain.connect(filter);
+    osc.start(now);
+    osc.stop(now + 0.09);
+
+    const overtone = context.createOscillator();
+    const overtoneGain = context.createGain();
+    overtone.type = "sine";
+    overtone.frequency.setValueAtTime(520, now);
+    overtone.frequency.exponentialRampToValueAtTime(1180, now + 0.045);
+    overtoneGain.gain.setValueAtTime(0.0001, now);
+    overtoneGain.gain.linearRampToValueAtTime(0.075, now + 0.004);
+    overtoneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+    overtone.connect(overtoneGain);
+    overtoneGain.connect(filter);
+    overtone.start(now);
+    overtone.stop(now + 0.07);
+    return 0.12;
+  }
   if (sound === "glass") {
     playTone({ frequency: 1318.5, startOffset: 0, duration: 0.4, peakGain: 0.28, type: "sine" });
     playTone({ frequency: 2637, startOffset: 0, duration: 0.26, peakGain: 0.1, type: "sine" });
@@ -239,8 +291,20 @@ function playSynthesizedCompletionSound(context: AudioContext, sound: Exclude<Co
   }
   if (sound === "chime") {
     playTone({ frequency: 523.25, startOffset: 0, duration: 0.3, peakGain: 0.24, type: "sine" });
-    playTone({ frequency: 659.25, startOffset: 0.09, duration: 0.34, peakGain: 0.24, type: "sine" });
-    playTone({ frequency: 783.99, startOffset: 0.18, duration: 0.55, peakGain: 0.28, type: "sine" });
+    playTone({
+      frequency: 659.25,
+      startOffset: 0.09,
+      duration: 0.34,
+      peakGain: 0.24,
+      type: "sine",
+    });
+    playTone({
+      frequency: 783.99,
+      startOffset: 0.18,
+      duration: 0.55,
+      peakGain: 0.28,
+      type: "sine",
+    });
     return 0.75;
   }
   // subtle warm marimba-like tap
@@ -266,7 +330,10 @@ function playFallbackAudioElement(url: string): void {
   }
 }
 
-export async function previewCompletionSound(sound: CompletionSound, kind: "completion" | "input" = "completion") {
+export async function previewCompletionSound(
+  sound: CompletionSound,
+  kind: "completion" | "input" = "completion",
+) {
   unlockNotificationAudio();
   if (!audioContext) {
     if (sound === "default") playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
@@ -276,7 +343,8 @@ export async function previewCompletionSound(sound: CompletionSound, kind: "comp
     try {
       await audioContext.resume();
     } catch {
-      if (sound === "default") playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
+      if (sound === "default")
+        playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
       return;
     }
   }

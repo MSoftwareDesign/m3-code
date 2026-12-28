@@ -42,6 +42,7 @@ import {
   usePanelNavigationSuppression,
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+import { requestRevealOrReopenSettingsPopout } from "./SettingsPopoutWindow";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
@@ -310,8 +311,11 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", () => {
-      if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
+      if (/^\/settings(\/|$)/.test(router.state.location.pathname)) {
+        requestRevealOrReopenSettingsPopout();
+      } else {
         void router.navigate({ to: "/settings" });
+      }
     }),
   ];
   return () => {

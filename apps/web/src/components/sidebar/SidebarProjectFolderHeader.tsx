@@ -2,7 +2,13 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, FolderClosedIcon, FolderOpenIcon, PlusIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  FolderClosedIcon,
+  FolderOpenIcon,
+  PencilIcon,
+  PlusIcon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   memo,
@@ -173,20 +179,25 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         </div>
       ) : (
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           data-sidebar-row={rowId}
           data-project-folder={group.projectKey}
           data-project-scratch={group.isScratch ? "true" : undefined}
           data-folder-dragging={props.isDragging ? "true" : undefined}
           aria-expanded={!collapsed}
-          onPointerDown={(event) => props.onPointerDown?.(group, event)}
-          onClick={(event) => {
-            if (props.onStartRename && isLeftHalfClick(event)) {
-              props.onStartRename(group);
-              return;
+          onPointerDown={(event) => {
+            if ((event.target as HTMLElement).closest('[data-folder-rename-icon="true"]')) return;
+            props.onPointerDown?.(group, event);
+          }}
+          onClick={() => props.onToggle(group)}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              props.onToggle(group);
             }
-            props.onToggle(group);
           }}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -198,7 +209,31 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           }}
           className={headerClassName}
         >
-          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          {props.onStartRename ? (
+            <button
+              type="button"
+              data-folder-rename-icon="true"
+              aria-label={gt`Rename ${{ name: label }}`}
+              title={gt`Rename`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onStartRename?.(group);
+              }}
+              className="group/rename-ico relative -ml-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+            >
+              <FolderIcon
+                aria-hidden
+                className="size-3.5 transition-all duration-150 group-hover/rename-ico:scale-75 group-hover/rename-ico:opacity-0"
+              />
+              <PencilIcon
+                aria-hidden
+                className="absolute size-3 scale-75 opacity-0 transition-all duration-150 group-hover/rename-ico:scale-100 group-hover/rename-ico:opacity-100"
+              />
+            </button>
+          ) : (
+            <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          )}
           <ProjectFavicon
             project={group}
             fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
@@ -236,7 +271,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               collapsed && "-rotate-90",
             )}
           />
-        </button>
+        </div>
       )}
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
       {!props.isRenaming ? (
@@ -309,19 +344,41 @@ export const SidebarArchiveFolderRow = memo(function SidebarArchiveFolderRow(pro
           />
         </div>
       ) : (
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           aria-expanded={props.expanded}
           className={rowClassName}
-          onClick={(event) => {
-            if (isLeftHalfClick(event)) {
-              props.onStartRename(props.id);
-              return;
+          onClick={() => props.onToggle(props.id)}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              props.onToggle(props.id);
             }
-            props.onToggle(props.id);
           }}
         >
-          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+          <button
+            type="button"
+            data-folder-rename-icon="true"
+            aria-label={gt`Rename ${{ name: props.label }}`}
+            title={gt`Rename`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              props.onStartRename(props.id);
+            }}
+            className="group/rename-ico relative -ml-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+          >
+            <FolderIcon
+              aria-hidden
+              className="size-3.5 transition-all duration-150 group-hover/rename-ico:scale-75 group-hover/rename-ico:opacity-0"
+            />
+            <PencilIcon
+              aria-hidden
+              className="absolute size-3 scale-75 opacity-0 transition-all duration-150 group-hover/rename-ico:scale-100 group-hover/rename-ico:opacity-100"
+            />
+          </button>
           <span
             className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
             dir={textDirection(props.label)}
@@ -340,7 +397,7 @@ export const SidebarArchiveFolderRow = memo(function SidebarArchiveFolderRow(pro
               !props.expanded && "-rotate-90",
             )}
           />
-        </button>
+        </div>
       )}
     </li>
   );

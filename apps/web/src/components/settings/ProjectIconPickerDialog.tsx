@@ -83,7 +83,7 @@ function ProjectIconPickerBody({
   const gt = useGT();
   const m = useMessages();
   const automatic = deriveProjectIdentity(projectName);
-  const [mode, setMode] = useState<ProjectIconOverride["kind"]>(current?.kind ?? "lucide");
+  const [mode, setMode] = useState<ProjectIconOverride["kind"]>(current?.kind ?? "monogram");
   const [iconName, setIconName] = useState<string>(
     current?.kind === "lucide" ? current.name : DEFAULT_ICON,
   );

@@ -16,6 +16,18 @@ import { SharedTooltipProvider } from "./ui/shared-tooltip";
 
 export const SETTINGS_POPOUT_FRAME_NAME = "t3-settings-popout";
 
+const revealSettingsListeners = new Set<() => void>();
+
+/**
+ * Brings an open native Settings window to the front—or reopens it if its OS window
+ * was closed while the router remained on `/settings`.
+ */
+export function requestRevealOrReopenSettingsPopout(): void {
+  for (const listener of revealSettingsListeners) {
+    listener();
+  }
+}
+
 interface SettingsPopoutHandle {
   readonly window: Window;
   readonly root: HTMLElement;
@@ -44,6 +56,9 @@ export function SettingsPopoutWindow({
 }) {
   const [handle, setHandle] = useState<SettingsPopoutHandle | null>(null);
   const [fallbackModal, setFallbackModal] = useState(false);
+  const [reopenNonce, setReopenNonce] = useState(0);
+  const handleRef = useRef<SettingsPopoutHandle | null>(null);
+  handleRef.current = handle;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const panelAnimations = usePanelAnimationSettings();
@@ -53,6 +68,27 @@ export function SettingsPopoutWindow({
     let cancelled = false;
     let opened: SettingsPopoutHandle | null = null;
     let closingFromUnmount = false;
+    let closeReported = false;
+    let stopFocus = () => {};
+
+    const reportClosed = () => {
+      if (closeReported) return;
+      closeReported = true;
+      stopFocus();
+      opened?.stopMirroringStyles();
+      if (!cancelled) {
+        setHandle(null);
+      }
+      if (!closingFromUnmount) {
+        onCloseRef.current();
+      }
+    };
+
+    const onMainWindowFocus = () => {
+      if (opened && opened.window.closed) {
+        reportClosed();
+      }
+    };
 
     const open = async () => {
       try {
@@ -67,6 +103,7 @@ export function SettingsPopoutWindow({
         const stopMirroringStyles = mirrorDocumentStyles(child.document);
         const closed = new Promise<"closed">((resolve) => {
           child.addEventListener("pagehide", () => resolve("closed"), { once: true });
+          child.addEventListener("unload", () => resolve("closed"), { once: true });
         });
         const ready = await Promise.race([stylesLoaded(child.document), closed]);
         if (ready === "closed" || cancelled || child.closed) {
@@ -79,15 +116,10 @@ export function SettingsPopoutWindow({
         const popups = createPopoutContainer(child.document);
         opened = { window: child, root, popups, stopMirroringStyles };
 
-        const stopFocus = startWorkspaceFocusIn(child.document);
-        const onPageHide = () => {
-          stopFocus();
-          stopMirroringStyles();
-          if (!closingFromUnmount) {
-            onCloseRef.current();
-          }
-        };
-        child.addEventListener("pagehide", onPageHide, { once: true });
+        stopFocus = startWorkspaceFocusIn(child.document);
+        child.addEventListener("pagehide", reportClosed, { once: true });
+        child.addEventListener("unload", reportClosed, { once: true });
+        window.addEventListener("focus", onMainWindowFocus);
 
         setHandle(opened);
         void window.desktopBridge?.revealThreadPopout(SETTINGS_POPOUT_FRAME_NAME);
@@ -101,6 +133,8 @@ export function SettingsPopoutWindow({
     return () => {
       cancelled = true;
       closingFromUnmount = true;
+      window.removeEventListener("focus", onMainWindowFocus);
+      stopFocus();
       if (opened) {
         opened.stopMirroringStyles();
         if (!opened.window.closed) {
@@ -108,11 +142,39 @@ export function SettingsPopoutWindow({
         }
       }
     };
+  }, [reopenNonce]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- responds to Cmd+, or Settings button clicks even when already on /settings
+  useEffect(() => {
+    const onRevealRequest = () => {
+      const current = handleRef.current;
+      if (current && !current.window.closed) {
+        void window.desktopBridge?.revealThreadPopout(SETTINGS_POPOUT_FRAME_NAME);
+        try {
+          current.window.focus();
+        } catch {
+          // Ignore focus errors if window is transitioning.
+        }
+        return;
+      }
+      setHandle(null);
+      setFallbackModal(false);
+      setReopenNonce((n) => n + 1);
+    };
+    revealSettingsListeners.add(onRevealRequest);
+    return () => {
+      revealSettingsListeners.delete(onRevealRequest);
+    };
   }, []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- brings the open Settings window back on top whenever Settings is navigated to again
   useEffect(() => {
-    if (!handle || handle.window.closed) return;
+    if (!handle) return;
+    if (handle.window.closed) {
+      setHandle(null);
+      setReopenNonce((n) => n + 1);
+      return;
+    }
     void window.desktopBridge?.revealThreadPopout(SETTINGS_POPOUT_FRAME_NAME);
   }, [handle, locationKey]);
 

@@ -2,6 +2,10 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useProjects } from "../../state/entities";
+import {
+  dedupeScratchProjectGroups,
+  orderFoldersWithPinnedScratch,
+} from "../sidebar/sidebarFolderOrder";
 
 export function useSettingsProjectGroups() {
   const projects = useProjects();
@@ -15,10 +19,19 @@ export function useSettingsProjectGroups() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
   const labels = new Map(environments.map((entry) => [entry.environmentId, entry.label]));
-  return buildSidebarProjectSnapshots({
-    projects,
-    settings: { sidebarProjectGroupingMode, sidebarProjectGroupingOverrides },
-    primaryEnvironmentId,
-    resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
-  }).sort((a, b) => a.displayName.localeCompare(b.displayName));
+  const built = dedupeScratchProjectGroups(
+    buildSidebarProjectSnapshots({
+      projects,
+      settings: { sidebarProjectGroupingMode, sidebarProjectGroupingOverrides },
+      primaryEnvironmentId,
+      resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
+    }),
+  );
+  return orderFoldersWithPinnedScratch({
+    groups: built,
+    mode: "az",
+    preferredOrder: [],
+    getLabel: (group) => group.displayName,
+    getActivityMs: () => 0,
+  });
 }

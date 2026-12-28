@@ -142,6 +142,49 @@ describe("ChatTabBar browser interactions", () => {
       "thread-b",
     ]);
   });
+
+  it("shows ⌘1–⌘9 badges only while holding ⌘ and collapses crowded tabs to shortcut-only", async () => {
+    const refs = Array.from({ length: 7 }, (_, i) =>
+      scopeThreadRef(ENV, ThreadId.make(`tab-${i + 1}`)),
+    );
+    for (const [i, ref] of refs.entries()) {
+      useChatTabsStore.getState().openTab(ref, { title: `Long Conversation Title ${i + 1}` });
+    }
+
+    await page.viewport(500, 600);
+    await using _screen = await render(
+      <ChatTabBar
+        activeThreadRef={refs[0]!}
+        activeThreadTitle="Long Conversation Title 1"
+        isServerThread
+        hasActiveSideChat={false}
+        onOpenTab={() => {}}
+      />,
+    );
+
+    // At rest (⌘ not held), no shortcut badges appear.
+    expect(document.querySelector('[data-testid="chat-tab-shortcut-1"]')).toBeNull();
+
+    // Hold Meta/Control depending on test platform.
+    const holdKey = /mac/i.test(navigator.platform) ? "Meta" : "Control";
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: holdKey, bubbles: true }));
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="chat-tab-shortcut-1"]')).not.toBeNull();
+      expect(document.querySelector('[data-testid="chat-tab-shortcut-7"]')).not.toBeNull();
+    });
+
+    // On crowded 500px bar with 7 tabs (~65px avg), title text collapses so only the badge shows.
+    const firstTab = document.querySelector('[data-chat-tab="true"]')!;
+    expect(firstTab.textContent).not.toContain("Long Conversation Title 1");
+
+    // Release ⌘ -> badges vanish and titles return.
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: holdKey, bubbles: true }));
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-testid="chat-tab-shortcut-1"]')).toBeNull();
+      expect(firstTab.textContent).toContain("Long Conversation Title 1");
+    });
+    await page.viewport(1280, 800);
+  });
 });
 
 describe("ComputerUsePreview FaceTime corner PiP", () => {

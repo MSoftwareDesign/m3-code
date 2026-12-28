@@ -3,7 +3,7 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import { EnvironmentId, ProjectIconOverride, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -86,6 +86,7 @@ import {
   ExternalLinkIcon,
   FolderClosedIcon,
   FolderOpenIcon,
+  PencilIcon,
   PlusIcon,
 } from "lucide-react";
 import { Gemini, OpenAI } from "./Icons";
@@ -155,6 +156,7 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useProjectGroupUpdate, useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { preservedProjectIconForRename } from "../projectIdentity";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -330,6 +332,7 @@ import {
 } from "./sidebar/SidebarProjectFolderHeader";
 import {
   clearDropEdgeAttribute,
+  dedupeScratchProjectGroups,
   EMPTY_STRING_ARRAY,
   EMPTY_STRING_RECORD,
   EMPTY_THREAD_ORDER_RECORD,
@@ -341,13 +344,19 @@ import {
   FOLDER_THREAD_ORDER_STORAGE_KEY,
   FOLDER_THREAD_SORT_SCHEMA,
   FOLDER_THREAD_SORT_STORAGE_KEY,
+  isChatGptArchiveProject,
   orderFolderThreads,
   orderFoldersWithPinnedScratch,
   reorderKeysByPlacement,
   SidebarManualSortModeSchema,
   startFolderPointerDrag,
   type SidebarManualSortMode,
+  type SpecialArchivePlacement,
+  type SpecialInstantPlacement,
 } from "./sidebar/sidebarFolderOrder";
+import { ProjectFavicon } from "./ProjectFavicon";
+import { ProjectIconPickerDialog } from "./settings/ProjectIconPickerDialog";
+import { requestRevealOrReopenSettingsPopout } from "./SettingsPopoutWindow";
 import chatGptArchiveFolders from "../data/chatGptArchiveFolders.json";
 import {
   SidebarDragBoundary,
@@ -485,9 +494,15 @@ interface ChatGptArchiveFolder {
 
 const ARCHIVE_FOLDERS = chatGptArchiveFolders as readonly ChatGptArchiveFolder[];
 
-function isChatGptArchive(label: string): boolean {
-  return label.trim().toLowerCase() === "chatgpt archive";
-}
+const SPECIAL_FOLDER_PLACEMENT_SCHEMA = Schema.Struct({
+  instant: Schema.Literals(["top", "bottom"]),
+  archive: Schema.Literals(["bottom", "top", "sorted"]),
+});
+const DEFAULT_SPECIAL_FOLDER_PLACEMENT: {
+  readonly instant: SpecialInstantPlacement;
+  readonly archive: SpecialArchivePlacement;
+} = { instant: "top", archive: "bottom" };
+const INSTANT_ICON_SCHEMA = Schema.NullOr(ProjectIconOverride);
 
 const inboxReturns = createInboxReturnTracker();
 
@@ -591,6 +606,7 @@ function useSidebarThreads(input: {
   readonly folderLabelsByKey: Readonly<Record<string, string>>;
   readonly folderOrder: readonly string[];
   readonly folderSortMode: SidebarManualSortMode;
+  readonly archivePlacement: SpecialArchivePlacement;
   readonly folderThreadOrder: Readonly<Record<string, readonly string[]>>;
   readonly folderThreadSort: Readonly<Record<string, SidebarManualSortMode>>;
 }) {
@@ -609,6 +625,7 @@ function useSidebarThreads(input: {
     folderLabelsByKey,
     folderOrder,
     folderSortMode,
+    archivePlacement,
     folderThreadOrder,
     folderThreadSort,
   } = input;
@@ -747,6 +764,7 @@ function useSidebarThreads(input: {
           groups: dedupedProjectFolders.map((entry) => entry.group),
           mode: folderSortMode,
           preferredOrder: folderOrder,
+          archivePlacement,
           getLabel: (group) =>
             group.displayName || importedLayoutForProject(group)?.name || group.projectKey,
           getActivityMs: (group) => folderActivityMs.get(group.projectKey) ?? 0,
@@ -1312,6 +1330,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     EMPTY_THREAD_SORT_RECORD,
     FOLDER_THREAD_SORT_SCHEMA,
   );
+  const [allFoldersThreadSortMode, setAllFoldersThreadSortMode] = useLocalStorage(
+    "m3:sidebar:all-folders-thread-sort",
+    "manual" as SidebarManualSortMode,
+    SidebarManualSortModeSchema,
+  );
+  const [specialFolderPlacement, setSpecialFolderPlacement] = useLocalStorage(
+    "m3:sidebar:special-placement",
+    DEFAULT_SPECIAL_FOLDER_PLACEMENT,
+    SPECIAL_FOLDER_PLACEMENT_SCHEMA,
+  );
+  const [instantFolderIcon, setInstantFolderIcon] = useLocalStorage(
+    "m3:sidebar:instant-icon",
+    null as ProjectIconOverride | null,
+    INSTANT_ICON_SCHEMA,
+  );
+  const [instantIconPickerOpen, setInstantIconPickerOpen] = useState(false);
   const [draggingFolderKey, setDraggingFolderKey] = useState<string | null>(null);
   const projectFoldersRef = useRef<
     | readonly {
@@ -1327,6 +1361,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const applyAllFoldersThreadSort = useStableCallback((mode: SidebarManualSortMode) => {
+    setAllFoldersThreadSortMode(mode);
     const folders = projectFoldersRef.current;
     if (!folders) return;
     setFolderThreadSort((current) => ({
@@ -1406,7 +1441,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (trimmed && trimmed !== targetProjectGroup.displayName) {
         void updateProjectGroup(
           targetProjectGroup.memberProjects,
-          { title: trimmed },
+          (member) => {
+            const preservedIcon = preservedProjectIconForRename(member, trimmed);
+            return preservedIcon
+              ? { title: trimmed, projectIcon: preservedIcon }
+              : { title: trimmed };
+          },
           gt`Failed to rename project`,
         );
       }
@@ -1500,7 +1540,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
-  const scopeGroups = pickableProjectGroups(projectGroups);
+  const scopeGroups = orderFoldersWithPinnedScratch({
+    groups: dedupeScratchProjectGroups(pickableProjectGroups(projectGroups)),
+    mode: folderSortMode === "manual" ? "az" : folderSortMode,
+    preferredOrder: folderOrder,
+    archivePlacement: specialFolderPlacement.archive,
+    getLabel: (group) => group.displayName,
+    getActivityMs: () => 0,
+  });
   const {
     projectScopeKeys: chosenProjectScopeKeys,
     projectGroups: chosenProjectGroups,
@@ -1619,6 +1666,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (isMobile) {
         setOpenMobile(false);
       }
+      requestRevealOrReopenSettingsPopout();
       void router.navigate({
         to: "/projects/$projectKey",
         params: {
@@ -1653,53 +1701,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       const api = readLocalApi();
       if (!api) return;
-      const currentThreadSort = folderThreadSort[group.projectKey] ?? "manual";
+      const isArchive = isChatGptArchiveProject(group);
       const mark = (active: boolean, label: string) => (active ? `✓ ${label}` : label);
       void (async () => {
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             [
-              { id: "new-thread", label: gt`New thread` },
-              { id: "rename", label: gt`Rename` },
-              {
-                id: "sort-threads-az",
-                label: mark(currentThreadSort === "az", gt`Sort chats: A to Z`),
-                separatorBefore: true,
-              },
-              {
-                id: "sort-threads-za",
-                label: mark(currentThreadSort === "za", gt`Sort chats: Z to A`),
-              },
-              {
-                id: "sort-threads-newest",
-                label: mark(currentThreadSort === "newest", gt`Sort chats: Newest first`),
-              },
-              {
-                id: "sort-threads-oldest",
-                label: mark(currentThreadSort === "oldest", gt`Sort chats: Oldest first`),
-              },
-              {
-                id: "sort-threads-manual",
-                label: mark(currentThreadSort === "manual", gt`Keep custom chat order`),
-              },
-              {
-                id: "sort-folders-az",
-                label: mark(folderSortMode === "az", gt`Sort folders: A to Z`),
-                separatorBefore: true,
-              },
-              {
-                id: "sort-folders-za",
-                label: mark(folderSortMode === "za", gt`Sort folders: Z to A`),
-              },
-              {
-                id: "sort-folders-newest",
-                label: mark(folderSortMode === "newest", gt`Sort folders: Newest activity`),
-              },
-              {
-                id: "sort-folders-manual",
-                label: mark(folderSortMode === "manual", gt`Keep custom folder order`),
-              },
-              { id: "copy-path", label: gt`Copy path`, separatorBefore: true },
+              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1707,7 +1715,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
-              { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              { id: "copy-path", label: gt`Copy path` },
+              ...(isArchive
+                ? [
+                    {
+                      id: "archive-bottom",
+                      label: mark(specialFolderPlacement.archive === "bottom", gt`Pin at bottom`),
+                      separatorBefore: true,
+                    },
+                    {
+                      id: "archive-top",
+                      label: mark(specialFolderPlacement.archive === "top", gt`Pin near top`),
+                    },
+                    {
+                      id: "archive-sorted",
+                      label: mark(
+                        specialFolderPlacement.archive === "sorted",
+                        gt`Sort with projects`,
+                      ),
+                    },
+                  ]
+                : []),
             ],
             position,
             source,
@@ -1715,51 +1743,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure") return;
         switch (clicked.value) {
-          case "new-thread":
-            startThreadInProjectFolder(group);
-            return;
-          case "rename": {
-            const defaultLabel = importedLayoutForProject(group)?.name ?? group.displayName;
-            const currentLabel = defaultLabel;
-            startFolderRename(group.projectKey, currentLabel, defaultLabel);
-            return;
-          }
-          case "sort-threads-az":
-            applySingleFolderThreadSort(group.projectKey, "az");
-            return;
-          case "sort-threads-za":
-            applySingleFolderThreadSort(group.projectKey, "za");
-            return;
-          case "sort-threads-newest":
-            applySingleFolderThreadSort(group.projectKey, "newest");
-            return;
-          case "sort-threads-oldest":
-            applySingleFolderThreadSort(group.projectKey, "oldest");
-            return;
-          case "sort-threads-manual":
-            applySingleFolderThreadSort(group.projectKey, "manual");
-            return;
-          case "sort-folders-az":
-            setFolderSortMode("az");
-            return;
-          case "sort-folders-za":
-            setFolderSortMode("za");
-            return;
-          case "sort-folders-newest":
-            setFolderSortMode("newest");
-            return;
-          case "sort-folders-manual":
-            setFolderSortMode("manual");
-            return;
-          case "copy-path":
-            copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
+          case "project-settings":
+            openProjectSettings(group);
             return;
           case "pin":
           case "unpin":
             setProjectGroupPinned(group, clicked.value === "pin");
             return;
-          case "project-settings":
-            openProjectSettings(group);
+          case "copy-path":
+            copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
+            return;
+          case "archive-bottom":
+            setSpecialFolderPlacement((current) => ({ ...current, archive: "bottom" }));
+            return;
+          case "archive-top":
+            setSpecialFolderPlacement((current) => ({ ...current, archive: "top" }));
+            return;
+          case "archive-sorted":
+            setSpecialFolderPlacement((current) => ({ ...current, archive: "sorted" }));
             return;
         }
       })();
@@ -1821,6 +1822,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     folderLabelsByKey,
     folderOrder,
     folderSortMode,
+    archivePlacement: specialFolderPlacement.archive,
     folderThreadOrder,
     folderThreadSort,
   });
@@ -1979,11 +1981,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
   const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
 
-  const hasMultipleBrowserTabs = useChatTabsStore((state) => state.tabs.length >= 2);
+  const browserTabs = useChatTabsStore((state) => state.tabs);
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
-    // When multiple browser chat tabs are open, ⌘1–⌘9 jump between tabs rather than sidebar order.
-    if (hasMultipleBrowserTabs) return mapping;
+    // Map ⌘1–⌘9 badges directly to open browser tabs so sidebar rows match tab numbers.
+    if (browserTabs.length > 0) {
+      for (let index = 0; index < Math.min(9, browserTabs.length); index += 1) {
+        const tab = browserTabs[index];
+        if (!tab) continue;
+        const jumpCommand = threadJumpCommandForIndex(index);
+        const label =
+          (jumpCommand && shortcutLabelForCommand(keybindings, jumpCommand)) ||
+          `${typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+"}${index + 1}`;
+        mapping.set(tab.key, label);
+      }
+      return mapping;
+    }
     for (const [index, rowKey] of jumpRowKeys.entries()) {
       if (rowKey === undefined) continue;
       const jumpCommand = threadJumpCommandForIndex(index);
@@ -2358,7 +2371,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!sourceParent || !sourceParent.startsWith("folder:")) return null;
     const folderKey = sourceParent.slice("folder:".length);
     const folder = folders.find((entry) => entry.group.projectKey === folderKey);
-    if (!folder || isChatGptArchive(folder.label ?? folder.group.displayName)) return null;
+    if (!folder || isChatGptArchiveProject(folder.group, folder.label)) return null;
     const hovered = document
       .elementFromPoint(point.x, point.y)
       ?.closest<HTMLElement>("[data-sidebar-row]");
@@ -3789,32 +3802,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 snoozePresets,
                 confirmsDelete: confirmThreadDelete,
               }),
-              {
-                id: "thread-shortcut",
-                label: gt`Assign thread shortcut`,
-                separatorBefore: true,
-                children: [
-                  ...Array.from({ length: 9 }, (_, index) => {
-                    const slot = String(index + 1);
-                    const command = threadJumpCommandForIndex(index);
-                    const assignedKey = fixedThreadJumps[slot];
-                    const assigned = assignedKey
-                      ? threadByKeyRef.current.get(assignedKey)
-                      : undefined;
-                    return {
-                      id: `thread-shortcut:${slot}` as const,
-                      label: (command && shortcutLabelForCommand(keybindings, command)) ?? slot,
-                      ...(assigned && assignedKey !== threadKey ? { detail: assigned.title } : {}),
-                      checked: assignedKey === threadKey,
-                    };
-                  }),
-                  {
-                    id: "thread-shortcut:clear" as const,
-                    label: gt`Remove fixed shortcut`,
-                    disabled: !fixedKeys.has(threadKey),
-                  },
-                ],
-              },
             ],
             position,
             source,
@@ -4049,7 +4036,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         return;
       }
       if (jumpIndex === null) return;
-      navigateToRowKey(jumpRowKeys[jumpIndex] ?? null);
+      const targetTab = browserTabs.length > 0 ? browserTabs[jumpIndex] : undefined;
+      navigateToRowKey(targetTab ? targetTab.key : (jumpRowKeys[jumpIndex] ?? null));
     };
     const onCaptureKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, true);
     const onBubbleKeyDown = (event: KeyboardEvent) => onWindowKeyDown(event, false);
@@ -4060,6 +4048,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       window.removeEventListener("keydown", onBubbleKeyDown);
     };
   }, [
+    browserTabs,
     draftIdByRowKey,
     fixedKeys,
     jumpRowKeys,
@@ -4124,8 +4113,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
-  // Always keep Instant pinned at the very top of the sidebar, regardless of sort order.
-  const instantBesideArchive = false;
   const [instantFolderCollapsed, setInstantFolderCollapsed] = useLocalStorage(
     "m3:sidebar:instant-collapsed",
     false,
@@ -4136,11 +4123,58 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const isRenamingInstantFolder = renamingFolderKey === INSTANT_FOLDER_LABEL_KEY;
   const instantHeaderClassName =
     "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  const handleInstantFolderContextMenu = useStableCallback(
+    (event: ReactMouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const api = readLocalApi();
+      if (!api) return;
+      const position = { x: Math.round(event.clientX), y: Math.round(event.clientY) };
+      void (async () => {
+        const clicked = await settlePromise(() =>
+          api.contextMenu.show(
+            [
+              { id: "change-icon", label: gt`Change icon…` },
+              {
+                id: "toggle-placement",
+                label:
+                  specialFolderPlacement.instant === "top" ? gt`Move to bottom` : gt`Move to top`,
+              },
+            ],
+            position,
+            "mouse",
+          ),
+        );
+        if (clicked._tag === "Failure") return;
+        if (clicked.value === "change-icon") {
+          setInstantIconPickerOpen(true);
+        } else if (clicked.value === "toggle-placement") {
+          setSpecialFolderPlacement((current) => ({
+            ...current,
+            instant: current.instant === "top" ? "bottom" : "top",
+          }));
+        }
+      })();
+    },
+  );
+  const instantCustomFavicon = instantFolderIcon ? (
+    <ProjectFavicon
+      project={{
+        environmentId: EnvironmentId.make("local"),
+        workspaceRoot: "",
+        title: instantLabel,
+        faviconPath: null,
+        projectIcon: instantFolderIcon,
+      }}
+      className="size-4 shrink-0"
+    />
+  ) : null;
   const instantFolderItems = isElectron
     ? [
         <li
           key="m3-instant-folder"
           className="group/project-folder relative mt-1.5 list-none first:mt-0"
+          onContextMenu={handleInstantFolderContextMenu}
         >
           {isRenamingInstantFolder ? (
             <div data-sidebar-instant className={instantHeaderClassName}>
@@ -4148,6 +4182,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 aria-hidden
                 className="size-3.5 shrink-0 text-sidebar-muted-foreground"
               />
+              {instantCustomFavicon}
               <FolderRenameInput
                 title={renamingFolderTitle}
                 ariaLabel={gt`Folder name`}
@@ -4164,23 +4199,43 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               />
             </div>
           ) : (
-            <button
-              type="button"
+            <div
+              role="button"
+              tabIndex={0}
               data-sidebar-instant
               aria-expanded={!instantFolderCollapsed}
               className={instantHeaderClassName}
-              onClick={(event) => {
-                if (isLeftHalfClick(event)) {
-                  startFolderRename(INSTANT_FOLDER_LABEL_KEY, instantLabel, "instant");
-                  return;
+              onClick={() => setInstantFolderCollapsed((collapsed) => !collapsed)}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setInstantFolderCollapsed((collapsed) => !collapsed);
                 }
-                setInstantFolderCollapsed((collapsed) => !collapsed);
               }}
             >
-              <InstantFolderIcon
-                aria-hidden
-                className="size-3.5 shrink-0 text-sidebar-muted-foreground"
-              />
+              <button
+                type="button"
+                data-folder-rename-icon="true"
+                aria-label={gt`Rename ${{ name: instantLabel }}`}
+                title={gt`Rename`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  startFolderRename(INSTANT_FOLDER_LABEL_KEY, instantLabel, "instant");
+                }}
+                className="group/rename-ico relative -ml-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+              >
+                <InstantFolderIcon
+                  aria-hidden
+                  className="size-3.5 transition-all duration-150 group-hover/rename-ico:scale-75 group-hover/rename-ico:opacity-0"
+                />
+                <PencilIcon
+                  aria-hidden
+                  className="absolute size-3 scale-75 opacity-0 transition-all duration-150 group-hover/rename-ico:scale-100 group-hover/rename-ico:opacity-100"
+                />
+              </button>
+              {instantCustomFavicon}
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90">
                 {instantLabel}
               </span>
@@ -4194,7 +4249,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   instantFolderCollapsed && "-rotate-90",
                 )}
               />
-            </button>
+            </div>
           )}
         </li>,
         ...(!instantFolderCollapsed
@@ -4295,6 +4350,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ] as const
                         ).map(([mode, label]) => (
                           <MenuItem key={mode} onClick={() => applyAllFoldersThreadSort(mode)}>
+                            <CheckIcon
+                              className={cn(
+                                "size-3.5 shrink-0",
+                                allFoldersThreadSortMode === mode ? "opacity-100" : "opacity-0",
+                              )}
+                            />
                             <MenuItemLabel>{label}</MenuItemLabel>
                           </MenuItem>
                         ))}
@@ -4342,7 +4403,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
-            {!instantBesideArchive && instantFolderItems ? (
+            {specialFolderPlacement.instant === "top" && instantFolderItems ? (
               <ul className="mt-1.5 flex flex-col gap-0.5">{instantFolderItems}</ul>
             ) : null}
           </SidebarGroup>
@@ -4761,7 +4822,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           const defaultFolderLabel = folder.label ?? folder.group.displayName;
-                          const isArchiveFolder = isChatGptArchive(defaultFolderLabel);
+                          const isArchiveFolder = isChatGptArchiveProject(
+                            folder.group,
+                            defaultFolderLabel,
+                          );
                           const folderLabel = folder.label ?? folder.group.displayName;
                           const resolvedFolderLabel = defaultFolderLabel;
                           items.push(
@@ -5060,6 +5124,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             );
                           }
                         }
+                        if (specialFolderPlacement.instant === "bottom" && instantFolderItems) {
+                          items.push(...instantFolderItems);
+                        }
                         continue;
                       }
                       switch (item.marker) {
@@ -5218,6 +5285,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       </SidebarContent>
       <SidebarRecentlyDeletedShelf />
       <SidebarChromeFooter />
+      <ProjectIconPickerDialog
+        open={instantIconPickerOpen}
+        onOpenChange={setInstantIconPickerOpen}
+        current={instantFolderIcon}
+        projectName={instantLabel}
+        onSelect={(icon) => setInstantFolderIcon(icon)}
+      />
     </SidebarFolderDrop>
   );
 }

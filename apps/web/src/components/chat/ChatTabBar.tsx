@@ -86,7 +86,10 @@ export function ChatTabBar({
     readonly dy: number;
   } | null>(null);
   const [popoutArmed, setPopoutArmed] = useState(false);
+  const [modKeyHeld, setModKeyHeld] = useState(false);
+  const [tabBarWidth, setTabBarWidth] = useState(960);
 
+  const tabBarRef = useRef<HTMLDivElement>(null);
   const tabNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
   const dragOriginRef = useRef<{
@@ -100,7 +103,52 @@ export function ChatTabBar({
     didDrag: boolean;
   } | null>(null);
 
+  // Show ⌘1–⌘9 tab shortcut badges only while holding ⌘ (or Ctrl on non-macOS).
+  useEffect(() => {
+    const isMac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
+    const matchesHoldKey = (event: KeyboardEvent) =>
+      isMac ? event.key === "Meta" : event.key === "Control";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (matchesHoldKey(event) && !event.altKey && !event.shiftKey) {
+        setModKeyHeld(true);
+      }
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (matchesHoldKey(event)) {
+        setModKeyHeld(false);
+      }
+    };
+    const reset = () => setModKeyHeld(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", reset);
+    document.addEventListener("visibilitychange", reset);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", reset);
+      document.removeEventListener("visibilitychange", reset);
+    };
+  }, []);
+
+  // Track tab bar width so very crowded tabs collapse to showing only ⌘N while holding ⌘.
+  useLayoutEffect(() => {
+    const node = tabBarRef.current;
+    if (!node) return;
+    const measure = () => {
+      const width = node.getBoundingClientRect().width;
+      if (width > 0) setTabBarWidth(width);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    return () => ro.disconnect();
+  }, [tabs.length]);
+
   const activeKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const isMacUi = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
+  const avgTabWidth = tabs.length > 0 ? (tabBarWidth - 40) / tabs.length : 200;
+  const compactShortcutOnly = modKeyHeld && avgTabWidth < 92;
 
   // Automatically track any opened server thread in the browser tab bar and keep its title live.
   useEffect(() => {
@@ -474,6 +522,7 @@ export function ChatTabBar({
 
   return (
     <div
+      ref={tabBarRef}
       role="tablist"
       aria-label={gt`Open chats`}
       data-testid="chat-tab-bar"
@@ -556,7 +605,8 @@ export function ChatTabBar({
                   : undefined
               }
               className={cn(
-                "group/tab relative flex h-7 min-w-[6.25rem] max-w-[13.5rem] flex-1 basis-[12.5rem] cursor-pointer select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition-[color,background-color,border-color,flex-basis,max-width] duration-150",
+                "group/tab relative flex h-7 max-w-[13.5rem] flex-1 basis-[12.5rem] cursor-pointer select-none items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition-[color,background-color,border-color,flex-basis,max-width] duration-150",
+                compactShortcutOnly ? "min-w-[2.5rem] justify-center px-1.5" : "min-w-[4.5rem]",
                 isActive
                   ? "border-transparent text-foreground"
                   : "border-transparent bg-transparent text-muted-foreground hover:text-foreground",
@@ -564,50 +614,62 @@ export function ChatTabBar({
                   "cursor-grabbing border-primary/50 bg-card/95 text-foreground shadow-md ring-1 ring-primary/30",
               )}
             >
-              {tabDot ? (
+              {modKeyHeld && index < 9 ? (
+                <kbd
+                  data-testid={`chat-tab-shortcut-${index + 1}`}
+                  className="inline-flex shrink-0 items-center justify-center rounded border border-primary/45 bg-primary/20 px-1 py-0.5 font-mono text-[10px] font-semibold leading-none text-foreground"
+                >
+                  {isMacUi ? `⌘${index + 1}` : `^${index + 1}`}
+                </kbd>
+              ) : null}
+              {!compactShortcutOnly && tabDot ? (
                 <span
                   aria-hidden
                   data-tab-status-dot={tabDot}
                   className={cn("size-1.5 shrink-0 rounded-full", TAB_DOT_CLASS_NAME[tabDot])}
                 />
               ) : null}
-              {privateThreadIds.has(tab.threadId) ? (
+              {!compactShortcutOnly && privateThreadIds.has(tab.threadId) ? (
                 <LockIcon
                   aria-hidden
                   data-tab-private-lock="true"
                   className="size-3 shrink-0 text-[#D25E28]"
                 />
               ) : null}
-              <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
-              <div className="flex shrink-0 items-center gap-0.5">
-                {threadPopoutsSupported ? (
-                  <button
-                    type="button"
-                    aria-label={gt`Pop out ${{ title: liveTitle }} to window`}
-                    title={gt`Pop out to window (or drag tab out)`}
-                    onClick={() => handlePopOutTab(tab)}
-                    className="hidden size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground group-hover/tab:inline-flex"
-                  >
-                    <ExternalLinkIcon className="size-2.5" aria-hidden />
-                  </button>
-                ) : null}
-                {tabs.length > 1 ? (
-                  <button
-                    type="button"
-                    aria-label={gt`Close tab ${{ title: liveTitle }}`}
-                    title={gt`Close tab (⌘W)`}
-                    onClick={() => handleCloseTab(tab)}
-                    className={cn(
-                      "inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
-                      isActive
-                        ? "opacity-70 hover:opacity-100"
-                        : "opacity-0 group-hover/tab:opacity-100",
-                    )}
-                  >
-                    <XIcon className="size-3" aria-hidden />
-                  </button>
-                ) : null}
-              </div>
+              {!compactShortcutOnly ? (
+                <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
+              ) : null}
+              {!compactShortcutOnly ? (
+                <div className="flex shrink-0 items-center gap-0.5">
+                  {threadPopoutsSupported ? (
+                    <button
+                      type="button"
+                      aria-label={gt`Pop out ${{ title: liveTitle }} to window`}
+                      title={gt`Pop out to window (or drag tab out)`}
+                      onClick={() => handlePopOutTab(tab)}
+                      className="hidden size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground group-hover/tab:inline-flex"
+                    >
+                      <ExternalLinkIcon className="size-2.5" aria-hidden />
+                    </button>
+                  ) : null}
+                  {tabs.length > 1 ? (
+                    <button
+                      type="button"
+                      aria-label={gt`Close tab ${{ title: liveTitle }}`}
+                      title={gt`Close tab (⌘W)`}
+                      onClick={() => handleCloseTab(tab)}
+                      className={cn(
+                        "inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
+                        isActive
+                          ? "opacity-70 hover:opacity-100"
+                          : "opacity-0 group-hover/tab:opacity-100",
+                      )}
+                    >
+                      <XIcon className="size-3" aria-hidden />
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
         );

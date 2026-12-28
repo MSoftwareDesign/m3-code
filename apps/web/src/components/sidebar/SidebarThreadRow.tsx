@@ -55,6 +55,8 @@ import {
   GitBranchIcon,
   LockIcon,
   MessageCircleQuestionIcon,
+  MessageSquareIcon,
+  PencilIcon,
   PinIcon,
   PinOffIcon,
   ShieldQuestionIcon,
@@ -1300,7 +1302,41 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
-      {isPrivateThread ? (
+      {!props.preview ? (
+        <span
+          role="button"
+          tabIndex={-1}
+          data-thread-rename-icon="true"
+          aria-label={gt`Rename thread`}
+          title={gt`Rename`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            if (readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) {
+              onStartRename(threadRef, thread.title);
+            }
+          }}
+          className="group/thread-rename relative mr-1.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded align-[-0.18em] text-sidebar-muted-foreground/55 transition-colors hover:bg-primary/15 hover:text-primary"
+        >
+          {isPrivateThread ? (
+            <LockIcon
+              aria-hidden
+              data-sidebar-private-lock="true"
+              className="size-3 text-[#D25E28] transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
+            />
+          ) : (
+            <MessageSquareIcon
+              aria-hidden
+              className="size-3 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
+            />
+          )}
+          <PencilIcon
+            aria-hidden
+            className="absolute size-2.5 scale-75 opacity-0 transition-all duration-150 group-hover/thread-rename:scale-100 group-hover/thread-rename:opacity-100"
+          />
+        </span>
+      ) : isPrivateThread ? (
         <LockIcon
           aria-hidden
           data-sidebar-private-lock="true"

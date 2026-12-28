@@ -4379,9 +4379,8 @@ export default function ChatView(props: ChatViewProps) {
                 type: "success",
                 title:
                   refresh.includedCount > 0
-                    ? gt`Context queued (${{ count: refresh.includedCount }})`
+                    ? gt`Context synced (${{ count: refresh.includedCount }})`
                     : gt`Context synced`,
-                description: gt`Sent silently with your next message — your draft stays clean.`,
               });
             }}
             onPopOut={() => popOutThread(activeThreadRef)}

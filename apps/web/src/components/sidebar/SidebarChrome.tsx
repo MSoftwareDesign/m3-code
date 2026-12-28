@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { requestRevealOrReopenSettingsPopout } from "../SettingsPopoutWindow";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -223,6 +224,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   };
   const handleSettingsClick = () => {
     closeMobileSidebar();
+    requestRevealOrReopenSettingsPopout();
     void navigate({ to: "/settings" });
   };
 

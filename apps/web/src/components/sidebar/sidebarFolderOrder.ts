@@ -177,38 +177,140 @@ export function reorderKeysByPlacement(
   return next.every((key, index) => key === keys[index]) ? null : next;
 }
 
+export type SpecialArchivePlacement = "bottom" | "top" | "sorted";
+export type SpecialInstantPlacement = "top" | "bottom";
+
+const CHATGPT_ARCHIVE_PATH_PATTERN = /(?:^|[\\/])chatgpt[\s_-]*archive(?:$|[\\/])/i;
+
+/**
+ * Robustly detects a ChatGPT Archive project even after the user renames it, by matching
+ * either its workspace path (standard for imported archives) or its display name.
+ */
+export function isChatGptArchiveProject(
+  group: {
+    readonly displayName: string;
+    readonly workspaceRoot?: string | null | undefined;
+    readonly memberProjects?: ReadonlyArray<{ readonly workspaceRoot?: string | null | undefined }>;
+  },
+  label?: string | null,
+): boolean {
+  const candidates = [
+    group.workspaceRoot,
+    ...(group.memberProjects?.map((member) => member.workspaceRoot) ?? []),
+  ];
+  for (const path of candidates) {
+    if (typeof path === "string" && CHATGPT_ARCHIVE_PATH_PATTERN.test(path.trim())) {
+      return true;
+    }
+  }
+  const normalizedLabel = (label ?? group.displayName).trim().toLowerCase();
+  return (
+    normalizedLabel === "chatgpt archive" ||
+    group.displayName.trim().toLowerCase() === "chatgpt archive"
+  );
+}
+
+export function isNoProjectScratch(
+  group: {
+    readonly isScratch?: boolean | undefined;
+    readonly displayName: string;
+  },
+  label?: string | null,
+): boolean {
+  return (
+    group.isScratch === true ||
+    (label ?? "").trim().toLowerCase() === "no project" ||
+    group.displayName.trim().toLowerCase() === "no project"
+  );
+}
+
+/**
+ * Deduplicates duplicate `No project` scratch folders per environment (e.g. legacy `~/.t3/scratch`
+ * alongside empty `~/.m3-code/scratch`), keeping the populated one (or first) so no list shows two.
+ */
+export function dedupeScratchProjectGroups<
+  TGroup extends {
+    readonly projectKey: string;
+    readonly isScratch?: boolean | undefined;
+    readonly displayName: string;
+    readonly workspaceRoot?: string | null | undefined;
+    readonly memberProjects?: ReadonlyArray<{
+      readonly environmentId: string;
+      readonly workspaceRoot?: string | null | undefined;
+    }>;
+  },
+>(groups: readonly TGroup[], getThreadCount?: (group: TGroup) => number): TGroup[] {
+  const envKeyFor = (group: TGroup) =>
+    group.memberProjects
+      ?.map((m) => m.environmentId)
+      .slice()
+      .sort()
+      .join(",") || "local";
+
+  const bestScratchByEnv = new Map<string, TGroup>();
+  for (const group of groups) {
+    if (!isNoProjectScratch(group)) continue;
+    const envKey = envKeyFor(group);
+    const existing = bestScratchByEnv.get(envKey);
+    if (!existing) {
+      bestScratchByEnv.set(envKey, group);
+      continue;
+    }
+    const existingThreads = getThreadCount ? getThreadCount(existing) : 0;
+    const candidateThreads = getThreadCount ? getThreadCount(group) : 0;
+    if (candidateThreads > existingThreads) {
+      bestScratchByEnv.set(envKey, group);
+      continue;
+    }
+    // Without thread counts (e.g. Settings picker), prefer the legacy ~/.t3/scratch if present over empty ~/.m3-code/scratch.
+    if (
+      !getThreadCount &&
+      existing.workspaceRoot?.includes("/.m3-code/scratch") &&
+      group.workspaceRoot?.includes("/.t3/scratch")
+    ) {
+      bestScratchByEnv.set(envKey, group);
+    }
+  }
+
+  return groups.filter((group) => {
+    if (!isNoProjectScratch(group)) return true;
+    return bestScratchByEnv.get(envKeyFor(group))?.projectKey === group.projectKey;
+  });
+}
+
 /**
  * Orders project folders so `No project` (`isScratch`) is always first and
- * `ChatGPT Archive` is always last (right above `Settled`), while remaining
- * folders keep a persistent/sorted order that does not jump when threads update.
+ * `ChatGPT Archive` honors its placement (default: pinned last right above `Settled`),
+ * while remaining folders keep a persistent/sorted order that does not jump when threads update.
  */
 export function orderFoldersWithPinnedScratch<
   TGroup extends {
     readonly projectKey: string;
     readonly isScratch?: boolean | undefined;
     readonly displayName: string;
+    readonly workspaceRoot?: string | null | undefined;
+    readonly memberProjects?: ReadonlyArray<{ readonly workspaceRoot?: string | null | undefined }>;
     readonly archived?: boolean | undefined;
   },
 >(input: {
   readonly groups: readonly TGroup[];
   readonly mode: SidebarManualSortMode;
   readonly preferredOrder: readonly string[];
+  readonly archivePlacement?: SpecialArchivePlacement | undefined;
   readonly getLabel: (group: TGroup) => string;
   readonly getActivityMs: (group: TGroup) => number;
 }): TGroup[] {
-  const isPinnedNoProject = (group: TGroup) =>
-    group.isScratch === true ||
-    input.getLabel(group).trim().toLowerCase() === "no project" ||
-    group.displayName.trim().toLowerCase() === "no project";
-  const isPinnedBottomArchive = (group: TGroup) =>
-    input.getLabel(group).trim().toLowerCase() === "chatgpt archive" ||
-    group.displayName.trim().toLowerCase() === "chatgpt archive";
+  const archivePlacement = input.archivePlacement ?? "bottom";
+  const isPinnedNoProject = (group: TGroup) => isNoProjectScratch(group, input.getLabel(group));
+  const isArchive = (group: TGroup) =>
+    !isPinnedNoProject(group) && isChatGptArchiveProject(group, input.getLabel(group));
+
   const scratch = input.groups.filter(isPinnedNoProject);
-  const bottomPinned = input.groups.filter(
-    (group) => !isPinnedNoProject(group) && isPinnedBottomArchive(group),
-  );
+  const topArchive = archivePlacement === "top" ? input.groups.filter(isArchive) : ([] as TGroup[]);
+  const bottomArchive =
+    archivePlacement === "bottom" ? input.groups.filter(isArchive) : ([] as TGroup[]);
   const regular = input.groups.filter(
-    (group) => !isPinnedNoProject(group) && !isPinnedBottomArchive(group),
+    (group) => !isPinnedNoProject(group) && (archivePlacement === "sorted" || !isArchive(group)),
   );
 
   if (input.mode === "az" || input.mode === "za") {
@@ -218,7 +320,7 @@ export function orderFoldersWithPinnedScratch<
         dir * compareLabels(input.getLabel(left), input.getLabel(right)) ||
         left.projectKey.localeCompare(right.projectKey),
     );
-    return [...scratch, ...regular, ...bottomPinned];
+    return [...scratch, ...topArchive, ...regular, ...bottomArchive];
   }
 
   if (input.mode === "newest" || input.mode === "oldest") {
@@ -229,7 +331,7 @@ export function orderFoldersWithPinnedScratch<
         compareLabels(input.getLabel(left), input.getLabel(right)) ||
         left.projectKey.localeCompare(right.projectKey),
     );
-    return [...scratch, ...regular, ...bottomPinned];
+    return [...scratch, ...topArchive, ...regular, ...bottomArchive];
   }
 
   // Manual / persistent order: known keys keep their exact saved positions; newly added folders
@@ -247,7 +349,7 @@ export function orderFoldersWithPinnedScratch<
       compareLabels(input.getLabel(left), input.getLabel(right)) ||
       left.projectKey.localeCompare(right.projectKey),
   );
-  return [...scratch, ...unseen, ...known, ...bottomPinned];
+  return [...scratch, ...topArchive, ...unseen, ...known, ...bottomArchive];
 }
 
 /**

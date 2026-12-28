@@ -314,7 +314,14 @@ export const NotificationMode = Schema.Literals([
 ]);
 export type NotificationMode = typeof NotificationMode.Type;
 
-export const CompletionSound = Schema.Literals(["glass", "ping", "chime", "subtle", "default"]);
+export const CompletionSound = Schema.Literals([
+  "pop",
+  "glass",
+  "ping",
+  "chime",
+  "subtle",
+  "default",
+]);
 export type CompletionSound = typeof CompletionSound.Type;
 
 export const QuitConfirmationMode = Schema.Literals(["direct", "hold", "double-click"]);

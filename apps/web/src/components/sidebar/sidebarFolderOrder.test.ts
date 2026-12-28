@@ -2,6 +2,8 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  dedupeScratchProjectGroups,
+  isChatGptArchiveProject,
   orderFolderThreads,
   orderFoldersWithPinnedScratch,
   reorderKeysByPlacement,
@@ -92,6 +94,82 @@ describe("orderFoldersWithPinnedScratch", () => {
       "Alpha",
       "ChatGPT Archive",
     ]);
+  });
+
+  it("keeps ChatGPT Archive pinned even after renaming it, and honors top/sorted placement", () => {
+    const renamedArchive = {
+      projectKey: "proj:archive",
+      displayName: "Old GPT Chats",
+      workspaceRoot: "/Users/me/ChatGPT Archive",
+      isScratch: false,
+    };
+    expect(isChatGptArchiveProject(renamedArchive)).toBe(true);
+    const list = [
+      makeFolder("proj:zeta", "Zeta"),
+      renamedArchive,
+      makeFolder("proj:scratch", "No project", true),
+      makeFolder("proj:alpha", "Alpha"),
+    ];
+    expect(
+      orderFoldersWithPinnedScratch({
+        groups: list,
+        mode: "az",
+        preferredOrder: [],
+        getLabel: (f) => f.displayName,
+        getActivityMs: () => 0,
+      }).map((f) => f.displayName),
+    ).toEqual(["No project", "Alpha", "Zeta", "Old GPT Chats"]);
+
+    expect(
+      orderFoldersWithPinnedScratch({
+        groups: list,
+        mode: "az",
+        preferredOrder: [],
+        archivePlacement: "top",
+        getLabel: (f) => f.displayName,
+        getActivityMs: () => 0,
+      }).map((f) => f.displayName),
+    ).toEqual(["No project", "Old GPT Chats", "Alpha", "Zeta"]);
+
+    expect(
+      orderFoldersWithPinnedScratch({
+        groups: list,
+        mode: "az",
+        preferredOrder: [],
+        archivePlacement: "sorted",
+        getLabel: (f) => f.displayName,
+        getActivityMs: () => 0,
+      }).map((f) => f.displayName),
+    ).toEqual(["No project", "Alpha", "Old GPT Chats", "Zeta"]);
+  });
+
+  it("deduplicates empty duplicate No project scratch folders", () => {
+    const deduped = dedupeScratchProjectGroups(
+      [
+        {
+          projectKey: "scratch-new",
+          displayName: "No project",
+          isScratch: true,
+          workspaceRoot: "/Users/me/.m3-code/scratch",
+          memberProjects: [{ environmentId: "local" }],
+        },
+        {
+          projectKey: "scratch-old",
+          displayName: "No project",
+          isScratch: true,
+          workspaceRoot: "/Users/me/.t3/scratch",
+          memberProjects: [{ environmentId: "local" }],
+        },
+        {
+          projectKey: "proj-a",
+          displayName: "Alpha",
+          isScratch: false,
+          memberProjects: [{ environmentId: "local" }],
+        },
+      ],
+      (g) => (g.projectKey === "scratch-old" ? 12 : 0),
+    );
+    expect(deduped.map((g) => g.projectKey)).toEqual(["scratch-old", "proj-a"]);
   });
 });
 
