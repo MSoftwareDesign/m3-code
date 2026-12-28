@@ -243,7 +243,7 @@ describe("End-to-end click-through audit of M3 features", () => {
     Object.defineProperty(window, "desktopBridge", {
       configurable: true,
       value: {
-        ...(prevBridge ?? {}),
+        ...prevBridge,
         allowThreadPopout: async () => {},
         revealThreadPopout: async (name: string) => {
           revealCalls.push(name);
@@ -486,6 +486,10 @@ describe("End-to-end click-through audit of M3 features", () => {
         expect(document.querySelector('[data-testid="share-chat-dialog"]')).not.toBeNull();
       });
 
+      await userEvent.click(page.getByTestId("share-tab-live"));
+      await userEvent.click(page.getByTestId("share-tab-machines"));
+      expect(page.getByRole("button", { name: "Manage access" }).element()).toBeTruthy();
+      expect(page.getByRole("button", { name: "Connections" }).element()).toBeTruthy();
       // 2. Copy M3 Handoff Code on Hand Off tab, then paste it into Import tab and verify parsing!
       await userEvent.click(page.getByTestId("share-tab-handoff"));
       await userEvent.click(page.getByTestId("share-copy-handoff-code-btn"));

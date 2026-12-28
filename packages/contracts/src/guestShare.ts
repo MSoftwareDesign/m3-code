@@ -5,6 +5,7 @@ import {
   GuestMessageId,
   GuestShareId,
   IsoDateTime,
+  ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
   TrimmedString,
@@ -42,6 +43,7 @@ export type ThreadGuestMessage = typeof ThreadGuestMessage.Type;
 
 export const ThreadGuestShare = Schema.Struct({
   id: GuestShareId,
+  projectId: Schema.optional(ProjectId),
   /** The T3 Connect tunnel hostname the link points at. Guest routes require it to still serve. */
   host: TrimmedNonEmptyString,
   createdAt: IsoDateTime,
@@ -55,7 +57,10 @@ export type ThreadGuestShare = typeof ThreadGuestShare.Type;
 export const pendingGuestMessageCount = (share: ThreadGuestShare | null | undefined): number =>
   share?.messages.filter((message) => message.status === "pending").length ?? 0;
 
-export const GuestShareCreateInput = Schema.Struct({ threadId: ThreadId });
+export const GuestShareCreateInput = Schema.Struct({
+  threadId: ThreadId,
+  projectId: Schema.optional(ProjectId),
+});
 export type GuestShareCreateInput = typeof GuestShareCreateInput.Type;
 
 export const GuestShareCreateResult = Schema.Struct({

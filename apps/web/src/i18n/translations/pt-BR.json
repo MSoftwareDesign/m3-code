@@ -23481,22 +23481,9 @@
   "9055f8083044d7fb": "Functionality",
   "169405b40130760c": "All functions",
   "32c1d4c4f86434af": "Catalog results",
-  "183f771db0b610fa": [
-    [
-      "publisher"
-    ],
-    " · ",
-    [
-      "count"
-    ]
-  ],
+  "183f771db0b610fa": [["publisher"], " · ", ["count"]],
   "5c54b7073b0d5f5b": "Size unavailable · select for download sizes",
-  "80e4d4611a7467c2": [
-    [
-      "count"
-    ],
-    " models loaded"
-  ],
+  "80e4d4611a7467c2": [["count"], " models loaded"],
   "86764d60d54fe134": " · More available",
   "814dcb6094ae620e": "Load more models",
   "89315e109652bacf": "Likely too large for this Mac's memory.",
@@ -23537,13 +23524,7 @@
   "1c75967574ab0a7c": "Architecture",
   "7fc5debacca53252": "Max context",
   "51b8ff262e7f5865": "Capabilities",
-  "e91a65b36d5b188a": [
-    "Loaded · ",
-    [
-      "context"
-    ],
-    " tokens"
-  ],
+  "e91a65b36d5b188a": ["Loaded · ", ["context"], " tokens"],
   "efd22160d2a11d99": "Loaded",
   "c61866d92a739c56": "Load model",
   "48e8499a98225a77": "Use in T3 agent",
@@ -23551,13 +23532,7 @@
   "50a67325c1efb753": "Use the LM Studio app to set context length, GPU offload, and inference defaults.",
   "f21a1ebb82a3a292": "Could not reach LM Studio on this Mac.",
   "cf392e12319a9226": "LM Studio",
-  "f04b03ac2e8c4853": [
-    "Downloading · ",
-    [
-      "percent"
-    ],
-    "%"
-  ],
+  "f04b03ac2e8c4853": ["Downloading · ", ["percent"], "%"],
   "880f8ab2d5ce17c3": "Download paused",
   "3f7d6b9bdc5acc6c": "Download failed",
   "6068a17503254f91": "Available on disk",
@@ -23569,20 +23544,8 @@
   "902f991d206ec032": "Local chat",
   "6cd0ed180e4c7768": "Model ID or Hugging Face URL",
   "e212a75215fd3f0b": "No matching models.",
-  "6635f8f6f6b90bef": [
-    "Estimated memory load ",
-    [
-      "score"
-    ],
-    " at roughly four-bit weights"
-  ],
-  "a1df384a2b6d9403": [
-    "Estimated memory load ",
-    [
-      "score"
-    ],
-    " based on model file size"
-  ],
+  "6635f8f6f6b90bef": ["Estimated memory load ", ["score"], " at roughly four-bit weights"],
+  "a1df384a2b6d9403": ["Estimated memory load ", ["score"], " based on model file size"],
   "392f7496b748bd56": "Favorites · models you’ve starred",
   "d34237f74da335d7": "LM Studio",
   "0382861f045492b5": [
@@ -23622,5 +23585,45 @@
   "41848c8a3f748a25": "Are you sure you want to use a reset credit?",
   "30b9a02bde70fa9c": "The thread will resume after the provider applies the reset.",
   "79b734141c3fc23e": "Yes, use reset",
-  "3b8e91a5cd6522e3": "No reset credits available"
+  "3b8e91a5cd6522e3": "No reset credits available",
+  "4bdc3706a75a3a5f": "Mudar de projeto encerra o acesso de convidados. Os do destino não ganham acesso automático.",
+  "802143c9401a5180": "O link individual continuará ativo após a mudança.",
+  "5cdc8ac3d7a189cd": "Nenhuma conversa disponível. Peça outro convite.",
+  "21d2c1f3d7ddb1ae": "Projeto compartilhado",
+  "57fe8bf7d3bb9eab": ["Conversa ", ["number"]],
+  "a6ac3ec9f4fcd3be": "Algumas conversas estavam indisponíveis ou já tinham sido aceitas.",
+  "171a776defed08c3": ["Entrar no projeto · ", ["count"], " conversas"],
+  "b19f2f29974a7858": "Não foi possível abrir a conversa. Tente novamente.",
+  "3ce48388a8065646": "Link ao vivo",
+  "1ce10b6d0756bc0b": "Vincular Macs",
+  "9ef7fc9ce17c3a92": "Transferir",
+  "59afe627f80a3550": "Vincule Macs apenas para trabalhar em outro computador. O acesso pode ir além do projeto. Links ao vivo não dão acesso à máquina.",
+  "243cb1d36769b85c": "No Mac anfitrião, revise Acesso. No outro, abra Conexões. Configure o sentido inverso separadamente.",
+  "5701a0dd89864e82": "Cópia independente",
+  "265e4860b60cc85f": "Copiar conversa",
+  "256c13ce072cd267": "Esta conversa",
+  "a4e2df3cdaf04628": ["Projeto · ", ["title"]],
+  "72f016ff343cf2d2": "Ative os links de convidados em Configurações → Labs e use o T3 Connect. Escolha Transferir para enviar uma cópia independente.",
+  "1f66e88ad73c7c51": "Compartilhamento interrompido. Confira a seleção.",
+  "0a39e8c4b8b48f32": [
+    "Apenas ",
+    ["included"],
+    " de ",
+    ["selectedCount"],
+    " conversas incluídas. Confira os acessos abaixo."
+  ],
+  "d82e794c55b7330a": "Falha ao criar o link. Verifique os links de convidados e o Connect e encerre os acessos parciais antes de tentar novamente.",
+  "ab1a538949a7a006": "Um convidado, um navegador, 24 horas. O convidado pode ler todo o histórico e as novas respostas das conversas selecionadas. Você aprova as mensagens e usa sua cota.",
+  "380f324cd0ec40d4": "Conversas privadas e futuras ficam de fora. Remover uma conversa encerra o acesso pelo projeto. Links individuais são independentes.",
+  "429cd329bbc7bb07": "Link do projeto",
+  "6f60ede55dc2a593": "Não foi possível parar de compartilhar. Tente novamente.",
+  "96fb8dbf0bcc2d46": "Link individual",
+  "0647d7200ccf52d9": "Atualizar anfitrião",
+  "8976420b97e26460": "Nenhuma conversa elegível neste projeto.",
+  "8edc1e531a8ac7f6": "Aguardando ajustes de conversas privadas.",
+  "2842a2cf50ae144c": ["Criar link · ", ["selectedCount"], " de ", ["maxProjectChats"]],
+  "cc4c23a793673f5b": "Mover para fora encerra o acesso imediatamente. Trazer de volta exige outro convite.",
+  "2637b9b4cb2f7304": "O link individual permanece ativo. Pare de compartilhar antes para remover o acesso.",
+  "97db2aa64593e1c1": "Este projeto tem conversas compartilhadas. Os convidados não verão esta automaticamente. Use Compartilhar após mover.",
+  "28f702f039fc79e6": "Mover e parar de compartilhar"
 }

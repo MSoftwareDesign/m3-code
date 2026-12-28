@@ -113,11 +113,22 @@ export function decideGuestShareCommand(input: {
   switch (command.type) {
     case "thread.guest-share.open": {
       if (thread.archivedAt !== null) return Result.fail("Archived threads cannot be shared.");
+      // A bulk invite must never replace a personal link or follow a concurrent move.
+      if (
+        command.projectId !== undefined &&
+        (command.projectId !== thread.projectId ||
+          thread.deletedAt !== null ||
+          thread.lineage.relationshipToParent === "subagent" ||
+          (share !== null && !isExpired(share, now)))
+      ) {
+        return Result.fail("This chat moved or already has an active guest link.");
+      }
       if (share?.messages.some((message) => message.status === "pending")) {
         return Result.fail("Answer or dismiss waiting guest messages before replacing this link.");
       }
       return withShare({
         id: command.shareId,
+        ...(command.projectId === undefined ? {} : { projectId: command.projectId }),
         host: command.host,
         createdAt: DateTime.formatIso(now),
         expiresAt: command.expiresAt,

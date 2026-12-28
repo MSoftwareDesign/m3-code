@@ -533,7 +533,11 @@ export const OrchestrationV2UsageLimitFallbackTiers = Schema.Struct({
 });
 export const OrchestrationV2UsageLimitFallback = Schema.Struct({
   from: ProviderInstanceId,
-  target: Schema.Union([ModelSelection, OrchestrationV2UsageLimitFallbackTiers, Schema.Literal("automatic")]),
+  target: Schema.Union([
+    ModelSelection,
+    OrchestrationV2UsageLimitFallbackTiers,
+    Schema.Literal("automatic"),
+  ]),
 });
 export type OrchestrationV2UsageLimitFallback = typeof OrchestrationV2UsageLimitFallback.Type;
 
@@ -2687,6 +2691,11 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pendingRuntimeRequest: Schema.NullOr(OrchestrationV2PendingRuntimeRequestSummary),
   /** Guest messages waiting for the owner to send or dismiss. Absent from older servers. */
   pendingGuestMessageCount: Schema.optional(NonNegativeInt),
+  guestAccess: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({ scope: Schema.Literals(["project", "thread"]), expiresAt: IsoDateTime }),
+    ),
+  ),
   latestVisibleMessage: Schema.NullOr(OrchestrationV2LatestVisibleMessageSummary),
   latestUserMessageAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Excludes wakes and agent messages that advance latestUserMessageAt through the user role. */
@@ -2780,6 +2789,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   pendingRuntimeRequest: Schema.optionalKey(
     OrchestrationV2ThreadShell.fields.pendingRuntimeRequest,
   ),
+  guestAccess: OrchestrationV2ThreadShell.fields.guestAccess,
   pendingGuestMessageCount: OrchestrationV2ThreadShell.fields.pendingGuestMessageCount,
   latestVisibleMessage: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestVisibleMessage),
   latestUserMessageAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.latestUserMessageAt),
@@ -4275,6 +4285,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.open"),
+    projectId: Schema.optional(ProjectId),
     commandId: CommandId,
     threadId: ThreadId,
     shareId: GuestShareId,

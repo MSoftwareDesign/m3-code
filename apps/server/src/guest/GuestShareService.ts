@@ -1,3 +1,4 @@
+import { isThreadPrivate } from "../orchestration-v2/privateThreads.ts";
 import {
   type ChatAttachment,
   ChatAttachmentId,
@@ -241,7 +242,7 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const managedEndpoint = yield* CloudManagedEndpointRuntime;
-  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const random = yield* SecureRandom.SecureRandom;
   const analytics = yield* AnalyticsService.AnalyticsService;
@@ -343,6 +344,8 @@ const make = Effect.gen(function* () {
       !(yield* sharingEnabled) ||
       !share ||
       share.id !== claims.value.shareId ||
+      (share.projectId !== undefined &&
+        (share.projectId !== thread.projectId || isThreadPrivate(stateDir, thread.id))) ||
       thread.archivedAt !== null ||
       thread.deletedAt !== null ||
       DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt) ||
@@ -355,6 +358,8 @@ const make = Effect.gen(function* () {
   });
 
   const create = Effect.fn("GuestShareService.create")(function* (input: GuestShareCreateInput) {
+    if (input.projectId !== undefined && isThreadPrivate(stateDir, input.threadId))
+      return yield* new GuestShareCreateError({ reason: "thread_unavailable" });
     if (!(yield* sharingEnabled)) {
       return yield* new GuestShareCreateError({ reason: "disabled" });
     }
@@ -370,6 +375,7 @@ const make = Effect.gen(function* () {
         type: "thread.guest-share.open",
         commandId: yield* commandId("open"),
         threadId: input.threadId,
+        ...(input.projectId === undefined ? {} : { projectId: input.projectId }),
         shareId,
         host,
         expiresAt,

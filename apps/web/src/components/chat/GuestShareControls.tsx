@@ -1,3 +1,4 @@
+import { ProjectSharePanel } from "./ProjectSharePanel";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
@@ -27,7 +28,6 @@ import {
   SettingsIcon,
   Share2Icon,
   SlidersHorizontalIcon,
-  SparklesIcon,
   UploadIcon,
   UserIcon,
   UsersIcon,
@@ -99,7 +99,7 @@ export function ShareChatHeaderButton({ threadRef }: { readonly threadRef: Scope
           variant="ghost"
           size="icon"
           data-testid="chat-header-share-btn"
-          className="no-drag relative size-[var(--workspace-titlebar-control-size)] shrink-0"
+          className="relative size-[var(--workspace-titlebar-control-size)] shrink-0"
           aria-label={hasLiveShare ? gt`Share chat (live guest link active)` : gt`Share chat`}
           onClick={() => openGuestShareDialog(threadRef)}
         />
@@ -111,7 +111,7 @@ export function ShareChatHeaderButton({ threadRef }: { readonly threadRef: Scope
         <span
           aria-hidden
           data-testid="chat-header-share-active-dot"
-          className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-emerald-500 ring-1 ring-background"
+          className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-success ring-1 ring-background"
         />
       ) : null}
     </SharedTooltipTrigger>
@@ -186,6 +186,8 @@ export function GuestShareDialog({
     return prefs.defaultTab;
   });
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projectMode, setProjectMode] = useState(false);
   const [closingShare, setClosingShare] = useState(false);
   const [privateConfirmed, setPrivateConfirmed] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
@@ -279,9 +281,9 @@ export function GuestShareDialog({
     setState({ status: "idle" });
   };
 
-  const openLabsSettings = () => {
+  const openSettings = (to: "/settings/access" | "/settings/connections" | "/settings/labs") => {
     requestRevealOrReopenSettingsPopout();
-    void router.navigate({ to: "/settings/labs" });
+    void router.navigate({ to });
     onClose();
   };
 
@@ -316,9 +318,10 @@ export function GuestShareDialog({
       const prompt = buildShareHandoffPrompt(parsedImport, prefs);
       await handleNewThread(targetProject, { prompt });
       onClose();
-    } finally {
-      setImporting(false);
+    } catch {
+      toastManager.add({ type: "error", title: gt`Could not open the shared chat. Try again.` });
     }
+    setImporting(false);
   };
 
   const formatCharCount = (count: number) =>
@@ -336,530 +339,640 @@ export function GuestShareDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && state.status !== "creating") onClose();
+        if (!open && !projectBusy && state.status !== "creating") onClose();
       }}
     >
       <DialogPopup className="max-w-xl" data-testid="share-chat-dialog">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Share2Icon className="size-4 text-primary" aria-hidden />
-            <T>Share chat</T>
+          <DialogTitle>
+            <span className="flex items-center gap-2">
+              <Share2Icon className="size-4 text-primary" aria-hidden />
+              <T>Share chat</T>
+            </span>
           </DialogTitle>
-          <DialogDescription className="truncate">{threadTitle}</DialogDescription>
+          <DialogDescription>
+            <span className="block truncate">{threadTitle}</span>
+          </DialogDescription>
         </DialogHeader>
 
-        <DialogPanel className="space-y-3">
-          {/* Private Mode safeguard */}
-          {isPrivateThread ? (
-            <div
-              data-testid="share-private-warning"
-              className="space-y-2 rounded-lg border border-[#D25E28]/40 bg-[#D25E28]/10 px-3 py-2.5 text-xs"
-            >
-              <div className="flex items-center gap-1.5 font-medium text-[#D25E28]">
-                <LockIcon className="size-3.5 shrink-0" aria-hidden />
-                {gt`Private Mode is on for this chat`}
-              </div>
-              <p className="text-muted-foreground">
-                {gt`Sharing or exporting will copy content outside this private session.`}
-              </p>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
-                <input
-                  type="checkbox"
-                  checked={privateConfirmed}
-                  onChange={(event) => setPrivateConfirmed(event.target.checked)}
-                  data-testid="share-private-confirm-checkbox"
-                  className="size-3.5 accent-[#D25E28]"
-                />
-                <span>{gt`I want to share this private chat`}</span>
-              </label>
-            </div>
-          ) : null}
-
-          {/* Segmented mode selector */}
-          <div
-            role="tablist"
-            aria-label={gt`Share mode`}
-            className="flex items-center gap-1 rounded-lg border border-border/70 bg-muted/40 p-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "live"}
-              data-testid="share-tab-live"
-              className={tabButtonClass("live")}
-              onClick={() => selectTab("live")}
-            >
-              <Link2Icon className="size-3.5 shrink-0" aria-hidden />
-              <span>{gt`Live Link`}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "handoff"}
-              data-testid="share-tab-handoff"
-              className={tabButtonClass("handoff")}
-              onClick={() => selectTab("handoff")}
-            >
-              <UsersIcon className="size-3.5 shrink-0" aria-hidden />
-              <span>{gt`Hand Off`}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "export"}
-              data-testid="share-tab-export"
-              className={tabButtonClass("export")}
-              onClick={() => selectTab("export")}
-            >
-              <FileTextIcon className="size-3.5 shrink-0" aria-hidden />
-              <span>{gt`Export`}</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "import"}
-              data-testid="share-tab-import"
-              className={tabButtonClass("import")}
-              onClick={() => selectTab("import")}
-            >
-              <UploadIcon className="size-3.5 shrink-0" aria-hidden />
-              <span>{gt`Import`}</span>
-            </button>
-          </div>
-
-          {/* Tab 1: Live Guest Link */}
-          {activeTab === "live" ? (
-            <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
-              <div className="space-y-1">
-                <div className="font-medium text-foreground">
-                  {gt`Live collaborative browser link`}
+        <DialogPanel>
+          <div className="space-y-3">
+            {/* Private Mode safeguard */}
+            {isPrivateThread ? (
+              <div
+                data-testid="share-private-warning"
+                className="space-y-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2.5 text-xs"
+              >
+                <div className="flex items-center gap-1.5 font-medium text-primary">
+                  <LockIcon className="size-3.5 shrink-0" aria-hidden />
+                  {gt`Private Mode is on for this chat`}
                 </div>
-                <p className="leading-relaxed text-muted-foreground">
-                  {gt`Your collaborator watches this thread live in a browser and sends messages you approve. Uses your live M3 session via T3 Connect.`}
+                <p className="text-muted-foreground">
+                  {gt`Sharing or exporting will copy content outside this private session.`}
                 </p>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={privateConfirmed}
+                    onChange={(event) => setPrivateConfirmed(event.target.checked)}
+                    data-testid="share-private-confirm-checkbox"
+                    className="size-3.5 accent-primary"
+                  />
+                  <span>{gt`I want to share this private chat`}</span>
+                </label>
               </div>
+            ) : null}
 
-              {activeShare !== null ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2">
-                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-500">
-                    <UserIcon className="size-3.5" aria-hidden />
-                    <GuestShareStatus share={activeShare} />
-                  </span>
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    disabled={closingShare}
-                    onClick={() => void stopLiveLink()}
+            <fieldset disabled={projectBusy || state.status === "creating"} className="space-y-2">
+              <div
+                role="tablist"
+                aria-label={gt`Share mode`}
+                className="flex gap-1 rounded-lg border bg-muted/40 p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "live"}
+                  className={tabButtonClass("live")}
+                  data-testid="share-tab-live"
+                  onClick={() => selectTab("live")}
+                >
+                  <Link2Icon className="size-3.5" />
+                  {gt`Live link`}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "machines"}
+                  className={tabButtonClass("machines")}
+                  data-testid="share-tab-machines"
+                  onClick={() => selectTab("machines")}
+                >
+                  <UsersIcon className="size-3.5" />
+                  {gt`Link Macs`}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab !== "live" && activeTab !== "machines"}
+                  className={tabButtonClass(
+                    activeTab === "export" || activeTab === "import" ? activeTab : "handoff",
+                  )}
+                  data-testid="share-tab-handoff"
+                  onClick={() => selectTab("handoff")}
+                >
+                  <FileTextIcon className="size-3.5" />
+                  {gt`Hand off`}
+                </button>
+              </div>
+              {activeTab === "machines" ? (
+                <div className="space-y-3 rounded-lg border bg-muted/20 p-4 text-xs leading-relaxed">
+                  <p>{gt`Link machines only when someone needs to run work on another Mac. This can grant access beyond one chat or project. Live links never grant machine access.`}</p>
+                  <p>{gt`On the Mac providing access, review permissions in Access. On the other Mac, open Connections to connect. Set up the reverse direction separately.`}</p>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => openSettings("/settings/access")}
+                    >{gt`Manage access`}</Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => openSettings("/settings/connections")}
+                    >{gt`Connections`}</Button>
+                  </div>
+                </div>
+              ) : null}
+              {activeTab !== "machines" && activeTab !== "live" ? (
+                <div role="tablist" aria-label={gt`Independent copy`} className="flex gap-2">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "handoff"}
+                    className={tabButtonClass("handoff")}
+                    onClick={() => selectTab("handoff")}
+                  >{gt`Copy chat`}</button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "export"}
+                    data-testid="share-tab-export"
+                    className={tabButtonClass("export")}
+                    onClick={() => selectTab("export")}
                   >
-                    {closingShare ? gt`Stopping…` : gt`Stop sharing`}
+                    <FileTextIcon className="size-3.5 shrink-0" aria-hidden />
+                    <span>{gt`Export`}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "import"}
+                    data-testid="share-tab-import"
+                    className={tabButtonClass("import")}
+                    onClick={() => selectTab("import")}
+                  >
+                    <UploadIcon className="size-3.5 shrink-0" aria-hidden />
+                    <span>{gt`Import`}</span>
+                  </button>
+                </div>
+              ) : null}
+              {activeTab === "live" && threadProject && !threadProject.isScratch ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant={!projectMode ? "secondary" : "ghost"}
+                    aria-pressed={!projectMode}
+                    onClick={() => setProjectMode(false)}
+                  >{gt`This chat`}</Button>
+                  <Button
+                    size="sm"
+                    className="min-w-0"
+                    variant={projectMode ? "secondary" : "ghost"}
+                    aria-pressed={projectMode}
+                    onClick={() => setProjectMode(true)}
+                  >
+                    <span className="truncate">{gt`Project · ${{ title: threadProject.title }}`}</span>
                   </Button>
                 </div>
               ) : null}
-
-              {canShareWithGuest ? (
-                state.status === "created" ? (
-                  <div className="flex items-center gap-2">
-                    <Input
-                      readOnly
-                      aria-label={gt`Guest link`}
-                      value={state.url}
-                      onFocus={(event) => event.currentTarget.select()}
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={shareBlockedByPrivacy}
-                      onClick={() => copyLink(state.url)}
-                    >
-                      {linkCopied ? (
-                        <CheckIcon className="size-3.5" aria-hidden />
-                      ) : (
-                        <CopyIcon className="size-3.5" aria-hidden />
-                      )}
-                      {linkCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
-                    </Button>
+            </fieldset>
+            {activeTab === "live" &&
+            projectMode &&
+            threadProject &&
+            !threadProject.isScratch &&
+            canShareWithGuest ? (
+              <ProjectSharePanel
+                key={threadProject.id}
+                threadRef={threadRef}
+                projectId={threadProject.id}
+                busy={projectBusy}
+                setBusy={setProjectBusy}
+                copied={linkCopied}
+                copy={copyLink}
+                create={async (id) => {
+                  const result = await createGuestShare({
+                    environmentId: threadRef.environmentId,
+                    input: { threadId: id, projectId: threadProject.id },
+                  });
+                  return result._tag === "Success" &&
+                    result.value.share.projectId === threadProject.id
+                    ? result.value.url
+                    : null;
+                }}
+                stop={async (id) =>
+                  (
+                    await closeGuestShare({
+                      environmentId: threadRef.environmentId,
+                      input: { threadId: id },
+                    })
+                  )._tag === "Success"
+                }
+              />
+            ) : activeTab === "live" ? (
+              <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
+                <div className="space-y-1">
+                  <div className="font-medium text-foreground">
+                    {gt`Live collaborative browser link`}
                   </div>
-                ) : (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-muted-foreground">
-                      {activeShare !== null
-                        ? gt`Creating a new link ends the current one.`
-                        : gt`Single-use invite link · expires in 24 hours.`}
+                  <p className="leading-relaxed text-muted-foreground">
+                    {gt`Your collaborator watches this thread live in a browser and sends messages you approve. Uses your live M3 session via T3 Connect.`}
+                  </p>
+                </div>
+
+                {activeShare !== null ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/30 bg-success/10 px-2.5 py-2">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-success">
+                      <UserIcon className="size-3.5" aria-hidden />
+                      <GuestShareStatus share={activeShare} />
                     </span>
                     <Button
-                      size="sm"
-                      data-testid="share-create-live-link-btn"
-                      onClick={() => void createLiveLink()}
-                      disabled={shareBlockedByPrivacy || !canCreate || state.status === "creating"}
+                      size="xs"
+                      variant="outline"
+                      disabled={closingShare}
+                      onClick={() => void stopLiveLink()}
                     >
-                      <Link2Icon className="mr-1.5 size-3.5" aria-hidden />
-                      {state.status === "creating" ? gt`Creating…` : gt`Create live link`}
+                      {closingShare ? gt`Stopping…` : gt`Stop sharing`}
                     </Button>
                   </div>
-                )
-              ) : (
-                <div className="space-y-2.5 rounded-md border border-border/60 bg-background/60 p-3">
-                  <p className="leading-relaxed text-muted-foreground">
-                    {gt`Live guest links require T3 Connect and the Guest links toggle in Settings → Labs. Want to share right now with zero setup so they use their own AI subscription? Use the Hand Off tab.`}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button size="xs" variant="outline" onClick={openLabsSettings}>
-                      <SettingsIcon className="mr-1.5 size-3.5" aria-hidden />
-                      {gt`Open Labs & Sharing Settings`}
-                    </Button>
-                    <Button size="xs" variant="default" onClick={() => selectTab("handoff")}>
-                      <UsersIcon className="mr-1.5 size-3.5" aria-hidden />
-                      {gt`Switch to Hand Off`}
-                    </Button>
-                  </div>
-                </div>
-              )}
+                ) : null}
 
-              {state.status === "failed" ? (
-                <p role="alert" className="text-destructive text-xs">
-                  {state.message}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* Tab 2: Hand Off (collaborate on separate subscriptions) */}
-          {activeTab === "handoff" ? (
-            <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
-              <div className="space-y-1">
-                <div className="font-medium text-foreground">
-                  {gt`Co-work using separate AI subscriptions`}
-                </div>
-                <p className="leading-relaxed text-muted-foreground">
-                  {gt`Send this thread's context so someone else can continue right where you left off on their own machine and their own subscription.`}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="default"
-                  disabled={shareBlockedByPrivacy}
-                  data-testid="share-copy-handoff-prompt-btn"
-                  onClick={() => void copyPayload("prompt", handoffPrompt)}
-                >
-                  {copiedAction === "prompt" ? (
-                    <CheckIcon className="mr-1.5 size-3.5" aria-hidden />
+                {canShareWithGuest ? (
+                  state.status === "created" ? (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        readOnly
+                        aria-label={gt`Guest link`}
+                        value={state.url}
+                        onFocus={(event) => event.currentTarget.select()}
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={shareBlockedByPrivacy}
+                        onClick={() => copyLink(state.url)}
+                      >
+                        {linkCopied ? (
+                          <CheckIcon className="size-3.5" aria-hidden />
+                        ) : (
+                          <CopyIcon className="size-3.5" aria-hidden />
+                        )}
+                        {linkCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
+                      </Button>
+                    </div>
                   ) : (
-                    <SparklesIcon className="mr-1.5 size-3.5" aria-hidden />
-                  )}
-                  {copiedAction === "prompt"
-                    ? gt`Handoff Prompt Copied`
-                    : gt`Copy AI Handoff Prompt`}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={shareBlockedByPrivacy}
-                  data-testid="share-copy-handoff-code-btn"
-                  onClick={() => void copyPayload("code", handoffCode)}
-                >
-                  {copiedAction === "code" ? (
-                    <CheckIcon className="mr-1.5 size-3.5" aria-hidden />
-                  ) : (
-                    <Code2Icon className="mr-1.5 size-3.5" aria-hidden />
-                  )}
-                  {copiedAction === "code" ? gt`Handoff Code Copied` : gt`Copy M3 Handoff Code`}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={shareBlockedByPrivacy}
-                  data-testid="share-download-bundle-btn"
-                  onClick={() =>
-                    downloadTextFile(
-                      safeShareFilename(bundle.title, "m3chat.json"),
-                      jsonText,
-                      "application/json",
-                    )
-                  }
-                >
-                  <DownloadIcon className="mr-1.5 size-3.5" aria-hidden />
-                  {gt`.m3chat.json`}
-                </Button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                <span data-testid="share-summary-stats">
-                  {gt`${bundle.messages.length} of ${bundle.totalMessageCount} messages · ${formatCharCount(handoffPrompt.length)}`}
-                  {prefs.redactLocalPaths ? ` · ${gt`paths redacted`}` : ""}
-                </span>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  data-testid="share-preview-toggle-btn"
-                  onClick={() => setShowPreview((v) => !v)}
-                >
-                  <EyeIcon className="mr-1 size-3.5" aria-hidden />
-                  {showPreview ? gt`Hide preview` : gt`Preview`}
-                </Button>
-              </div>
-
-              {showPreview ? (
-                <pre
-                  data-testid="share-preview-box"
-                  className="max-h-44 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-background/80 p-2.5 font-mono text-[11px] leading-relaxed text-foreground"
-                >
-                  {handoffPrompt}
-                </pre>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* Tab 3: Export Markdown / File */}
-          {activeTab === "export" ? (
-            <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
-              <div className="space-y-1">
-                <div className="font-medium text-foreground">
-                  {gt`Formatted transcript & portable archive`}
-                </div>
-                <p className="leading-relaxed text-muted-foreground">
-                  {gt`Copy clean Markdown for Slack, Docs, Notion, or GitHub, or download a portable snapshot file.`}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="default"
-                  disabled={shareBlockedByPrivacy}
-                  data-testid="share-copy-markdown-btn"
-                  onClick={() => void copyPayload("markdown", markdownText)}
-                >
-                  {copiedAction === "markdown" ? (
-                    <CheckIcon className="mr-1.5 size-3.5" aria-hidden />
-                  ) : (
-                    <CopyIcon className="mr-1.5 size-3.5" aria-hidden />
-                  )}
-                  {copiedAction === "markdown" ? gt`Markdown Copied` : gt`Copy Markdown`}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={shareBlockedByPrivacy}
-                  onClick={() =>
-                    downloadTextFile(
-                      safeShareFilename(bundle.title, "md"),
-                      markdownText,
-                      "text/markdown;charset=utf-8",
-                    )
-                  }
-                >
-                  <DownloadIcon className="mr-1.5 size-3.5" aria-hidden />
-                  {gt`Download .md`}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={shareBlockedByPrivacy}
-                  onClick={() =>
-                    downloadTextFile(
-                      safeShareFilename(bundle.title, "m3chat.json"),
-                      jsonText,
-                      "application/json",
-                    )
-                  }
-                >
-                  <DownloadIcon className="mr-1.5 size-3.5" aria-hidden />
-                  {gt`Download .m3chat.json`}
-                </Button>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                <span>
-                  {gt`${bundle.messages.length} messages · ${formatCharCount(markdownText.length)}`}
-                </span>
-                <Button size="xs" variant="ghost" onClick={() => setShowPreview((v) => !v)}>
-                  <EyeIcon className="mr-1 size-3.5" aria-hidden />
-                  {showPreview ? gt`Hide preview` : gt`Preview`}
-                </Button>
-              </div>
-
-              {showPreview ? (
-                <pre
-                  data-testid="share-preview-box"
-                  className="max-h-44 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-background/80 p-2.5 font-mono text-[11px] leading-relaxed text-foreground"
-                >
-                  {markdownText}
-                </pre>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* Tab 4: Import a Shared Chat Handoff */}
-          {activeTab === "import" ? (
-            <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="space-y-0.5">
-                  <div className="font-medium text-foreground">
-                    {gt`Continue someone else's shared chat`}
-                  </div>
-                  <p className="text-muted-foreground">
-                    {gt`Paste an M3 Handoff Code (m3chat:v1:…) or open a .m3chat.json file to continue on your own subscription.`}
-                  </p>
-                </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,.m3chat.json,application/json"
-                  className="hidden"
-                  onChange={handleImportFileChange}
-                />
-                <Button size="xs" variant="outline" onClick={() => fileInputRef.current?.click()}>
-                  <UploadIcon className="mr-1.5 size-3.5" aria-hidden />
-                  {gt`Choose .m3chat.json`}
-                </Button>
-              </div>
-
-              <textarea
-                rows={3}
-                value={importInput}
-                onChange={(event) => setImportInput(event.target.value)}
-                data-testid="share-import-textarea"
-                placeholder={gt`Paste m3chat:v1:… handoff code or JSON bundle here`}
-                className="w-full rounded-md border border-input bg-background px-2.5 py-2 font-mono text-[11px] text-foreground outline-none focus:ring-2 focus:ring-ring"
-              />
-
-              {importInput.trim().length > 0 && parsedImport === null ? (
-                <p role="alert" className="text-destructive text-[11px]">
-                  {gt`That doesn't look like a valid M3 Handoff Code or .m3chat.json bundle.`}
-                </p>
-              ) : null}
-
-              {parsedImport !== null ? (
-                <div
-                  data-testid="share-import-preview"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/8 px-3 py-2"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-foreground">{parsedImport.title}</div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {gt`${parsedImport.messages.length} messages ready`}
-                      {parsedImport.branch ? ` · ${parsedImport.branch}` : ""}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        {activeShare !== null
+                          ? gt`Creating a new link ends the current one.`
+                          : gt`Single-use invite link · expires in 24 hours.`}
+                      </span>
+                      <Button
+                        size="sm"
+                        data-testid="share-create-live-link-btn"
+                        onClick={() => void createLiveLink()}
+                        disabled={
+                          shareBlockedByPrivacy || !canCreate || state.status === "creating"
+                        }
+                      >
+                        <Link2Icon className="mr-1.5 size-3.5" aria-hidden />
+                        {state.status === "creating" ? gt`Creating…` : gt`Create live link`}
+                      </Button>
+                    </div>
+                  )
+                ) : (
+                  <div className="space-y-2.5 rounded-md border border-border/60 bg-background/60 p-3">
+                    <p className="leading-relaxed text-muted-foreground">
+                      {gt`For a live chat or project, enable Guest links in Settings → Labs and connect through T3 Connect. To send an independent copy, choose Hand off.`}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        onClick={() => openSettings("/settings/labs")}
+                      >
+                        <SettingsIcon className="mr-1.5 size-3.5" aria-hidden />
+                        {gt`Open Labs & Sharing Settings`}
+                      </Button>
+                      <Button size="xs" variant="default" onClick={() => selectTab("handoff")}>
+                        <UsersIcon className="mr-1.5 size-3.5" aria-hidden />
+                        {gt`Switch to Hand Off`}
+                      </Button>
                     </div>
                   </div>
+                )}
+
+                {state.status === "failed" ? (
+                  <p role="alert" className="text-destructive text-xs">
+                    {state.message}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Tab 2: Hand Off (collaborate on separate subscriptions) */}
+            {activeTab === "handoff" ? (
+              <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
+                <div className="space-y-1">
+                  <div className="font-medium text-foreground">
+                    {gt`Co-work using separate AI subscriptions`}
+                  </div>
+                  <p className="leading-relaxed text-muted-foreground">
+                    {gt`Send this thread's context so someone else can continue right where you left off on their own machine and their own subscription.`}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     size="sm"
                     variant="default"
-                    disabled={importing}
-                    data-testid="share-import-continue-btn"
-                    onClick={() => void handleContinueImported()}
+                    disabled={shareBlockedByPrivacy}
+                    data-testid="share-copy-handoff-prompt-btn"
+                    onClick={() => void copyPayload("prompt", handoffPrompt)}
                   >
-                    <SparklesIcon className="mr-1.5 size-3.5" aria-hidden />
-                    {importing ? gt`Opening…` : gt`Continue in New Chat`}
+                    {copiedAction === "prompt" ? (
+                      <CheckIcon className="mr-1.5 size-3.5" aria-hidden />
+                    ) : (
+                      <CopyIcon className="mr-1.5 size-3.5" aria-hidden />
+                    )}
+                    {copiedAction === "prompt"
+                      ? gt`Handoff Prompt Copied`
+                      : gt`Copy AI Handoff Prompt`}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={shareBlockedByPrivacy}
+                    data-testid="share-copy-handoff-code-btn"
+                    onClick={() => void copyPayload("code", handoffCode)}
+                  >
+                    {copiedAction === "code" ? (
+                      <CheckIcon className="mr-1.5 size-3.5" aria-hidden />
+                    ) : (
+                      <Code2Icon className="mr-1.5 size-3.5" aria-hidden />
+                    )}
+                    {copiedAction === "code" ? gt`Handoff Code Copied` : gt`Copy M3 Handoff Code`}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={shareBlockedByPrivacy}
+                    data-testid="share-download-bundle-btn"
+                    onClick={() =>
+                      downloadTextFile(
+                        safeShareFilename(bundle.title, "m3chat.json"),
+                        jsonText,
+                        "application/json",
+                      )
+                    }
+                  >
+                    <DownloadIcon className="mr-1.5 size-3.5" aria-hidden />
+                    {gt`.m3chat.json`}
                   </Button>
                 </div>
-              ) : null}
-            </div>
-          ) : null}
 
-          {/* Persistent Share Preferences */}
-          {activeTab !== "import" ? (
-            <div className="rounded-lg border border-border/60 bg-background/50 text-xs">
-              <button
-                type="button"
-                data-testid="share-preferences-toggle"
-                onClick={() => setShowPrefs((v) => !v)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-medium text-foreground hover:bg-muted/30"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" aria-hidden />
-                  <span>{gt`Share preferences`}</span>
-                </span>
-                {showPrefs ? (
-                  <ChevronDownIcon className="size-3.5 text-muted-foreground" aria-hidden />
-                ) : (
-                  <ChevronRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
-                )}
-              </button>
-              {showPrefs ? (
-                <div
-                  data-testid="share-preferences-panel"
-                  className="space-y-2.5 border-t border-border/50 px-3 py-2.5"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-medium text-foreground">
-                        {gt`Redact local paths & usernames`}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {gt`Replaces /Users/<name>/ with ~/ automatically.`}
-                      </div>
-                    </div>
-                    <Switch
-                      checked={prefs.redactLocalPaths}
-                      aria-label={gt`Redact local paths & usernames`}
-                      onCheckedChange={(checked) =>
-                        updateSharePreferences({ redactLocalPaths: Boolean(checked) })
-                      }
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-medium text-foreground">
-                        {gt`Include project & branch info`}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {gt`Adds workspace title and git branch at the top.`}
-                      </div>
-                    </div>
-                    <Switch
-                      checked={prefs.includeMetadata}
-                      aria-label={gt`Include project & branch info`}
-                      onCheckedChange={(checked) =>
-                        updateSharePreferences({ includeMetadata: Boolean(checked) })
-                      }
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-medium text-foreground">{gt`Include timestamps`}</div>
-                      <div className="text-[11px] text-muted-foreground">
-                        {gt`Shows UTC time next to each message.`}
-                      </div>
-                    </div>
-                    <Switch
-                      checked={prefs.includeTimestamps}
-                      aria-label={gt`Include timestamps`}
-                      onCheckedChange={(checked) =>
-                        updateSharePreferences({ includeTimestamps: Boolean(checked) })
-                      }
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="font-medium text-foreground">{gt`Messages to include`}</div>
-                    <div className="inline-flex items-center gap-1">
-                      {(
-                        [
-                          ["all", gt`All`],
-                          ["20", gt`Last 20`],
-                          ["10", gt`Last 10`],
-                        ] as readonly [ShareMessageLimit, string][]
-                      ).map(([limit, label]) => (
-                        <Button
-                          key={limit}
-                          size="xs"
-                          variant={prefs.messageLimit === limit ? "secondary" : "ghost"}
-                          onClick={() => updateSharePreferences({ messageLimit: limit })}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
+                  <span data-testid="share-summary-stats">
+                    {gt`${bundle.messages.length} of ${bundle.totalMessageCount} messages · ${formatCharCount(handoffPrompt.length)}`}
+                    {prefs.redactLocalPaths ? ` · ${gt`paths redacted`}` : ""}
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    data-testid="share-preview-toggle-btn"
+                    onClick={() => setShowPreview((v) => !v)}
+                  >
+                    <EyeIcon className="mr-1 size-3.5" aria-hidden />
+                    {showPreview ? gt`Hide preview` : gt`Preview`}
+                  </Button>
                 </div>
-              ) : null}
-            </div>
-          ) : null}
+
+                {showPreview ? (
+                  <pre
+                    data-testid="share-preview-box"
+                    className="max-h-44 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-background/80 p-2.5 font-mono text-2xs leading-relaxed text-foreground"
+                  >
+                    {handoffPrompt}
+                  </pre>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Tab 3: Export Markdown / File */}
+            {activeTab === "export" ? (
+              <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
+                <div className="space-y-1">
+                  <div className="font-medium text-foreground">
+                    {gt`Formatted transcript & portable archive`}
+                  </div>
+                  <p className="leading-relaxed text-muted-foreground">
+                    {gt`Copy clean Markdown for Slack, Docs, Notion, or GitHub, or download a portable snapshot file.`}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="default"
+                    disabled={shareBlockedByPrivacy}
+                    data-testid="share-copy-markdown-btn"
+                    onClick={() => void copyPayload("markdown", markdownText)}
+                  >
+                    {copiedAction === "markdown" ? (
+                      <CheckIcon className="mr-1.5 size-3.5" aria-hidden />
+                    ) : (
+                      <CopyIcon className="mr-1.5 size-3.5" aria-hidden />
+                    )}
+                    {copiedAction === "markdown" ? gt`Markdown Copied` : gt`Copy Markdown`}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={shareBlockedByPrivacy}
+                    onClick={() =>
+                      downloadTextFile(
+                        safeShareFilename(bundle.title, "md"),
+                        markdownText,
+                        "text/markdown;charset=utf-8",
+                      )
+                    }
+                  >
+                    <DownloadIcon className="mr-1.5 size-3.5" aria-hidden />
+                    {gt`Download .md`}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={shareBlockedByPrivacy}
+                    onClick={() =>
+                      downloadTextFile(
+                        safeShareFilename(bundle.title, "m3chat.json"),
+                        jsonText,
+                        "application/json",
+                      )
+                    }
+                  >
+                    <DownloadIcon className="mr-1.5 size-3.5" aria-hidden />
+                    {gt`Download .m3chat.json`}
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
+                  <span>
+                    {gt`${bundle.messages.length} messages · ${formatCharCount(markdownText.length)}`}
+                  </span>
+                  <Button size="xs" variant="ghost" onClick={() => setShowPreview((v) => !v)}>
+                    <EyeIcon className="mr-1 size-3.5" aria-hidden />
+                    {showPreview ? gt`Hide preview` : gt`Preview`}
+                  </Button>
+                </div>
+
+                {showPreview ? (
+                  <pre
+                    data-testid="share-preview-box"
+                    className="max-h-44 overflow-auto whitespace-pre-wrap rounded-md border border-border/60 bg-background/80 p-2.5 font-mono text-2xs leading-relaxed text-foreground"
+                  >
+                    {markdownText}
+                  </pre>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Tab 4: Import a Shared Chat Handoff */}
+            {activeTab === "import" ? (
+              <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="font-medium text-foreground">
+                      {gt`Continue someone else's shared chat`}
+                    </div>
+                    <p className="text-muted-foreground">
+                      {gt`Paste an M3 Handoff Code (m3chat:v1:…) or open a .m3chat.json file to continue on your own subscription.`}
+                    </p>
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,.m3chat.json,application/json"
+                    className="hidden"
+                    onChange={handleImportFileChange}
+                  />
+                  <Button size="xs" variant="outline" onClick={() => fileInputRef.current?.click()}>
+                    <UploadIcon className="mr-1.5 size-3.5" aria-hidden />
+                    {gt`Choose .m3chat.json`}
+                  </Button>
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={importInput}
+                  onChange={(event) => setImportInput(event.target.value)}
+                  data-testid="share-import-textarea"
+                  placeholder={gt`Paste m3chat:v1:… handoff code or JSON bundle here`}
+                  className="w-full rounded-md border border-input bg-background px-2.5 py-2 font-mono text-2xs text-foreground outline-none focus:ring-2 focus:ring-inset focus:ring-ring"
+                />
+
+                {importInput.trim().length > 0 && parsedImport === null ? (
+                  <p role="alert" className="text-destructive text-2xs">
+                    {gt`That doesn't look like a valid M3 Handoff Code or .m3chat.json bundle.`}
+                  </p>
+                ) : null}
+
+                {parsedImport !== null ? (
+                  <div
+                    data-testid="share-import-preview"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/8 px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-foreground">
+                        {parsedImport.title}
+                      </div>
+                      <div className="text-2xs text-muted-foreground">
+                        {gt`${parsedImport.messages.length} messages ready`}
+                        {parsedImport.branch ? ` · ${parsedImport.branch}` : ""}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="default"
+                      disabled={importing}
+                      data-testid="share-import-continue-btn"
+                      onClick={() => void handleContinueImported()}
+                    >
+                      <CopyIcon className="mr-1.5 size-3.5" aria-hidden />
+                      {importing ? gt`Opening…` : gt`Continue in New Chat`}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* Persistent Share Preferences */}
+            {activeTab === "handoff" || activeTab === "export" ? (
+              <div className="rounded-lg border border-border/60 bg-background/50 text-xs">
+                <button
+                  type="button"
+                  data-testid="share-preferences-toggle"
+                  onClick={() => setShowPrefs((v) => !v)}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left font-medium text-foreground hover:bg-muted/30"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <SlidersHorizontalIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                    <span>{gt`Share preferences`}</span>
+                  </span>
+                  {showPrefs ? (
+                    <ChevronDownIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                  ) : (
+                    <ChevronRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                  )}
+                </button>
+                {showPrefs ? (
+                  <div
+                    data-testid="share-preferences-panel"
+                    className="space-y-2.5 border-t border-border/50 px-3 py-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-medium text-foreground">
+                          {gt`Redact local paths & usernames`}
+                        </div>
+                        <div className="text-2xs text-muted-foreground">
+                          {gt`Replaces /Users/<name>/ with ~/ automatically.`}
+                        </div>
+                      </div>
+                      <Switch
+                        checked={prefs.redactLocalPaths}
+                        aria-label={gt`Redact local paths & usernames`}
+                        onCheckedChange={(checked) =>
+                          updateSharePreferences({ redactLocalPaths: Boolean(checked) })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-medium text-foreground">
+                          {gt`Include project & branch info`}
+                        </div>
+                        <div className="text-2xs text-muted-foreground">
+                          {gt`Adds workspace title and git branch at the top.`}
+                        </div>
+                      </div>
+                      <Switch
+                        checked={prefs.includeMetadata}
+                        aria-label={gt`Include project & branch info`}
+                        onCheckedChange={(checked) =>
+                          updateSharePreferences({ includeMetadata: Boolean(checked) })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="font-medium text-foreground">{gt`Include timestamps`}</div>
+                        <div className="text-2xs text-muted-foreground">
+                          {gt`Shows UTC time next to each message.`}
+                        </div>
+                      </div>
+                      <Switch
+                        checked={prefs.includeTimestamps}
+                        aria-label={gt`Include timestamps`}
+                        onCheckedChange={(checked) =>
+                          updateSharePreferences({ includeTimestamps: Boolean(checked) })
+                        }
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="font-medium text-foreground">{gt`Messages to include`}</div>
+                      <div className="inline-flex items-center gap-1">
+                        {(
+                          [
+                            ["all", gt`All`],
+                            ["20", gt`Last 20`],
+                            ["10", gt`Last 10`],
+                          ] as readonly [ShareMessageLimit, string][]
+                        ).map(([limit, label]) => (
+                          <Button
+                            key={limit}
+                            size="xs"
+                            variant={prefs.messageLimit === limit ? "secondary" : "ghost"}
+                            onClick={() => updateSharePreferences({ messageLimit: limit })}
+                          >
+                            {label}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </DialogPanel>
 
         <DialogFooter>
-          <Button size="sm" variant="outline" onClick={onClose}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={projectBusy || state.status === "creating"}
+            onClick={onClose}
+          >
             <T context="button that closes the dialog">Done</T>
           </Button>
         </DialogFooter>

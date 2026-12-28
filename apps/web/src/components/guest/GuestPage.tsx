@@ -1,3 +1,4 @@
+import { projectMembers } from "./projectInvite";
 import {
   GUEST_MESSAGE_MAX_LENGTH,
   GUEST_HISTORY_ROUTE,
@@ -70,6 +71,7 @@ import {
 import { guestTurnItemSource } from "./guestTurnItemSource";
 
 interface GuestEntry {
+  readonly members?: string[];
   /** Unspent invite from the URL hash, if this load came from a link. */
   readonly credential: string | null;
   readonly shareId: string | null;
@@ -106,12 +108,32 @@ function writeAwaitingRowIds(ids: ReadonlySet<GuestMessageId>) {
  * only submitting a name does, so a reload before that leaves the link usable.
  */
 function takeGuestEntry(): GuestEntry {
-  if (capturedEntry === null) {
+  if (capturedEntry === null || window.location.hash !== "") {
     // A malformed fragment is an invalid link, not a crash.
     let credential = "";
     try {
       credential = decodeURIComponent(window.location.hash.slice(1)).trim();
     } catch {}
+    const invite = credential.startsWith("project=");
+    const group = invite
+      ? credential.slice(8)
+      : credential === ""
+        ? new URLSearchParams(window.location.search).get("project")
+        : null;
+    if (group !== null) {
+      const members = projectMembers(group, invite);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        window.location.pathname + (members && !invite ? "?project=" + group : ""),
+      );
+      capturedEntry = {
+        shareId: null,
+        credential: invite ? credential : null,
+        ...(members ? { members } : {}),
+      };
+      return capturedEntry;
+    }
     const shareId =
       credential !== ""
         ? inviteShareId(credential)
@@ -196,8 +218,102 @@ const LANE = "chat-content-lane px-4";
 type GuestAccess = "checking" | "session" | "name" | "none";
 
 export function GuestPage() {
+  const [entry] = useState(takeGuestEntry);
+  // Pasting another guest link into this tab changes only the hash, which does not reload the
+  // page; reload so the new invite is read instead of the one already captured.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hashchange listener reloads the page when another guest link is pasted into this tab
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash !== "") window.location.reload();
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  return entry.members ? (
+    <GuestProject members={entry.members} invite={entry.credential !== null} />
+  ) : (
+    <SingleGuestEntry {...entry} />
+  );
+}
+
+function GuestProject({ members, invite }: { members: string[]; invite: boolean }) {
   const gt = useGT();
-  const [{ credential, shareId }] = useState(takeGuestEntry);
+  const [ids, setIds] = useState<string[]>(invite ? [] : members);
+  const [index, setIndex] = useState(0);
+  const [titles, setTitles] = useState<Record<string, string>>({});
+  const active = ids[index];
+  const join = async (name: string) => {
+    const joined: string[] = [];
+    for (const credential of members) {
+      const id = inviteShareId(credential);
+      if (!id) continue;
+      const failure = await postGuest("redeem", { credential, name });
+      if (
+        failure === null ||
+        (await fetch(GUEST_ROUTE_PREFIX + "/session?" + GUEST_SHARE_PARAM + "=" + id).then(
+          (r) => r.ok,
+          () => false,
+        ))
+      )
+        joined.push(id);
+    }
+    if (!joined.length) return gt`No chats are available. Ask the owner for a fresh invitation.`;
+    capturedEntry = { shareId: null, credential: null, members: joined };
+    window.history.replaceState(
+      window.history.state,
+      "",
+      window.location.pathname + "?project=" + joined.join(","),
+    );
+    setIds(joined);
+    return null;
+  };
+  return (
+    <div className="flex h-dvh flex-col bg-background text-foreground">
+      {active ? (
+        <>
+          <nav
+            className="flex shrink-0 gap-1 overflow-x-auto border-b p-2"
+            aria-label={gt`Shared project`}
+          >
+            {ids.map((id, i) => (
+              <Button
+                key={id}
+                variant={index === i ? "secondary" : "ghost"}
+                size="sm"
+                aria-pressed={index === i}
+                onClick={() => setIndex(i)}
+              >
+                <span className="max-w-48 truncate">
+                  {titles[id] || gt`Chat ${{ number: i + 1 }}`}
+                </span>
+              </Button>
+            ))}
+          </nav>
+          {ids.length < members.length ? (
+            <p
+              role="status"
+              className="px-3 py-1 text-xs"
+            >{gt`Some chats were unavailable or already claimed.`}</p>
+          ) : null}
+          <GuestSession
+            key={active}
+            shareId={active}
+            onTitle={(title) =>
+              setTitles((previous) =>
+                previous[active] === title ? previous : { ...previous, [active]: title },
+              )
+            }
+          />
+        </>
+      ) : (
+        <NameForm project={{ count: members.length, join }} />
+      )}
+    </div>
+  );
+}
+function SingleGuestEntry({ credential, shareId }: GuestEntry) {
+  const gt = useGT();
   // A browser that already joined this share goes straight back in, even from the spent link.
   // Sessions are per share, so one for another link never stands in for this one.
   const [access, setAccess] = useState<GuestAccess>(shareId === null ? "none" : "checking");
@@ -220,17 +336,6 @@ export function GuestPage() {
       live = false;
     };
   }, [credential, shareId]);
-  // Pasting another guest link into this tab changes only the hash, which does not reload the
-  // page; reload so the new invite is read instead of the one already captured.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hashchange listener reloads the page when another guest link is pasted into this tab
-  useEffect(() => {
-    const onHashChange = () => {
-      if (window.location.hash !== "") window.location.reload();
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
       {access === "checking" ? (
@@ -256,7 +361,14 @@ export function GuestPage() {
   );
 }
 
-function GuestSession({ shareId }: { readonly shareId: string }) {
+function GuestSession({
+  shareId,
+  onTitle,
+}: {
+  readonly shareId: string;
+  onTitle?: (title: string) => void;
+}) {
+  const notifyTitle = useStableCallback((title: string) => onTitle?.(title));
   const gt = useGT();
   const [stream, dispatch] = useReducer(applyGuestStreamEvent, null, () => ({
     ...initialGuestStreamState,
@@ -321,8 +433,11 @@ function GuestSession({ shareId }: { readonly shareId: string }) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets document.title to the shared thread's title
   useEffect(() => {
-    if (stream.view) document.title = stream.view.title;
-  }, [stream.view]);
+    if (stream.view) {
+      document.title = stream.view.title;
+      notifyTitle(stream.view.title);
+    }
+  }, [stream.view, notifyTitle]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the guest EventSource stream and closes it on cleanup
   useEffect(() => {
@@ -382,13 +497,11 @@ function Notice({ title, detail }: { readonly title: string; readonly detail?: s
   );
 }
 
-function NameForm({
-  credential,
-  onJoined,
-}: {
-  readonly credential: string;
-  readonly onJoined: () => void;
-}) {
+function NameForm(
+  props:
+    | { credential: string; onJoined: () => void }
+    | { project: { count: number; join: (name: string) => Promise<string | null> } },
+) {
   const gt = useGT();
   const [name, setName] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -398,15 +511,23 @@ function NameForm({
     const trimmed = name.trim();
     if (trimmed === "" || submitting) return;
     setSubmitting(true);
-    const failure = await postGuest("redeem", { credential, name: trimmed });
+    const failure =
+      "project" in props
+        ? await props.project.join(trimmed)
+        : await postGuest("redeem", { credential: props.credential, name: trimmed });
     setSubmitting(false);
-    if (failure === null) onJoined();
-    else setError(failure);
+    if (failure === null) {
+      if ("onJoined" in props) props.onJoined();
+    } else setError(failure);
   };
   return (
     <form className="m-auto flex w-full max-w-xs flex-col gap-3 p-6" onSubmit={submit}>
       <h1 className="text-base font-medium">
-        <T>Join a shared thread</T>
+        {"project" in props ? (
+          gt`Join shared project · ${{ count: props.project.count }} chats`
+        ) : (
+          <T>Join a shared thread</T>
+        )}
       </h1>
       <label className="flex flex-col gap-1.5 text-sm" htmlFor="guest-name">
         {gt`Your name`}

@@ -1,9 +1,11 @@
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
 import { useSyncExternalStore } from "react";
 
 import { stripSideChatContextSync } from "./sideChatSync.logic";
 
 export type ShareDefaultTab = "live" | "handoff" | "export";
-export type ShareDialogTab = ShareDefaultTab | "import";
+export type ShareDialogTab = ShareDefaultTab | "import" | "machines";
 export type ShareMessageLimit = "all" | "20" | "10";
 
 export interface SharePreferences {
@@ -188,7 +190,7 @@ export function buildSharedThreadBundle(
     ...(prefs.includeTimestamps && entry.createdAt ? { createdAt: entry.createdAt } : {}),
   }));
 
-  const rawTitle = input.title.trim() || "Shared Chat";
+  const rawTitle = input.title.trim() || m(msg("Shared Chat"));
   const safeTitle = prefs.redactLocalPaths ? redactLocalPathsInText(rawTitle) : rawTitle;
   const safeProject =
     prefs.includeMetadata && input.projectTitle?.trim()
@@ -345,7 +347,7 @@ function validateSharedThreadBundle(value: unknown): SharedThreadBundle | null {
     version: 1,
     exportedAt:
       typeof candidate.exportedAt === "string" ? candidate.exportedAt : new Date().toISOString(),
-    title: candidate.title.trim() || "Shared Chat",
+    title: candidate.title.trim() || m(msg("Shared Chat")),
     ...(typeof candidate.projectTitle === "string" && candidate.projectTitle.trim()
       ? { projectTitle: candidate.projectTitle.trim() }
       : {}),

@@ -22267,22 +22267,9 @@
   "9055f8083044d7fb": "Functionality",
   "169405b40130760c": "All functions",
   "32c1d4c4f86434af": "Catalog results",
-  "183f771db0b610fa": [
-    [
-      "publisher"
-    ],
-    " · ",
-    [
-      "count"
-    ]
-  ],
+  "183f771db0b610fa": [["publisher"], " · ", ["count"]],
   "5c54b7073b0d5f5b": "Size unavailable · select for download sizes",
-  "80e4d4611a7467c2": [
-    [
-      "count"
-    ],
-    " models loaded"
-  ],
+  "80e4d4611a7467c2": [["count"], " models loaded"],
   "86764d60d54fe134": " · More available",
   "814dcb6094ae620e": "Load more models",
   "89315e109652bacf": "Likely too large for this Mac's memory.",
@@ -22323,13 +22310,7 @@
   "1c75967574ab0a7c": "Architecture",
   "7fc5debacca53252": "Max context",
   "51b8ff262e7f5865": "Capabilities",
-  "e91a65b36d5b188a": [
-    "Loaded · ",
-    [
-      "context"
-    ],
-    " tokens"
-  ],
+  "e91a65b36d5b188a": ["Loaded · ", ["context"], " tokens"],
   "efd22160d2a11d99": "Loaded",
   "c61866d92a739c56": "Load model",
   "48e8499a98225a77": "Use in T3 agent",
@@ -22337,13 +22318,7 @@
   "50a67325c1efb753": "Use the LM Studio app to set context length, GPU offload, and inference defaults.",
   "f21a1ebb82a3a292": "Could not reach LM Studio on this Mac.",
   "cf392e12319a9226": "LM Studio",
-  "f04b03ac2e8c4853": [
-    "Downloading · ",
-    [
-      "percent"
-    ],
-    "%"
-  ],
+  "f04b03ac2e8c4853": ["Downloading · ", ["percent"], "%"],
   "880f8ab2d5ce17c3": "Download paused",
   "3f7d6b9bdc5acc6c": "Download failed",
   "6068a17503254f91": "Available on disk",
@@ -22355,20 +22330,8 @@
   "902f991d206ec032": "Local chat",
   "6cd0ed180e4c7768": "Model ID or Hugging Face URL",
   "e212a75215fd3f0b": "No matching models.",
-  "6635f8f6f6b90bef": [
-    "Estimated memory load ",
-    [
-      "score"
-    ],
-    " at roughly four-bit weights"
-  ],
-  "a1df384a2b6d9403": [
-    "Estimated memory load ",
-    [
-      "score"
-    ],
-    " based on model file size"
-  ],
+  "6635f8f6f6b90bef": ["Estimated memory load ", ["score"], " at roughly four-bit weights"],
+  "a1df384a2b6d9403": ["Estimated memory load ", ["score"], " based on model file size"],
   "392f7496b748bd56": "Favorites · models you’ve starred",
   "d34237f74da335d7": "LM Studio",
   "0382861f045492b5": [
@@ -22408,5 +22371,44 @@
   "41848c8a3f748a25": "Are you sure you want to use a reset credit?",
   "30b9a02bde70fa9c": "The thread will resume after the provider applies the reset.",
   "79b734141c3fc23e": "Yes, use reset",
-  "3b8e91a5cd6522e3": "No reset credits available"
+  "3b8e91a5cd6522e3": "No reset credits available",
+  "4bdc3706a75a3a5f": "프로젝트를 변경하면 게스트 권한이 종료됩니다. 대상 프로젝트 게스트에게 자동으로 권한이 부여되지 않습니다.",
+  "802143c9401a5180": "이동 후에도 개별 링크는 유지됩니다.",
+  "5cdc8ac3d7a189cd": "이용 가능한 채팅이 없습니다. 새 초대를 요청하세요.",
+  "21d2c1f3d7ddb1ae": "공유 프로젝트",
+  "57fe8bf7d3bb9eab": ["채팅 ", ["number"]],
+  "a6ac3ec9f4fcd3be": "일부 채팅은 사용할 수 없거나 이미 참여한 상태입니다.",
+  "171a776defed08c3": ["공유 프로젝트 참여 · 채팅 ", ["count"], "개"],
+  "b19f2f29974a7858": "공유 채팅을 열 수 없습니다. 다시 시도하세요.",
+  "3ce48388a8065646": "실시간 링크",
+  "1ce10b6d0756bc0b": "Mac 연결",
+  "9ef7fc9ce17c3a92": "인계",
+  "59afe627f80a3550": "다른 Mac에서 작업해야 할 때만 연결하세요. 권한이 프로젝트 범위를 넘을 수 있습니다. 실시간 링크는 기기 접근 권한을 주지 않습니다.",
+  "243cb1d36769b85c": "호스트 Mac에서 접근 권한을 확인하고 다른 Mac에서 연결을 여세요. 반대 방향은 별도로 설정하세요.",
+  "5701a0dd89864e82": "독립 사본",
+  "265e4860b60cc85f": "채팅 복사",
+  "256c13ce072cd267": "이 채팅",
+  "a4e2df3cdaf04628": ["프로젝트 · ", ["title"]],
+  "72f016ff343cf2d2": "설정 → Labs에서 게스트 링크를 켜고 T3 Connect에 연결하세요. 독립 사본은 인계를 선택하세요.",
+  "1f66e88ad73c7c51": "공유가 중단되었습니다. 선택한 채팅을 확인하세요.",
+  "0a39e8c4b8b48f32": [
+    ["included"],
+    "개만 포함되었습니다(총 ",
+    ["selectedCount"],
+    "개). 아래 공유 상태를 확인하세요."
+  ],
+  "d82e794c55b7330a": "링크 생성 실패. 게스트 링크와 Connect를 확인하고 부분 공유를 중지한 뒤 다시 시도하세요.",
+  "ab1a538949a7a006": "게스트 한 명, 브라우저 하나, 24시간. 선택한 채팅의 전체 기록과 새 답변을 볼 수 있습니다. 내가 메시지를 승인하고 내 한도를 사용합니다.",
+  "380f324cd0ec40d4": "비공개 채팅과 향후 채팅은 제외됩니다. 밖으로 이동하면 프로젝트 권한이 종료됩니다. 개별 링크는 별개입니다.",
+  "429cd329bbc7bb07": "프로젝트 링크",
+  "6f60ede55dc2a593": "공유를 중지할 수 없습니다. 다시 시도하세요.",
+  "96fb8dbf0bcc2d46": "개별 링크",
+  "0647d7200ccf52d9": "호스트 업데이트",
+  "8976420b97e26460": "공유 가능한 채팅이 없습니다.",
+  "8edc1e531a8ac7f6": "비공개 채팅 설정을 기다리는 중입니다.",
+  "2842a2cf50ae144c": ["프로젝트 링크 만들기 · ", ["selectedCount"], " / ", ["maxProjectChats"]],
+  "cc4c23a793673f5b": "이동하면 즉시 권한이 종료됩니다. 다시 옮기면 새 초대가 필요합니다.",
+  "2637b9b4cb2f7304": "개별 링크가 유지됩니다. 권한을 취소하려면 먼저 공유를 중지하세요.",
+  "97db2aa64593e1c1": "공유 채팅이 있는 프로젝트입니다. 이 채팅은 자동 공유되지 않습니다. 이동 후 공유에서 초대하세요.",
+  "28f702f039fc79e6": "이동 및 공유 중지"
 }

@@ -23173,22 +23173,9 @@
   "9055f8083044d7fb": "Functionality",
   "169405b40130760c": "All functions",
   "32c1d4c4f86434af": "Catalog results",
-  "183f771db0b610fa": [
-    [
-      "publisher"
-    ],
-    " · ",
-    [
-      "count"
-    ]
-  ],
+  "183f771db0b610fa": [["publisher"], " · ", ["count"]],
   "5c54b7073b0d5f5b": "Size unavailable · select for download sizes",
-  "80e4d4611a7467c2": [
-    [
-      "count"
-    ],
-    " models loaded"
-  ],
+  "80e4d4611a7467c2": [["count"], " models loaded"],
   "86764d60d54fe134": " · More available",
   "814dcb6094ae620e": "Load more models",
   "89315e109652bacf": "Likely too large for this Mac's memory.",
@@ -23229,13 +23216,7 @@
   "1c75967574ab0a7c": "Architecture",
   "7fc5debacca53252": "Max context",
   "51b8ff262e7f5865": "Capabilities",
-  "e91a65b36d5b188a": [
-    "Loaded · ",
-    [
-      "context"
-    ],
-    " tokens"
-  ],
+  "e91a65b36d5b188a": ["Loaded · ", ["context"], " tokens"],
   "efd22160d2a11d99": "Loaded",
   "c61866d92a739c56": "Load model",
   "48e8499a98225a77": "Use in T3 agent",
@@ -23243,13 +23224,7 @@
   "50a67325c1efb753": "Use the LM Studio app to set context length, GPU offload, and inference defaults.",
   "f21a1ebb82a3a292": "Could not reach LM Studio on this Mac.",
   "cf392e12319a9226": "LM Studio",
-  "f04b03ac2e8c4853": [
-    "Downloading · ",
-    [
-      "percent"
-    ],
-    "%"
-  ],
+  "f04b03ac2e8c4853": ["Downloading · ", ["percent"], "%"],
   "880f8ab2d5ce17c3": "Download paused",
   "3f7d6b9bdc5acc6c": "Download failed",
   "6068a17503254f91": "Available on disk",
@@ -23261,20 +23236,8 @@
   "902f991d206ec032": "Local chat",
   "6cd0ed180e4c7768": "Model ID or Hugging Face URL",
   "e212a75215fd3f0b": "No matching models.",
-  "6635f8f6f6b90bef": [
-    "Estimated memory load ",
-    [
-      "score"
-    ],
-    " at roughly four-bit weights"
-  ],
-  "a1df384a2b6d9403": [
-    "Estimated memory load ",
-    [
-      "score"
-    ],
-    " based on model file size"
-  ],
+  "6635f8f6f6b90bef": ["Estimated memory load ", ["score"], " at roughly four-bit weights"],
+  "a1df384a2b6d9403": ["Estimated memory load ", ["score"], " based on model file size"],
   "392f7496b748bd56": "Favorites · models you’ve starred",
   "d34237f74da335d7": "LM Studio",
   "0382861f045492b5": [
@@ -23314,5 +23277,45 @@
   "41848c8a3f748a25": "Are you sure you want to use a reset credit?",
   "30b9a02bde70fa9c": "The thread will resume after the provider applies the reset.",
   "79b734141c3fc23e": "Yes, use reset",
-  "3b8e91a5cd6522e3": "No reset credits available"
+  "3b8e91a5cd6522e3": "No reset credits available",
+  "4bdc3706a75a3a5f": "Changing projects ends project guest access. Guests in the destination won’t gain access automatically.",
+  "802143c9401a5180": "Your individual live link will remain active after moving.",
+  "5cdc8ac3d7a189cd": "No chats are available. Ask the owner for a fresh invitation.",
+  "21d2c1f3d7ddb1ae": "Shared project",
+  "57fe8bf7d3bb9eab": ["Chat ", ["number"]],
+  "a6ac3ec9f4fcd3be": "Some chats were unavailable or already claimed.",
+  "171a776defed08c3": ["Join shared project · ", ["count"], " chats"],
+  "b19f2f29974a7858": "Could not open the shared chat. Try again.",
+  "3ce48388a8065646": "Live link",
+  "1ce10b6d0756bc0b": "Link Macs",
+  "9ef7fc9ce17c3a92": "Hand off",
+  "59afe627f80a3550": "Link machines only when someone needs to run work on another Mac. This can grant access beyond one chat or project. Live links never grant machine access.",
+  "243cb1d36769b85c": "On the Mac providing access, review permissions in Access. On the other Mac, open Connections to connect. Set up the reverse direction separately.",
+  "5701a0dd89864e82": "Independent copy",
+  "265e4860b60cc85f": "Copy chat",
+  "256c13ce072cd267": "This chat",
+  "a4e2df3cdaf04628": ["Project · ", ["title"]],
+  "72f016ff343cf2d2": "For a live chat or project, enable Guest links in Settings → Labs and connect through T3 Connect. To send an independent copy, choose Hand off.",
+  "1f66e88ad73c7c51": "Sharing was interrupted. Review the selected chats.",
+  "0a39e8c4b8b48f32": [
+    "Only ",
+    ["included"],
+    " of ",
+    ["selectedCount"],
+    " chats were included. Check the sharing status below."
+  ],
+  "d82e794c55b7330a": "Could not build the link. Check Guest links and Connect, then stop any partial shares before retrying.",
+  "ab1a538949a7a006": "One guest, one browser, 24 hours. They can read the full history and new replies in selected chats. You approve their messages and use your provider allowance.",
+  "380f324cd0ec40d4": "Private and future chats stay out. Moving a chat out ends its project access. Individual links stay separate.",
+  "429cd329bbc7bb07": "Project link",
+  "6f60ede55dc2a593": "Could not stop sharing. Try again.",
+  "96fb8dbf0bcc2d46": "Individual link",
+  "0647d7200ccf52d9": "Update host",
+  "8976420b97e26460": "No eligible chats in this project.",
+  "8edc1e531a8ac7f6": "Waiting for private chat settings before sharing.",
+  "2842a2cf50ae144c": ["Create project link · ", ["selectedCount"], " of ", ["maxProjectChats"]],
+  "cc4c23a793673f5b": "Moving this chat out ends project guest access immediately. Moving it back requires a new invitation.",
+  "2637b9b4cb2f7304": "The individual live link stays active after this move. Stop sharing first to remove access.",
+  "97db2aa64593e1c1": "This project has shared chats. Guests won’t see this chat automatically. Use Share after moving to invite them.",
+  "28f702f039fc79e6": "Move and stop sharing"
 }

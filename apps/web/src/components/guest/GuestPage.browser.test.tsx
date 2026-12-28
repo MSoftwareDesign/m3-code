@@ -1,3 +1,4 @@
+import { projectInvite } from "./projectInvite";
 import {
   GUEST_COMMAND_OUTPUT_ROUTE,
   GUEST_HISTORY_ROUTE,
@@ -354,4 +355,37 @@ describe("GuestPage", () => {
     await expect.element(screen.getByText("Original user request")).toBeInTheDocument();
     expect(cursors).toEqual(["cursor-2", "cursor-1"]);
   });
+});
+
+it("joins a project once and switches live chats without leaking invites into bookmarks", async () => {
+  const url = projectInvite([
+    "https://host/guest#one.signature",
+    "https://host/guest#two.signature",
+  ]);
+  expect(url).toBe("https://host/guest#project=one.signature,two.signature");
+  using _page = visit("/guest#" + url?.split("#")[1]);
+  using requests = vi
+    .spyOn(window, "fetch")
+    .mockImplementation(async () => new Response(null, { status: 204 }));
+  const sources: EventTarget[] = [];
+  using streams = vi
+    .spyOn(window, "EventSource")
+    .mockImplementation(
+      fakeEventSource(opening([run("run-1", 1, "completed")], items), sources) as never,
+    );
+  await using screen = await render(<GuestPage />);
+  expect(window.location.hash).toBe("");
+  expect(requests).not.toHaveBeenCalled();
+  await userEvent.fill(screen.getByLabelText("Your name"), "Sam");
+  await userEvent.click(screen.getByRole("button", { name: "Join" }));
+  await vi.waitFor(() =>
+    expect(streams).toHaveBeenCalledWith(expect.stringContaining("share=one&")),
+  );
+  expect(window.location.search).toBe("?project=one,two");
+  expect(requests.mock.calls.filter(([url]) => url === "/api/guest/redeem")).toHaveLength(2);
+  await userEvent.click(screen.getByRole("button", { name: "Chat 2" }));
+  await vi.waitFor(() =>
+    expect(streams).toHaveBeenCalledWith(expect.stringContaining("share=two&")),
+  );
+  expect(sources[0]).toMatchObject({ readyState: 2 });
 });

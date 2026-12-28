@@ -1,3 +1,4 @@
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -10,7 +11,12 @@ import { useRef, useState } from "react";
 import { textDirection } from "~/textDirection";
 
 import { m } from "../../i18n/messages";
-import { useProject, useProjects, useThreadShell } from "../../state/entities";
+import {
+  useProject,
+  useProjects,
+  useThreadShellsForProjectRefs,
+  useThreadShell,
+} from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
 import {
   closeThreadWorkspaceDialog,
@@ -130,6 +136,20 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   const source = shell?.worktreePath ?? current?.workspaceRoot;
   const showScratch = query === "" && !current?.isScratch;
   const selectedProject = projects.find((project) => project.id === selection);
+  const changesProject = selection !== shell?.projectId;
+  const destination = useThreadShellsForProjectRefs(
+    selectedProject && changesProject
+      ? [scopeProjectRef(thread.environmentId, selectedProject.id)]
+      : [],
+  );
+  const now = Date.parse(useNowMinute() + "Z");
+  const enteringShared = destination.some(
+    (row) => row.guestAccess?.scope === "project" && Date.parse(row.guestAccess.expiresAt) > now,
+  );
+  const currentAccess =
+    changesProject && shell?.guestAccess && Date.parse(shell.guestAccess.expiresAt) > now
+      ? shell.guestAccess.scope
+      : null;
   const target =
     mode === "scratch" || (showScratch && selection === "scratch")
       ? ({ type: "scratch" } as const)
@@ -274,6 +294,21 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
                 <T>No matching projects.</T>
               </p>
             ) : null}
+            {target && (currentAccess || enteringShared) ? (
+              <div
+                role="status"
+                className="space-y-1 rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs"
+              >
+                {currentAccess === "project" ? (
+                  <p>{gt`Moving this chat out ends project guest access immediately. Moving it back requires a new invitation.`}</p>
+                ) : currentAccess === "thread" ? (
+                  <p>{gt`The individual live link stays active after this move. Stop sharing first to remove access.`}</p>
+                ) : null}
+                {enteringShared ? (
+                  <p>{gt`This project has shared chats. Guests won’t see this chat automatically. Use Share after moving to invite them.`}</p>
+                ) : null}
+              </div>
+            ) : null}
             {error ? (
               <p role="alert" className="text-sm text-destructive">
                 {error}
@@ -286,7 +321,15 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
             <T>Cancel</T>
           </Button>
           <Button type="submit" form="thread-workspace-form" disabled={pending || target === null}>
-            {pending ? <T>Saving…</T> : mode === "scratch" ? <T>Continue</T> : <T>Move thread</T>}
+            {pending ? (
+              <T>Saving…</T>
+            ) : currentAccess === "project" ? (
+              <T>Move and stop sharing</T>
+            ) : mode === "scratch" ? (
+              <T>Continue</T>
+            ) : (
+              <T>Move thread</T>
+            )}
           </Button>
         </DialogFooter>
       </DialogPopup>

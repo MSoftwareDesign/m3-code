@@ -47,6 +47,7 @@ import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ResourceCleanupService from "../orchestration-v2/ResourceCleanupService.ts";
@@ -68,6 +69,7 @@ const adapter = {
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestration = Layer.mergeAll(
   layerDatabase,
+  ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
   EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
@@ -1374,4 +1376,67 @@ it.effect(
         "unavailable",
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("binds project invitations to membership and ends a live session on move", () =>
+  Effect.gen(function* () {
+    const { orchestrator, guestShares } = yield* shareThread;
+    const projectId = ProjectId.make("project:guest-share-service");
+    const other = ProjectId.make("project:other");
+    const at = "2026-03-24T00:00:00.000Z";
+    yield* (yield* ProjectStore.ProjectStoreV2).apply({
+      aggregateKind: "project",
+      aggregateId: other,
+      occurredAt: at,
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      sequence: 1,
+      eventId: EventId.make("target"),
+      type: "project.created",
+      payload: {
+        projectId: other,
+        title: "Target",
+        workspaceRoot: process.cwd(),
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.create({ threadId, projectId }))));
+    yield* orchestrator.dispatch({
+      type: "thread.guest-share.close",
+      commandId: CommandId.make("close-direct"),
+      threadId,
+    });
+    assert.isTrue(
+      Exit.isFailure(yield* Effect.exit(guestShares.create({ threadId, projectId: other }))),
+    );
+    const { url, share } = yield* guestShares.create({ threadId, projectId });
+    assert.equal(share.projectId, projectId);
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    assert.deepEqual((yield* store.getThreadShell(threadId))?.guestAccess, {
+      scope: "project",
+      expiresAt: share.expiresAt,
+    });
+    const { token } = yield* guestShares.redeem({
+      credential: url.slice(url.indexOf("#") + 1),
+      name: "Sam",
+    });
+    const stream = yield* guestShares.stream(token);
+    yield* orchestrator.dispatch({
+      type: "thread.workspace.move",
+      commandId: CommandId.make("move-shared"),
+      threadId,
+      projectId: other,
+      expectedProjectId: projectId,
+      expectedWorktreePath: null,
+      worktreePath: null,
+    });
+    assert.isNull((yield* store.getThreadShell(threadId))?.guestAccess);
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(guestShares.check(token))));
+    assert.equal(Array.from(yield* Stream.runCollect(stream)).at(-1)?.type, "ended");
+  }).pipe(Effect.provide(layerTest)),
 );

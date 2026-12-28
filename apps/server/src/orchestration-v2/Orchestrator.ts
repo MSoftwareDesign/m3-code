@@ -5700,6 +5700,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             projectId: command.projectId,
+            ...(thread.guestShare?.projectId && thread.projectId !== command.projectId
+              ? { guestShare: null }
+              : {}),
             worktreePath: command.worktreePath,
             ...(workspaceChanged ? { branch: null, branchPullRequest: null, updatedAt: now } : {}),
           };
@@ -6618,6 +6621,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       { readonly type: "thread.project.adopt-folder" }
     >,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
     const reject = (cause: string) =>
       new OrchestratorDispatchError({
@@ -6656,8 +6660,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.threadId,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
-      payload: { ...thread, projectId: command.projectId, worktreePath: null, updatedAt: now },
+      payload: {
+        ...thread,
+        ...(thread.guestShare?.projectId && thread.projectId !== command.projectId
+          ? { guestShare: null }
+          : {}),
+        projectId: command.projectId,
+        worktreePath: null,
+        updatedAt: now,
+      },
     });
+    if (thread.guestShare?.projectId && thread.projectId !== command.projectId)
+      yield* releaseGuestAttachments(command, thread.guestShare, null, effects);
   });
 
   // A turn keeps the modes it started with, so a thread lowered since can hold a broader one.
@@ -18183,7 +18197,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* dispatchProviderSessionDetach(command, events, effects);
         break;
       case "thread.project.adopt-folder":
-        yield* dispatchThreadProjectAdoptFolder(command, events);
+        yield* dispatchThreadProjectAdoptFolder(command, events, effects);
         break;
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);

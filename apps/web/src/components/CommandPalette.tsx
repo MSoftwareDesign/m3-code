@@ -1,3 +1,4 @@
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -620,6 +621,14 @@ function OpenCommandPaletteDialog(props: {
   };
   // Exclude subagents, delegated tasks, side chats, workflow steps, and departed copies so opening a project lands on a top-level thread.
   const threads = filterSearchableThreads(useVisibleThreadShells());
+  const nowMinute = useNowMinute();
+  const folderAccess = workspaceFolder
+    ? threads.find(
+        (row) =>
+          row.id === workspaceFolder.thread.threadId &&
+          row.environmentId === workspaceFolder.thread.environmentId,
+      )?.guestAccess
+    : null;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const activeThreadRefForSubagents = activeThread
@@ -1751,7 +1760,7 @@ function OpenCommandPaletteDialog(props: {
   }
 
   if (
-    activeThread !== null &&
+    activeThread &&
     threadPullRequestLinkMode(activeThreadServerConfig?.environment.capabilities) !== "unsupported"
   ) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
@@ -1803,7 +1812,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null) {
+  if (activeThread) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",
@@ -1828,7 +1837,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null) {
+  if (activeThread) {
     const thread = activeThread;
     actionItems.push({
       kind: "action",
@@ -3648,6 +3657,13 @@ function OpenCommandPaletteDialog(props: {
           }
           description={addProjectCloneFlow.repository?.url ?? addProjectCloneFlow.remoteUrl}
         />
+      ) : null}
+      {folderAccess && Date.parse(folderAccess.expiresAt) > Date.parse(nowMinute + "Z") ? (
+        <div role="status" className="px-4 py-2 text-sm text-muted-foreground">
+          {folderAccess.scope === "project"
+            ? gt`Changing projects ends project guest access. Guests in the destination won’t gain access automatically.`
+            : gt`Your individual live link will remain active after moving.`}
+        </div>
       ) : null}
       {workspaceFolderError ? (
         <div role="alert" className="px-4 py-3 text-sm text-destructive">
