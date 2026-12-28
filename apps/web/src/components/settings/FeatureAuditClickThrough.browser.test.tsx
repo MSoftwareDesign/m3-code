@@ -1,9 +1,18 @@
 import "../../index.css";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
+import { usePrivateThreadsStore } from "../../privateThreadsStore";
+import {
+  GuestShareDialog,
+  GuestShareDialogHost,
+  ShareChatHeaderButton,
+} from "../chat/GuestShareControls";
+import { DEFAULT_SHARE_PREFERENCES, updateSharePreferences } from "../chat/threadShare.logic";
 import {
   requestRevealOrReopenSettingsPopout,
   SETTINGS_POPOUT_FRAME_NAME,
@@ -23,15 +32,17 @@ import { ProjectIconPickerDialog } from "./ProjectIconPickerDialog";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
 import { T3UpstreamSyncSection } from "./T3UpstreamSyncSection";
 
-describe("End-to-end click-through audit of v0.1.68 features", () => {
-  it("selects and tests Pop (Telegram style) in both Completion and Attention sound dropdowns", async () => {
+describe("End-to-end click-through audit of M3 features", () => {
+  it("selects and tests Pop (WAV asset) and Tap (synth) with zero Telegram mentions", async () => {
     window.localStorage.removeItem("m3.completionSound.v1");
     window.localStorage.removeItem("m3.attentionSound.v1");
 
     expect(isCompletionSound("pop")).toBe(true);
+    expect(isCompletionSound("tap")).toBe(true);
     expect(isCompletionSound("bogus")).toBe(false);
 
-    // Track real Web Audio oscillator creation when Pop plays.
+    // Track real Web Audio playback: BufferSource for Pop WAV, Oscillator for Tap synth.
+    let bufferSourceStartCount = 0;
     let oscillatorCount = 0;
     const prevAudioCtx = window.AudioContext;
     class MockAudioContext {
@@ -41,6 +52,16 @@ describe("End-to-end click-through audit of v0.1.68 features", () => {
       resume = async () => {
         this.state = "running";
       };
+      decodeAudioData = async () => ({ duration: 0.08 }) as unknown as AudioBuffer;
+      createBufferSource() {
+        return {
+          buffer: null,
+          connect: () => {},
+          start: () => {
+            bufferSourceStartCount += 1;
+          },
+        };
+      }
       createBiquadFilter() {
         return {
           type: "lowpass",
@@ -85,42 +106,47 @@ describe("End-to-end click-through audit of v0.1.68 features", () => {
         </SettingsScopeProvider>,
       );
 
-      // Click Completion sound dropdown and pick Pop (Telegram style).
+      // Click Completion sound dropdown -> confirm Pop & Tap labels with ZERO mention of Telegram.
       const completionTrigger = screen.getByRole("combobox", { name: "Completion sound" });
       await userEvent.click(completionTrigger);
-      const popOption = screen.getByRole("option", { name: "Pop (Telegram style)" });
+      await vi.waitFor(() => {
+        expect(document.querySelectorAll('[role="option"]').length).toBeGreaterThanOrEqual(7);
+      });
+      expect(document.body.textContent ?? "").not.toMatch(/telegram/i);
+      const popOption = page.getByRole("option", { name: "Pop", exact: true });
       await userEvent.click(popOption);
 
       await vi.waitFor(() => {
         expect(getEffectiveCompletionSound()).toBe("pop");
-        expect(completionTrigger.element().textContent).toContain("Pop (Telegram style)");
+        expect(completionTrigger.element().textContent).toContain("Pop");
+        expect(bufferSourceStartCount).toBeGreaterThanOrEqual(1);
       });
-      const countAfterSelect = oscillatorCount;
-      expect(countAfterSelect).toBeGreaterThanOrEqual(2);
+      const popStartsAfterSelect = bufferSourceStartCount;
 
-      // Click Test button right next to Completion sound — must immediately play again!
+      // Click Test button right next to Completion sound — must immediately play Pop WAV again!
       const testButtons = screen.getByRole("button", { name: "Test" }).elements();
       expect(testButtons.length).toBeGreaterThanOrEqual(2);
       await userEvent.click(testButtons[0]!);
       await vi.waitFor(() => {
-        expect(oscillatorCount).toBeGreaterThan(countAfterSelect);
+        expect(bufferSourceStartCount).toBeGreaterThan(popStartsAfterSelect);
       });
 
-      // Click Attention sound dropdown and pick Pop (Telegram style).
+      // Click Attention sound dropdown and pick Tap (previous pitch-sweep synth).
       const attentionTrigger = screen.getByRole("combobox", { name: "Attention sound" });
       await userEvent.click(attentionTrigger);
-      const popAttentionOption = screen.getByRole("option", { name: "Pop (Telegram style)" });
-      await userEvent.click(popAttentionOption);
+      const tapAttentionOption = page.getByRole("option", { name: "Tap", exact: true });
+      await userEvent.click(tapAttentionOption);
 
       await vi.waitFor(() => {
-        expect(getAttentionSound()).toBe("pop");
-        expect(attentionTrigger.element().textContent).toContain("Pop (Telegram style)");
+        expect(getAttentionSound()).toBe("tap");
+        expect(attentionTrigger.element().textContent).toContain("Tap");
+        expect(oscillatorCount).toBeGreaterThanOrEqual(2);
       });
 
-      // Direct preview call works cleanly for pop too.
-      const beforeDirect = oscillatorCount;
+      // Direct preview call works cleanly for both Pop and Tap.
+      const beforeDirectPop = bufferSourceStartCount;
       await previewCompletionSound("pop", "completion", window);
-      expect(oscillatorCount).toBeGreaterThan(beforeDirect);
+      expect(bufferSourceStartCount).toBeGreaterThan(beforeDirectPop);
     } finally {
       setEffectiveCompletionSound("glass");
       setAttentionSound("default");
@@ -368,7 +394,12 @@ describe("End-to-end click-through audit of v0.1.68 features", () => {
       });
 
     try {
-      await using screen = await render(<T3UpstreamSyncSection fetchImpl={fakeFetch} />);
+      await using screen = await render(
+        <T3UpstreamSyncSection
+          fetchImpl={fakeFetch}
+          localRepoPathOverride="/Users/alex/workspace/m3-code"
+        />,
+      );
 
       // Wait for intertwined report to render.
       await vi.waitFor(() => {
@@ -376,6 +407,16 @@ describe("End-to-end click-through audit of v0.1.68 features", () => {
           document.querySelector('[data-testid="t3-upstream-status-badge"]')?.textContent,
         ).toContain("Intertwined T3 Updates");
       });
+
+      // Verify Feature & Fix category badges render with identical uniform width & height!
+      const categoryBadges = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-testid="t3-upstream-category-badge"]'),
+      );
+      expect(categoryBadges.length).toBe(2);
+      const rect0 = categoryBadges[0]!.getBoundingClientRect();
+      const rect1 = categoryBadges[1]!.getBoundingClientRect();
+      expect(Math.round(rect0.width)).toBe(Math.round(rect1.width));
+      expect(Math.round(rect0.height)).toBe(Math.round(rect1.height));
 
       // Expand overlapping M3 files and confirm conflicting files are displayed.
       await userEvent.click(screen.getByTestId("t3-upstream-conflicts-toggle"));
@@ -399,8 +440,10 @@ describe("End-to-end click-through audit of v0.1.68 features", () => {
         const preview = document.querySelector('[data-testid="t3-upstream-prompt-preview"]');
         expect(preview?.textContent).toContain("live diff minimap (#68101)");
         expect(preview?.textContent).toContain("apps/web/src/components/Sidebar.tsx");
+        expect(preview?.textContent).toContain("/Users/alex/workspace/m3-code");
+        expect(preview?.textContent).not.toMatch(/telegram/i);
       });
-      expect(copiedTexts[0]).toContain("live diff minimap (#68101)");
+      expect(copiedTexts[0]).toContain("/Users/alex/workspace/m3-code");
 
       // Switch backend payload to a clean T3 Upstream Update and click Check now!
       mode = "clean";
@@ -412,6 +455,92 @@ describe("End-to-end click-through audit of v0.1.68 features", () => {
         expect(screen.getByText("Open Clean Sync PR ↗").element()).toBeTruthy();
       });
     } finally {
+      clipboardSpy.mockRestore();
+    }
+  });
+
+  it("opens Share Chat dialog from header button, switches tabs, round-trips handoff code, and enforces Private Mode guard", async () => {
+    updateSharePreferences(DEFAULT_SHARE_PREFERENCES);
+    const threadRef = scopeThreadRef(
+      EnvironmentId.make("local"),
+      ThreadId.make("thread-share-audit"),
+    );
+    const copied: string[] = [];
+    const clipboardSpy = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockImplementation(async (text) => {
+        copied.push(text);
+      });
+
+    try {
+      // 1. Clicking ShareChatHeaderButton opens the unified Share Chat dialog via GuestShareDialogHost!
+      await using headerScreen = await render(
+        <AppAtomRegistryProvider>
+          <ShareChatHeaderButton threadRef={threadRef} />
+          <GuestShareDialogHost />
+        </AppAtomRegistryProvider>,
+      );
+
+      await userEvent.click(headerScreen.getByTestId("chat-header-share-btn"));
+      await vi.waitFor(() => {
+        expect(document.querySelector('[data-testid="share-chat-dialog"]')).not.toBeNull();
+      });
+
+      // 2. Copy M3 Handoff Code on Hand Off tab, then paste it into Import tab and verify parsing!
+      await userEvent.click(page.getByTestId("share-tab-handoff"));
+      await userEvent.click(page.getByTestId("share-copy-handoff-code-btn"));
+      await vi.waitFor(() => {
+        expect(copied.length).toBe(1);
+        expect(copied[0]?.startsWith("m3chat:v1:")).toBe(true);
+      });
+
+      // Toggle Share Preferences and confirm persistence.
+      await userEvent.click(page.getByTestId("share-preferences-toggle"));
+      await vi.waitFor(() => {
+        expect(document.querySelector('[data-testid="share-preferences-panel"]')).not.toBeNull();
+      });
+
+      // Switch to Export tab & toggle preview.
+      await userEvent.click(page.getByTestId("share-tab-export"));
+      await userEvent.click(page.getByTestId("share-copy-markdown-btn"));
+      await vi.waitFor(() => {
+        expect(copied.length).toBe(2);
+        expect(copied[1]).toContain("# Shared Chat");
+      });
+
+      // Switch to Import tab, paste copied M3 Handoff Code -> Continue in New Chat button appears!
+      await userEvent.click(page.getByTestId("share-tab-import"));
+      const textarea = page.getByTestId("share-import-textarea");
+      await userEvent.fill(textarea, copied[0]!);
+      await vi.waitFor(() => {
+        expect(document.querySelector('[data-testid="share-import-preview"]')).not.toBeNull();
+        expect(document.querySelector('[data-testid="share-import-continue-btn"]')).not.toBeNull();
+      });
+      await headerScreen.unmount();
+
+      // 3. Private Mode guard disables share buttons until explicitly confirmed.
+      usePrivateThreadsStore.setState({ privateThreadIds: new Set([threadRef.threadId]) });
+      await using privateScreen = await render(
+        <GuestShareDialog threadRef={threadRef} onClose={() => {}} />,
+      );
+
+      await vi.waitFor(() => {
+        expect(document.querySelector('[data-testid="share-private-warning"]')).not.toBeNull();
+      });
+      await userEvent.click(page.getByTestId("share-tab-handoff"));
+      const copyPromptBtn = page
+        .getByTestId("share-copy-handoff-prompt-btn")
+        .element() as HTMLButtonElement;
+      expect(copyPromptBtn.disabled).toBe(true);
+
+      await userEvent.click(page.getByTestId("share-private-confirm-checkbox"));
+      await vi.waitFor(() => {
+        expect(copyPromptBtn.disabled).toBe(false);
+      });
+      await privateScreen.unmount();
+    } finally {
+      usePrivateThreadsStore.setState({ privateThreadIds: new Set() });
+      updateSharePreferences(DEFAULT_SHARE_PREFERENCES);
       clipboardSpy.mockRestore();
     }
   });

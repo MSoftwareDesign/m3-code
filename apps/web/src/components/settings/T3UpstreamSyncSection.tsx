@@ -15,12 +15,14 @@ import {
 import { useCallback, useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { useProjects } from "../../state/entities";
 import { Button } from "../ui/button";
 import { SettingsSection } from "./settingsLayout";
 import {
   buildUpstreamAiPrompt,
   fetchUpstreamSyncReport,
   M3_REPO,
+  resolveLocalM3RepoPath,
   type UpstreamCommitCategory,
   type UpstreamSyncReport,
 } from "./t3UpstreamSync.logic";
@@ -41,10 +43,15 @@ const CATEGORY_LABEL: Record<UpstreamCommitCategory, string> = {
 
 export function T3UpstreamSyncSection({
   fetchImpl = fetch,
+  localRepoPathOverride,
 }: {
   readonly fetchImpl?: typeof fetch;
+  readonly localRepoPathOverride?: string | null;
 }) {
   const gt = useGT();
+  const projects = useProjects();
+  const localRepoPath =
+    localRepoPathOverride !== undefined ? localRepoPathOverride : resolveLocalM3RepoPath(projects);
   const [report, setReport] = useState<UpstreamSyncReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -82,7 +89,7 @@ export function T3UpstreamSyncSection({
     setPromptCopied(false);
   };
 
-  const aiPrompt = report ? buildUpstreamAiPrompt(report, selectedShas) : "";
+  const aiPrompt = report ? buildUpstreamAiPrompt(report, selectedShas, localRepoPath) : "";
   const visibleHighlights = report
     ? report.highlights.filter((item) => filterMode === "all" || item.category === "feature")
     : [];
@@ -148,7 +155,10 @@ export function T3UpstreamSyncSection({
             onClick={() => void runCheck()}
             data-testid="t3-upstream-check-btn"
           >
-            <RefreshCwIcon className={cn("mr-1.5 size-3", loading && "animate-spin")} aria-hidden />
+            <RefreshCwIcon
+              className={cn("mr-1.5 size-3.5", loading && "animate-spin")}
+              aria-hidden
+            />
             {loading ? gt`Checking…` : gt`Check now`}
           </Button>
         </div>
@@ -190,7 +200,7 @@ export function T3UpstreamSyncSection({
                     statusMeta.badgeClass,
                   )}
                 >
-                  <statusMeta.icon className="size-3" aria-hidden />
+                  <statusMeta.icon className="size-3.5 shrink-0" aria-hidden />
                   {statusMeta.badge}
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground">
@@ -213,9 +223,9 @@ export function T3UpstreamSyncSection({
                       data-testid="t3-upstream-copy-prompt-btn"
                     >
                       {selectedShas.size > 0 ? (
-                        <SparklesIcon className="mr-1.5 size-3" aria-hidden />
+                        <SparklesIcon className="mr-1.5 size-3.5 shrink-0" aria-hidden />
                       ) : (
-                        <CopyIcon className="mr-1.5 size-3" aria-hidden />
+                        <CopyIcon className="mr-1.5 size-3.5 shrink-0" aria-hidden />
                       )}
                       {promptCopied
                         ? gt`Prompt Copied`
@@ -229,7 +239,7 @@ export function T3UpstreamSyncSection({
                       onClick={() => setShowPromptPreview((v) => !v)}
                       data-testid="t3-upstream-toggle-prompt-btn"
                     >
-                      <EyeIcon className="mr-1 size-3" aria-hidden />
+                      <EyeIcon className="mr-1.5 size-3.5 shrink-0" aria-hidden />
                       {showPromptPreview ? gt`Hide prompt` : gt`View prompt`}
                     </Button>
                   </>
@@ -240,7 +250,7 @@ export function T3UpstreamSyncSection({
                     variant="outline"
                     render={<a href={report.prUrl} target="_blank" rel="noreferrer noopener" />}
                   >
-                    <GitBranchIcon className="mr-1 size-3" aria-hidden />
+                    <GitBranchIcon className="mr-1.5 size-3.5 shrink-0" aria-hidden />
                     {gt`Open Clean Sync PR ↗`}
                   </Button>
                 ) : null}
@@ -249,7 +259,7 @@ export function T3UpstreamSyncSection({
                   variant="outline"
                   render={<a href={report.compareUrl} target="_blank" rel="noreferrer noopener" />}
                 >
-                  <ExternalLinkIcon className="mr-1 size-3" aria-hidden />
+                  <ExternalLinkIcon className="mr-1.5 size-3.5 shrink-0" aria-hidden />
                   {gt`Diff on GitHub`}
                 </Button>
               </div>
@@ -357,8 +367,9 @@ export function T3UpstreamSyncSection({
                           className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-primary"
                         />
                         <span
+                          data-testid="t3-upstream-category-badge"
                           className={cn(
-                            "mt-px inline-flex shrink-0 items-center rounded border px-1.5 py-px text-[10px] font-medium",
+                            "mt-px inline-flex h-[18px] w-14 shrink-0 items-center justify-center rounded border text-center text-[10px] font-medium leading-none",
                             CATEGORY_BADGE_CLASS[item.category],
                           )}
                         >

@@ -316,6 +316,7 @@ export type NotificationMode = typeof NotificationMode.Type;
 
 export const CompletionSound = Schema.Literals([
   "pop",
+  "tap",
   "glass",
   "ping",
   "chime",

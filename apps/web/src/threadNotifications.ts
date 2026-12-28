@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
+import popUrl from "./assets/notification-pop.wav?url";
 
 type NotificationMode = ClientSettings["notificationMode"];
 export type CompletionSound = ClientSettings["completionSound"];
@@ -13,6 +14,7 @@ const COMPLETION_SOUND_STORAGE_KEY = "m3.completionSound.v1";
 const ATTENTION_KEY = "m3.attentionSound.v1";
 const VALID_COMPLETION_SOUNDS: ReadonlySet<string> = new Set([
   "pop",
+  "tap",
   "glass",
   "ping",
   "chime",
@@ -99,11 +101,12 @@ export function setAttentionSound(sound: CompletionSound) {
 }
 
 export const COMPLETION_SOUND_LABELS = {
-  pop: msg("Pop (Telegram style)"),
+  pop: msg("Pop"),
+  tap: msg("Tap"),
   glass: msg("Glass (macOS style)"),
   ping: msg("Ping"),
   chime: msg("Chime"),
-  subtle: msg("Subtle tap"),
+  subtle: msg("Subtle"),
   default: msg("Default (M3)"),
 } satisfies Record<CompletionSound, string | Msg>;
 
@@ -183,21 +186,26 @@ export function setNotificationBadge(count: number) {
 }
 
 let audioContext: AudioContext | undefined;
-const buffers = new Map<string, Promise<AudioBuffer>>();
+const buffersByContext = new WeakMap<AudioContext, Map<string, Promise<AudioBuffer>>>();
 /** When each sound's current playback ends, on the audio context's clock. */
 const playingUntil = new Map<string, number>();
 
 function loadNotificationBuffer(context: AudioContext, url: string): Promise<AudioBuffer> {
-  let buffer = buffers.get(url);
+  let contextBuffers = buffersByContext.get(context);
+  if (!contextBuffers) {
+    contextBuffers = new Map<string, Promise<AudioBuffer>>();
+    buffersByContext.set(context, contextBuffers);
+  }
+  let buffer = contextBuffers.get(url);
   if (!buffer) {
     buffer = fetch(url)
       .then((response) => response.arrayBuffer())
       .then((data) => context.decodeAudioData(data))
       .catch((error: unknown) => {
-        buffers.delete(url);
+        contextBuffers.delete(url);
         throw error;
       });
-    buffers.set(url, buffer);
+    contextBuffers.set(url, buffer);
   }
   return buffer;
 }
@@ -211,7 +219,7 @@ export function unlockNotificationAudio() {
   void audioContext.resume().catch(() => undefined);
   if (!firstUnlock) return;
   // Fetch and decode during interaction so the first alert is ready when the thread finishes.
-  for (const url of [completionUrl, inputUrl]) {
+  for (const url of [completionUrl, inputUrl, popUrl]) {
     void loadNotificationBuffer(audioContext, url).catch(() => undefined);
   }
 }
@@ -219,7 +227,7 @@ export function unlockNotificationAudio() {
 /** Plays a gentle, macOS-inspired synthesized completion chime via Web Audio. */
 function playSynthesizedCompletionSound(
   context: AudioContext,
-  sound: Exclude<CompletionSound, "default">,
+  sound: Exclude<CompletionSound, "default" | "pop">,
 ) {
   const now = context.currentTime;
   const playTone = (opts: {
@@ -247,8 +255,8 @@ function playSynthesizedCompletionSound(
     osc.stop(start + opts.duration + 0.02);
   };
 
-  if (sound === "pop") {
-    // Subtle, warm bubble-pop inspired by Telegram Desktop's message pop.
+  if (sound === "tap") {
+    // Crisp, rounded pitch-sweep tap (macOS Pop style).
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
     filter.frequency.setValueAtTime(1850, now);
@@ -352,6 +360,11 @@ function resolvePreviewAudioContext(targetWindow?: Window): AudioContext | undef
   return audioContext;
 }
 
+function audioAssetUrlForSound(sound: "default" | "pop", kind: "completion" | "input"): string {
+  if (sound === "pop") return popUrl;
+  return kind === "input" ? inputUrl : completionUrl;
+}
+
 export async function previewCompletionSound(
   sound: CompletionSound,
   kind: "completion" | "input" = "completion",
@@ -359,23 +372,26 @@ export async function previewCompletionSound(
 ) {
   const context = resolvePreviewAudioContext(targetWindow);
   if (!context) {
-    if (sound === "default") playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
+    if (sound === "default" || sound === "pop") {
+      playFallbackAudioElement(audioAssetUrlForSound(sound, kind));
+    }
     return;
   }
   if (context.state !== "running") {
     try {
       await context.resume();
     } catch {
-      if (sound === "default")
-        playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
+      if (sound === "default" || sound === "pop") {
+        playFallbackAudioElement(audioAssetUrlForSound(sound, kind));
+      }
       return;
     }
   }
-  if (sound !== "default") {
+  if (sound !== "default" && sound !== "pop") {
     playSynthesizedCompletionSound(context, sound);
     return;
   }
-  const url = kind === "input" ? inputUrl : completionUrl;
+  const url = audioAssetUrlForSound(sound, kind);
   try {
     const buffer = await loadNotificationBuffer(context, url);
     const source = context.createBufferSource();
@@ -392,51 +408,47 @@ export async function playNotificationSound(
   shouldPlay: () => boolean,
   completionSound: CompletionSound = "default",
 ) {
+  const assetUrl =
+    completionSound === "pop" ? popUrl : kind === "completion" ? completionUrl : inputUrl;
   if (!audioContext) unlockNotificationAudio();
   if (!audioContext) {
-    if (shouldPlay()) playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
+    if (shouldPlay()) playFallbackAudioElement(assetUrl);
     return;
   }
   if (audioContext.state === "suspended") {
     try {
       await audioContext.resume();
     } catch {
-      if (shouldPlay()) playFallbackAudioElement(kind === "completion" ? completionUrl : inputUrl);
+      if (shouldPlay()) playFallbackAudioElement(assetUrl);
       return;
     }
   }
   if (audioContext.state !== "running") {
-    if (shouldPlay()) playFallbackAudioElement(kind === "completion" ? completionUrl : inputUrl);
+    if (shouldPlay()) playFallbackAudioElement(assetUrl);
     return;
   }
   const context = audioContext;
-  if (completionSound !== "default") {
+  if (completionSound !== "default" && completionSound !== "pop") {
     const slot = `${kind}:synth:${completionSound}`;
     if (!shouldPlay() || context.currentTime < (playingUntil.get(slot) ?? 0)) return;
     const duration = playSynthesizedCompletionSound(context, completionSound);
     playingUntil.set(slot, context.currentTime + duration);
     return;
   }
-  const url = kind === "completion" ? completionUrl : inputUrl;
   try {
-    const decoded = await loadNotificationBuffer(context, url);
+    const decoded = await loadNotificationBuffer(context, assetUrl);
     if (!shouldPlay() || context.state !== "running") return;
     // Coalesce same-sound bursts after decode to avoid clipping; input and completion alerts keep separate slots.
-    if (context.currentTime < (playingUntil.get(url) ?? 0)) return;
+    const slot = `${kind}:asset:${assetUrl}`;
+    if (context.currentTime < (playingUntil.get(slot) ?? 0)) return;
     const source = context.createBufferSource();
     source.buffer = decoded;
     source.connect(context.destination);
     source.start();
-    playingUntil.set(url, context.currentTime + decoded.duration);
+    playingUntil.set(slot, context.currentTime + decoded.duration);
   } catch {
-    if (shouldPlay() && kind === "input") {
-      playFallbackAudioElement(inputUrl);
-    } else if (shouldPlay()) {
-      const slot = "synth:glass";
-      if (context.currentTime >= (playingUntil.get(slot) ?? 0)) {
-        const duration = playSynthesizedCompletionSound(context, "glass");
-        playingUntil.set(slot, context.currentTime + duration);
-      }
+    if (shouldPlay()) {
+      playFallbackAudioElement(assetUrl);
     }
   }
 }

@@ -262,7 +262,7 @@ import {
 } from "../previewMiniPlayerStore";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
-import { GuestPendingMessages } from "./chat/GuestShareControls";
+import { GuestPendingMessages, ShareChatHeaderButton } from "./chat/GuestShareControls";
 import {
   ThreadHandoffFollower,
   threadHandoffSendBlockReason,
@@ -4254,11 +4254,16 @@ export default function ChatView(props: ChatViewProps) {
                 (sideChat.available && !sideChatDisabledReason) ? (
                   <div className="flex shrink-0 items-center gap-1">
                     {isServerThread && activeThread?.id ? (
-                      <PrivateModeHeaderControl
-                        isPrivate={isPrivateMode}
-                        onTogglePrivate={handleTogglePrivateModeStable}
-                        onPermanentDelete={handlePermanentDeletePrivateThreadStable}
-                      />
+                      <>
+                        <PrivateModeHeaderControl
+                          isPrivate={isPrivateMode}
+                          onTogglePrivate={handleTogglePrivateModeStable}
+                          onPermanentDelete={handlePermanentDeletePrivateThreadStable}
+                        />
+                        {activeThreadRef ? (
+                          <ShareChatHeaderButton threadRef={activeThreadRef} />
+                        ) : null}
+                      </>
                     ) : null}
                     {sideChat.available && !sideChatDisabledReason ? (
                       <SharedTooltipTrigger

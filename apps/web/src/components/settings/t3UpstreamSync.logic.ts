@@ -395,18 +395,58 @@ export async function fetchUpstreamSyncReport(
 }
 
 /**
+ * Resolves the user's local M3 Code repository path dynamically from their open projects
+ * (never hardcoding a specific machine or username path).
+ */
+export function resolveLocalM3RepoPath(
+  projects: ReadonlyArray<{
+    readonly title?: string | null | undefined;
+    readonly workspaceRoot?: string | null | undefined;
+    readonly repositoryIdentity?:
+      | { readonly canonicalKey?: string | null | undefined }
+      | null
+      | undefined;
+  }>,
+): string | null {
+  for (const project of projects) {
+    const root = project.workspaceRoot?.trim();
+    if (!root) continue;
+    const canonical = project.repositoryIdentity?.canonicalKey?.toLowerCase() ?? "";
+    if (canonical.includes("m3-code")) {
+      return root;
+    }
+    if (/(?:^|[\\/])m3-code(?:[\\/]?$)/i.test(root)) {
+      return root;
+    }
+    const title = project.title?.trim().toLowerCase() ?? "";
+    if (title === "m3 code" || title === "m3-code") {
+      return root;
+    }
+  }
+  return null;
+}
+
+/**
  * Generates a ready-to-send AI review & selective-merge prompt tailored to M3 Code.
  */
 export function buildUpstreamAiPrompt(
   report: UpstreamSyncReport,
   selectedHighlightShas: ReadonlySet<string> = new Set(),
+  localRepoPath?: string | null,
 ): string {
   const selected = report.highlights.filter((item) => selectedHighlightShas.has(item.sha));
   const topConflicts = report.conflictingFiles.slice(0, 20);
   const remainingConflicts = Math.max(0, report.conflictingFiles.length - topConflicts.length);
+  const trimmedRepoPath = localRepoPath?.trim() || null;
+  const repoDisplay = trimmedRepoPath
+    ? `${trimmedRepoPath}, branch m3`
+    : "my local M3 Code repository directory, branch m3";
+  const repoTarget = trimmedRepoPath
+    ? `\`${trimmedRepoPath}\``
+    : "my local M3 Code repository directory";
 
   const lines: string[] = [
-    `Please analyze upstream T3 Code updates (${T3_UPSTREAM_REPO}@main, currently at ${report.upstreamSha.slice(0, 10)}) against my M3 Code fork (/Users/meersabahi/Developer/m3-code, branch m3, last synced base ${report.mergeBaseSha.slice(0, 10)}, ${report.commitsAhead.toLocaleString()} upstream commits ahead).`,
+    `Please analyze upstream T3 Code updates (${T3_UPSTREAM_REPO}@main, currently at ${report.upstreamSha.slice(0, 10)}) against my M3 Code fork (${repoDisplay}, last synced base ${report.mergeBaseSha.slice(0, 10)}, ${report.commitsAhead.toLocaleString()} upstream commits ahead).`,
     "",
   ];
 
@@ -447,13 +487,13 @@ export function buildUpstreamAiPrompt(
   if (selected.length > 0) {
     lines.push("Please do the following step by step:");
     lines.push(
-      "1. Fetch `upstream/main` in `/Users/meersabahi/Developer/m3-code` and inspect the exact diffs for the selected upstream T3 Code commits above.",
+      `1. Fetch \`upstream/main\` in ${repoTarget} and inspect the exact diffs for the selected upstream T3 Code commits above.`,
     );
     lines.push(
       "2. Summarize what each change does, whether it overlaps any M3 Code customizations, and confirm the cleanest way to port it (cherry-pick vs. targeted adaptation).",
     );
     lines.push(
-      "3. Port the selected features cleanly while preserving ALL existing M3 Code customizations (Settings popout window, Dynamic Island PiP, LM Studio integration, sidebar hover-morph rename icons, Telegram Pop sound, Private Mode, etc.) and keeping `apps/web/src/data/chatGptArchiveFolders.json` empty (`[]`).",
+      "3. Port the selected features cleanly while preserving ALL existing M3 Code customizations (Settings popout window, Dynamic Island PiP, LM Studio integration, sidebar hover-morph rename icons, Pop/Tap notification sounds, Private Mode, etc.) and keeping `apps/web/src/data/chatGptArchiveFolders.json` empty (`[]`).",
     );
     lines.push(
       "4. Run typechecks, Chromium click-through tests, and `vp build`, then bump `M3_VERSION` and add `<!-- release-origin: hybrid -->` to `M3_RELEASE_NOTES.md` before pushing.",
@@ -461,9 +501,7 @@ export function buildUpstreamAiPrompt(
   } else {
     lines.push("Please do the following step by step:");
     lines.push(
-      "1. Fetch `upstream/main` in `/Users/meersabahi/Developer/m3-code` and concisely group & list the coolest/highest-impact new T3 Code features and bug fixes since my last sync (`" +
-        report.mergeBaseSha.slice(0, 10) +
-        "`), flagging which ones are clean vs. intertwined with M3 customizations.",
+      `1. Fetch \`upstream/main\` in ${repoTarget} and concisely group & list the coolest/highest-impact new T3 Code features and bug fixes since my last sync (\`${report.mergeBaseSha.slice(0, 10)}\`), flagging which ones are clean vs. intertwined with M3 customizations.`,
     );
     lines.push(
       "2. Ask me which ones I want to pull in (or whether I want a full conflict-resolved merge) BEFORE modifying any code.",

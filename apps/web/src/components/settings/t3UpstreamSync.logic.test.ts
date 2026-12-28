@@ -8,12 +8,13 @@ import {
   fetchUpstreamSyncReport,
   normalizeActionsStatusPayload,
   releaseOriginLabel,
+  resolveLocalM3RepoPath,
   type UpstreamSyncReport,
 } from "./t3UpstreamSync.logic";
 
 describe("t3UpstreamSync.logic", () => {
   it("detects release origin from M3_RELEASE_NOTES.md markers", () => {
-    expect(detectReleaseOrigin("## What's New\n\n- **Telegram Pop**: fixed")).toBe("m3-custom");
+    expect(detectReleaseOrigin("## What's New\n\n- **Pop sound**: fixed")).toBe("m3-custom");
     expect(
       detectReleaseOrigin(
         "<!-- release-origin: t3-upstream -->\n## What's New (T3 Upstream Update)\n- Synced",
@@ -187,14 +188,32 @@ describe("t3UpstreamSync.logic", () => {
       ],
     };
 
-    const generalPrompt = buildUpstreamAiPrompt(report);
+    const generalPrompt = buildUpstreamAiPrompt(report, new Set(), "/Users/alex/code/m3-code");
     expect(generalPrompt).toContain("5,545 upstream commits ahead");
+    expect(generalPrompt).toContain("/Users/alex/code/m3-code");
     expect(generalPrompt).toContain("apps/web/src/components/Sidebar.tsx");
     expect(generalPrompt).toContain("Ask me which ones I want to pull in");
 
-    const targetedPrompt = buildUpstreamAiPrompt(report, new Set(["1111111111111111"]));
+    const genericPrompt = buildUpstreamAiPrompt(report, new Set(), null);
+    expect(genericPrompt).toContain("my local M3 Code repository directory");
+    expect(genericPrompt).not.toContain("/Users/");
+
+    const targetedPrompt = buildUpstreamAiPrompt(
+      report,
+      new Set(["1111111111111111"]),
+      "/Users/alex/code/m3-code",
+    );
     expect(targetedPrompt).toContain("I specifically picked these upstream T3 Code items");
     expect(targetedPrompt).toContain("web: smart diff folding (#68010)");
     expect(targetedPrompt).toContain("release-origin: hybrid");
+    expect(targetedPrompt).not.toMatch(/telegram/i);
+
+    expect(
+      resolveLocalM3RepoPath([
+        { title: "Other App", workspaceRoot: "/Users/alex/work/other" },
+        { title: "M3 Code", workspaceRoot: "/Users/alex/dev/m3-code" },
+      ]),
+    ).toBe("/Users/alex/dev/m3-code");
+    expect(resolveLocalM3RepoPath([{ title: "Other", workspaceRoot: "/tmp/foo" }])).toBeNull();
   });
 });

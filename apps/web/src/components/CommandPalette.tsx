@@ -1803,13 +1803,24 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null && canShareActiveThreadWithGuest) {
+  if (activeThread !== null) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",
       value: "action:share-thread-with-guest",
-      searchTerms: ["share", "guest", "invite", "link", "teammate"],
-      title: gt`Share with guest`,
+      searchTerms: [
+        "share",
+        "chat",
+        "thread",
+        "guest",
+        "invite",
+        "link",
+        "handoff",
+        "export",
+        "markdown",
+        "teammate",
+      ],
+      title: canShareActiveThreadWithGuest ? gt`Share chat` : gt`Share or export chat`,
       icon: <UserPlusIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         openGuestShareDialog(threadRef);
