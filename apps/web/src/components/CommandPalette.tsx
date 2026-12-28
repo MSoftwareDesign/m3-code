@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
+import { requestRevealOrReopenSettingsPopout } from "./SettingsPopoutWindow";
 import { threadPullRequestLinkMode } from "@t3tools/client-runtime/thread-pull-request-compatibility";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 
@@ -2067,6 +2068,7 @@ function OpenCommandPaletteDialog(props: {
     title: gt`Open settings`,
     icon: <SettingsIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
+      requestRevealOrReopenSettingsPopout();
       await navigate({ to: "/settings" });
     },
   });
@@ -2119,6 +2121,7 @@ function OpenCommandPaletteDialog(props: {
       description: contextualProjectGroup.displayName,
       icon: <FolderIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
+        requestRevealOrReopenSettingsPopout();
         await navigate({
           to: "/projects/$projectKey",
           params: { projectKey: contextualProjectGroup.projectKey },

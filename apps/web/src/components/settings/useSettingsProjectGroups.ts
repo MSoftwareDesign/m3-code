@@ -1,10 +1,20 @@
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings } from "../../hooks/useSettings";
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useProjects } from "../../state/entities";
 import {
+  DEFAULT_SPECIAL_FOLDER_PLACEMENT,
   dedupeScratchProjectGroups,
+  EMPTY_STRING_ARRAY,
+  FOLDER_ORDER_SCHEMA,
+  FOLDER_ORDER_STORAGE_KEY,
+  FOLDER_SORT_MODE_STORAGE_KEY,
   orderFoldersWithPinnedScratch,
+  SidebarManualSortModeSchema,
+  SPECIAL_FOLDER_PLACEMENT_SCHEMA,
+  SPECIAL_FOLDER_PLACEMENT_STORAGE_KEY,
+  type SidebarManualSortMode,
 } from "../sidebar/sidebarFolderOrder";
 
 export function useSettingsProjectGroups() {
@@ -15,6 +25,21 @@ export function useSettingsProjectGroups() {
   );
   const sidebarProjectGroupingOverrides = useClientSettings(
     (settings) => settings.sidebarProjectGroupingOverrides,
+  );
+  const [folderOrder] = useLocalStorage(
+    FOLDER_ORDER_STORAGE_KEY,
+    EMPTY_STRING_ARRAY,
+    FOLDER_ORDER_SCHEMA,
+  );
+  const [folderSortMode] = useLocalStorage(
+    FOLDER_SORT_MODE_STORAGE_KEY,
+    "az" as SidebarManualSortMode,
+    SidebarManualSortModeSchema,
+  );
+  const [specialFolderPlacement] = useLocalStorage(
+    SPECIAL_FOLDER_PLACEMENT_STORAGE_KEY,
+    DEFAULT_SPECIAL_FOLDER_PLACEMENT,
+    SPECIAL_FOLDER_PLACEMENT_SCHEMA,
   );
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
@@ -27,10 +52,13 @@ export function useSettingsProjectGroups() {
       resolveEnvironmentLabel: (id) => labels.get(id) ?? null,
     }),
   );
+  const settingsSortMode: SidebarManualSortMode =
+    folderSortMode === "newest" || folderSortMode === "oldest" ? "az" : folderSortMode;
   return orderFoldersWithPinnedScratch({
     groups: built,
-    mode: "az",
-    preferredOrder: [],
+    mode: settingsSortMode,
+    preferredOrder: folderOrder,
+    archivePlacement: specialFolderPlacement.archive,
     getLabel: (group) => group.displayName,
     getActivityMs: () => 0,
   });

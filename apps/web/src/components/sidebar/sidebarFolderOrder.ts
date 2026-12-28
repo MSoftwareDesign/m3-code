@@ -180,6 +180,16 @@ export function reorderKeysByPlacement(
 export type SpecialArchivePlacement = "bottom" | "top" | "sorted";
 export type SpecialInstantPlacement = "top" | "bottom";
 
+export const SPECIAL_FOLDER_PLACEMENT_STORAGE_KEY = "m3:sidebar:special-placement";
+export const SPECIAL_FOLDER_PLACEMENT_SCHEMA = Schema.Struct({
+  instant: Schema.Literals(["top", "bottom"]),
+  archive: Schema.Literals(["bottom", "top", "sorted"]),
+});
+export const DEFAULT_SPECIAL_FOLDER_PLACEMENT: {
+  readonly instant: SpecialInstantPlacement;
+  readonly archive: SpecialArchivePlacement;
+} = { instant: "top", archive: "bottom" };
+
 const CHATGPT_ARCHIVE_PATH_PATTERN = /(?:^|[\\/])chatgpt[\s_-]*archive(?:$|[\\/])/i;
 
 /**

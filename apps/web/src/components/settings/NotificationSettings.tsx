@@ -3,14 +3,15 @@ import { useGT, useMessages } from "gt-react";
 import { BellIcon, ExternalLinkIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { isMacPlatform } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
 
 import {
   COMPLETION_SOUND_LABELS,
-  type CompletionSound,
   hasDesktopNotifications,
   hasNotificationSound,
+  isCompletionSound,
   NOTIFICATION_MODE_LABELS,
   previewCompletionSound,
   setEffectiveCompletionSound,
@@ -30,6 +31,7 @@ export function NotificationSettings() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
+  const ownerWindow = useOwnerWindow();
   const mode = useScopedSettings((settings) => settings.notificationMode);
   const schemaCompletionSound = useScopedSettings((settings) => settings.completionSound);
   const attentionSound = useAttentionSound();
@@ -256,18 +258,10 @@ export function NotificationSettings() {
             <Select
               value={completionSound}
               onValueChange={(value) => {
-                if (
-                  value !== "glass" &&
-                  value !== "ping" &&
-                  value !== "chime" &&
-                  value !== "subtle" &&
-                  value !== "default"
-                )
-                  return;
-                const next = value as CompletionSound;
-                setEffectiveCompletionSound(next);
-                updateSettings({ completionSound: next });
-                void previewCompletionSound(next);
+                if (!isCompletionSound(value)) return;
+                setEffectiveCompletionSound(value);
+                updateSettings({ completionSound: value });
+                void previewCompletionSound(value, "completion", ownerWindow);
               }}
             >
               <SelectTrigger size="sm" className="w-44" aria-label={gt`Completion sound`}>
@@ -285,7 +279,9 @@ export function NotificationSettings() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void previewCompletionSound(completionSound)}
+              onClick={() =>
+                void previewCompletionSound(completionSound, "completion", ownerWindow)
+              }
             >
               <PlayIcon aria-hidden className="size-3" />
               {gt`Test`}
@@ -301,17 +297,9 @@ export function NotificationSettings() {
             <Select
               value={attentionSound}
               onValueChange={(value) => {
-                if (
-                  value !== "glass" &&
-                  value !== "ping" &&
-                  value !== "chime" &&
-                  value !== "subtle" &&
-                  value !== "default"
-                )
-                  return;
-                const next = value as CompletionSound;
-                setAttentionSound(next);
-                void previewCompletionSound(next, "input");
+                if (!isCompletionSound(value)) return;
+                setAttentionSound(value);
+                void previewCompletionSound(value, "input", ownerWindow);
               }}
             >
               <SelectTrigger size="sm" className="w-44" aria-label={gt`Attention sound`}>
@@ -329,7 +317,7 @@ export function NotificationSettings() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void previewCompletionSound(attentionSound, "input")}
+              onClick={() => void previewCompletionSound(attentionSound, "input", ownerWindow)}
             >
               <PlayIcon aria-hidden className="size-3" />
               {gt`Test`}

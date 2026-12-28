@@ -57,6 +57,7 @@ import {
 } from "./ProjectFaviconPickerDialog";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
@@ -275,6 +276,7 @@ function ProjectDetail({
   hasOtherMembers: boolean;
 }) {
   const gt = useGT();
+  const hasSettingsScope = useOptionalSettingsScope() !== null;
   const navigate = useNavigate({ from: "/settings" });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
@@ -705,9 +707,11 @@ function ProjectDetail({
           ) : null}
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
-        <SettingsSection title={gt`Thread naming`}>
-          <ThreadTitleInstructionsSettings />
-        </SettingsSection>
+        {hasSettingsScope ? (
+          <SettingsSection title={gt`Thread naming`}>
+            <ThreadTitleInstructionsSettings />
+          </SettingsSection>
+        ) : null}
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />

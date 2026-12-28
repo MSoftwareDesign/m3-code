@@ -167,11 +167,21 @@ describe("ChatTabBar browser interactions", () => {
 
     // Hold Meta/Control depending on test platform.
     const holdKey = /mac/i.test(navigator.platform) ? "Meta" : "Control";
+    // Quick combo (⌘+C) must NOT flash badges.
     window.dispatchEvent(new KeyboardEvent("keydown", { key: holdKey, bubbles: true }));
-    await vi.waitFor(() => {
-      expect(document.querySelector('[data-testid="chat-tab-shortcut-1"]')).not.toBeNull();
-      expect(document.querySelector('[data-testid="chat-tab-shortcut-7"]')).not.toBeNull();
-    });
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: holdKey, bubbles: true }));
+    expect(document.querySelector('[data-testid="chat-tab-shortcut-1"]')).toBeNull();
+
+    // Holding ⌘ past the brief hold threshold reveals ⌘1–⌘7 badges.
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: holdKey, bubbles: true }));
+    await vi.waitFor(
+      () => {
+        expect(document.querySelector('[data-testid="chat-tab-shortcut-1"]')).not.toBeNull();
+        expect(document.querySelector('[data-testid="chat-tab-shortcut-7"]')).not.toBeNull();
+      },
+      { timeout: 1500 },
+    );
 
     // On crowded 500px bar with 7 tabs (~65px avg), title text collapses so only the badge shows.
     const firstTab = document.querySelector('[data-chat-tab="true"]')!;
@@ -183,6 +193,59 @@ describe("ChatTabBar browser interactions", () => {
       expect(document.querySelector('[data-testid="chat-tab-shortcut-1"]')).toBeNull();
       expect(firstTab.textContent).toContain("Long Conversation Title 1");
     });
+    await page.viewport(1280, 800);
+  });
+
+  it("maps ⌘9 to the last tab when 10+ tabs are open and never leaves middle tabs blank", async () => {
+    const refs = Array.from({ length: 10 }, (_, i) =>
+      scopeThreadRef(ENV, ThreadId.make(`many-tab-${i + 1}`)),
+    );
+    for (const [i, ref] of refs.entries()) {
+      useChatTabsStore.getState().openTab(ref, { title: `Chat ${i + 1}` });
+    }
+    const opened: string[] = [];
+
+    await page.viewport(500, 600);
+    await using _screen = await render(
+      <ChatTabBar
+        activeThreadRef={refs[0]!}
+        activeThreadTitle="Chat 1"
+        isServerThread
+        hasActiveSideChat={false}
+        onOpenTab={(ref) => opened.push(ref.threadId)}
+      />,
+    );
+
+    const holdKey = /mac/i.test(navigator.platform) ? "Meta" : "Control";
+    const isMac = /mac/i.test(navigator.platform);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: holdKey, bubbles: true }));
+    await vi.waitFor(
+      () => {
+        expect(document.querySelector('[data-testid="chat-tab-shortcut-9"]')).not.toBeNull();
+      },
+      { timeout: 1500 },
+    );
+
+    const allTabs = Array.from(document.querySelectorAll('[data-chat-tab="true"]'));
+    expect(allTabs.length).toBe(10);
+    // ⌘9 badge sits on the 10th (last) tab, not the 9th!
+    expect(allTabs[8]!.querySelector('[data-testid="chat-tab-shortcut-9"]')).toBeNull();
+    expect(allTabs[8]!.textContent).toContain("Chat 9");
+    expect(allTabs[9]!.querySelector('[data-testid="chat-tab-shortcut-9"]')).not.toBeNull();
+
+    // Pressing ⌘9 jumps to the 10th (last) tab.
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "9",
+        metaKey: isMac,
+        ctrlKey: !isMac,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(opened).toEqual(["many-tab-10"]);
+
+    window.dispatchEvent(new KeyboardEvent("keyup", { key: holdKey, bubbles: true }));
     await page.viewport(1280, 800);
   });
 });

@@ -4,6 +4,7 @@ import { useGT, useMessages, plural, part as gtPart } from "gt-react";
 import { MessagesSquare } from "lucide-react";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { SideChatBanner } from "./chat/SideChatBanner";
+import { requestRevealOrReopenSettingsPopout } from "./SettingsPopoutWindow";
 import {
   buildParentContextRefreshText,
   markSideChatSynced,
@@ -1487,6 +1488,7 @@ export default function ChatView(props: ChatViewProps) {
       : undefined;
   const handleOpenDraftProjectSettings = () => {
     if (!activeDraftLogicalProjectKey) return;
+    requestRevealOrReopenSettingsPopout();
     void navigate({
       to: "/projects/$projectKey",
       params: { projectKey: activeDraftLogicalProjectKey },

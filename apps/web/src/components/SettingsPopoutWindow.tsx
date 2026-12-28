@@ -58,6 +58,7 @@ export function SettingsPopoutWindow({
   const [fallbackModal, setFallbackModal] = useState(false);
   const [reopenNonce, setReopenNonce] = useState(0);
   const handleRef = useRef<SettingsPopoutHandle | null>(null);
+  const openingRef = useRef(false);
   handleRef.current = handle;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -91,6 +92,7 @@ export function SettingsPopoutWindow({
     };
 
     const open = async () => {
+      openingRef.current = true;
       try {
         await window.desktopBridge?.allowThreadPopout(SETTINGS_POPOUT_FRAME_NAME);
         if (cancelled) return;
@@ -125,6 +127,8 @@ export function SettingsPopoutWindow({
         void window.desktopBridge?.revealThreadPopout(SETTINGS_POPOUT_FRAME_NAME);
       } catch {
         if (!cancelled) setFallbackModal(true);
+      } finally {
+        openingRef.current = false;
       }
     };
 
@@ -147,6 +151,7 @@ export function SettingsPopoutWindow({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- responds to Cmd+, or Settings button clicks even when already on /settings
   useEffect(() => {
     const onRevealRequest = () => {
+      if (openingRef.current) return;
       const current = handleRef.current;
       if (current && !current.window.closed) {
         void window.desktopBridge?.revealThreadPopout(SETTINGS_POPOUT_FRAME_NAME);

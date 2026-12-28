@@ -1258,6 +1258,65 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const threadRenameIcon =
+    !isRenaming && !props.preview && canOperateThread ? (
+      <span
+        role="button"
+        tabIndex={-1}
+        data-thread-rename-icon="true"
+        aria-label={gt`Rename thread`}
+        title={gt`Rename`}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          event.preventDefault();
+          if (readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) {
+            onStartRename(threadRef, thread.title);
+          }
+        }}
+        className={cn(
+          "group/thread-rename relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground/55 transition-colors hover:bg-primary/15 hover:text-primary",
+          variant !== "card" && "-mr-1",
+          variant === "card" && titleWraps && "mt-0.5",
+        )}
+      >
+        {isPrivateThread ? (
+          <LockIcon
+            aria-hidden
+            width={12}
+            height={12}
+            data-sidebar-private-lock="true"
+            className="size-3 text-[#D25E28] transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
+          />
+        ) : (
+          <MessageSquareIcon
+            aria-hidden
+            width={12}
+            height={12}
+            className="size-3 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
+          />
+        )}
+        <PencilIcon
+          aria-hidden
+          width={10}
+          height={10}
+          className="absolute size-2.5 scale-75 opacity-0 transition-all duration-150 group-hover/thread-rename:scale-100 group-hover/thread-rename:opacity-100"
+        />
+      </span>
+    ) : !isRenaming && isPrivateThread ? (
+      <LockIcon
+        aria-hidden
+        width={12}
+        height={12}
+        data-sidebar-private-lock="true"
+        className={cn(
+          "size-3 shrink-0 text-[#D25E28]",
+          variant !== "card" && "-mr-1",
+          variant === "card" && titleWraps && "mt-0.5",
+        )}
+      />
+    ) : null;
+
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1302,47 +1361,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
-      {!props.preview ? (
-        <span
-          role="button"
-          tabIndex={-1}
-          data-thread-rename-icon="true"
-          aria-label={gt`Rename thread`}
-          title={gt`Rename`}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            event.preventDefault();
-            if (readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) {
-              onStartRename(threadRef, thread.title);
-            }
-          }}
-          className="group/thread-rename relative mr-1.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded align-[-0.18em] text-sidebar-muted-foreground/55 transition-colors hover:bg-primary/15 hover:text-primary"
-        >
-          {isPrivateThread ? (
-            <LockIcon
-              aria-hidden
-              data-sidebar-private-lock="true"
-              className="size-3 text-[#D25E28] transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
-            />
-          ) : (
-            <MessageSquareIcon
-              aria-hidden
-              className="size-3 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
-            />
-          )}
-          <PencilIcon
-            aria-hidden
-            className="absolute size-2.5 scale-75 opacity-0 transition-all duration-150 group-hover/thread-rename:scale-100 group-hover/thread-rename:opacity-100"
-          />
-        </span>
-      ) : isPrivateThread ? (
-        <LockIcon
-          aria-hidden
-          data-sidebar-private-lock="true"
-          className="mr-1 inline-block size-3 shrink-0 align-[-0.125em] text-[#D25E28]"
-        />
-      ) : null}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
@@ -1686,6 +1704,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            {threadRenameIcon}
             {title}
             {isRegeneratingTitle ? (
               <span role="status" className="sr-only">
@@ -1920,6 +1939,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {outline ? projectFavicon : null}
             {draftIndicator}
+            {threadRenameIcon}
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.

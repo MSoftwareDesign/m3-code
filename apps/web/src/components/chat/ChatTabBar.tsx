@@ -103,27 +103,48 @@ export function ChatTabBar({
     didDrag: boolean;
   } | null>(null);
 
-  // Show ⌘1–⌘9 tab shortcut badges only while holding ⌘ (or Ctrl on non-macOS).
+  // Show ⌘1–⌘9 tab shortcut badges only while holding ⌘ (or Ctrl on non-macOS),
+  // matching the sidebar's brief hold threshold so quick ⌘C/⌘V shortcuts never flash.
   useEffect(() => {
     const isMac = typeof navigator !== "undefined" && isMacPlatform(navigator.platform);
     const matchesHoldKey = (event: KeyboardEvent) =>
       isMac ? event.key === "Meta" : event.key === "Control";
+    let showTimer: ReturnType<typeof setTimeout> | undefined;
+    const clearTimer = () => {
+      if (showTimer !== undefined) {
+        clearTimeout(showTimer);
+        showTimer = undefined;
+      }
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (matchesHoldKey(event) && !event.altKey && !event.shiftKey) {
-        setModKeyHeld(true);
+        if (showTimer === undefined) {
+          showTimer = setTimeout(() => {
+            showTimer = undefined;
+            setModKeyHeld(true);
+          }, 160);
+        }
+      } else {
+        // Any combo key (like ⌘C, ⌘V, ⌘W) cancels a pending hold reveal.
+        clearTimer();
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (matchesHoldKey(event)) {
+        clearTimer();
         setModKeyHeld(false);
       }
     };
-    const reset = () => setModKeyHeld(false);
+    const reset = () => {
+      clearTimer();
+      setModKeyHeld(false);
+    };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", reset);
     return () => {
+      clearTimer();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", reset);
@@ -614,62 +635,70 @@ export function ChatTabBar({
                   "cursor-grabbing border-primary/50 bg-card/95 text-foreground shadow-md ring-1 ring-primary/30",
               )}
             >
-              {modKeyHeld && index < 9 ? (
-                <kbd
-                  data-testid={`chat-tab-shortcut-${index + 1}`}
-                  className="inline-flex shrink-0 items-center justify-center rounded border border-primary/45 bg-primary/20 px-1 py-0.5 font-mono text-[10px] font-semibold leading-none text-foreground"
-                >
-                  {isMacUi ? `⌘${index + 1}` : `^${index + 1}`}
-                </kbd>
-              ) : null}
-              {!compactShortcutOnly && tabDot ? (
-                <span
-                  aria-hidden
-                  data-tab-status-dot={tabDot}
-                  className={cn("size-1.5 shrink-0 rounded-full", TAB_DOT_CLASS_NAME[tabDot])}
-                />
-              ) : null}
-              {!compactShortcutOnly && privateThreadIds.has(tab.threadId) ? (
-                <LockIcon
-                  aria-hidden
-                  data-tab-private-lock="true"
-                  className="size-3 shrink-0 text-[#D25E28]"
-                />
-              ) : null}
-              {!compactShortcutOnly ? (
-                <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
-              ) : null}
-              {!compactShortcutOnly ? (
-                <div className="flex shrink-0 items-center gap-0.5">
-                  {threadPopoutsSupported ? (
-                    <button
-                      type="button"
-                      aria-label={gt`Pop out ${{ title: liveTitle }} to window`}
-                      title={gt`Pop out to window (or drag tab out)`}
-                      onClick={() => handlePopOutTab(tab)}
-                      className="hidden size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground group-hover/tab:inline-flex"
-                    >
-                      <ExternalLinkIcon className="size-2.5" aria-hidden />
-                    </button>
-                  ) : null}
-                  {tabs.length > 1 ? (
-                    <button
-                      type="button"
-                      aria-label={gt`Close tab ${{ title: liveTitle }}`}
-                      title={gt`Close tab (⌘W)`}
-                      onClick={() => handleCloseTab(tab)}
-                      className={cn(
-                        "inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
-                        isActive
-                          ? "opacity-70 hover:opacity-100"
-                          : "opacity-0 group-hover/tab:opacity-100",
-                      )}
-                    >
-                      <XIcon className="size-3" aria-hidden />
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
+              {(() => {
+                const shortcutDigit = index < 8 ? index + 1 : index === tabs.length - 1 ? 9 : null;
+                const hideTitleForShortcut = compactShortcutOnly && shortcutDigit !== null;
+                return (
+                  <>
+                    {modKeyHeld && shortcutDigit !== null ? (
+                      <kbd
+                        data-testid={`chat-tab-shortcut-${shortcutDigit}`}
+                        className="inline-flex shrink-0 items-center justify-center rounded border border-primary/45 bg-primary/20 px-1 py-0.5 font-mono text-[10px] font-semibold leading-none text-foreground"
+                      >
+                        {isMacUi ? `⌘${shortcutDigit}` : `^${shortcutDigit}`}
+                      </kbd>
+                    ) : null}
+                    {!hideTitleForShortcut && tabDot ? (
+                      <span
+                        aria-hidden
+                        data-tab-status-dot={tabDot}
+                        className={cn("size-1.5 shrink-0 rounded-full", TAB_DOT_CLASS_NAME[tabDot])}
+                      />
+                    ) : null}
+                    {!hideTitleForShortcut && privateThreadIds.has(tab.threadId) ? (
+                      <LockIcon
+                        aria-hidden
+                        data-tab-private-lock="true"
+                        className="size-3 shrink-0 text-[#D25E28]"
+                      />
+                    ) : null}
+                    {!hideTitleForShortcut ? (
+                      <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
+                    ) : null}
+                    {!hideTitleForShortcut ? (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        {threadPopoutsSupported ? (
+                          <button
+                            type="button"
+                            aria-label={gt`Pop out ${{ title: liveTitle }} to window`}
+                            title={gt`Pop out to window (or drag tab out)`}
+                            onClick={() => handlePopOutTab(tab)}
+                            className="hidden size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground group-hover/tab:inline-flex"
+                          >
+                            <ExternalLinkIcon className="size-2.5" aria-hidden />
+                          </button>
+                        ) : null}
+                        {tabs.length > 1 ? (
+                          <button
+                            type="button"
+                            aria-label={gt`Close tab ${{ title: liveTitle }}`}
+                            title={gt`Close tab (⌘W)`}
+                            onClick={() => handleCloseTab(tab)}
+                            className={cn(
+                              "inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground",
+                              isActive
+                                ? "opacity-70 hover:opacity-100"
+                                : "opacity-0 group-hover/tab:opacity-100",
+                            )}
+                          >
+                            <XIcon className="size-3" aria-hidden />
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </>
+                );
+              })()}
             </div>
           </div>
         );

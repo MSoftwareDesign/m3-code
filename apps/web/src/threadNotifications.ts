@@ -21,6 +21,10 @@ const VALID_COMPLETION_SOUNDS: ReadonlySet<string> = new Set([
 ]);
 const completionSoundListeners = new Set<() => void>();
 
+export function isCompletionSound(value: unknown): value is CompletionSound {
+  return typeof value === "string" && VALID_COMPLETION_SOUNDS.has(value);
+}
+
 function readStoredCompletionSound(key = COMPLETION_SOUND_STORAGE_KEY): CompletionSound | null {
   if (typeof window === "undefined") return null;
   try {
@@ -244,38 +248,38 @@ function playSynthesizedCompletionSound(
   };
 
   if (sound === "pop") {
-    // Subtle, rounded bubble-pop inspired by Telegram Desktop's send/notification pop.
+    // Subtle, warm bubble-pop inspired by Telegram Desktop's message pop.
     const filter = context.createBiquadFilter();
     filter.type = "lowpass";
-    filter.frequency.setValueAtTime(1600, now);
-    filter.Q.setValueAtTime(1.2, now);
+    filter.frequency.setValueAtTime(1850, now);
+    filter.Q.setValueAtTime(1.1, now);
     filter.connect(context.destination);
 
     const osc = context.createOscillator();
     const gain = context.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(260, now);
-    osc.frequency.exponentialRampToValueAtTime(720, now + 0.052);
+    osc.frequency.setValueAtTime(280, now);
+    osc.frequency.exponentialRampToValueAtTime(780, now + 0.056);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.32, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.078);
+    gain.gain.linearRampToValueAtTime(0.42, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.088);
     osc.connect(gain);
     gain.connect(filter);
     osc.start(now);
-    osc.stop(now + 0.09);
+    osc.stop(now + 0.1);
 
     const overtone = context.createOscillator();
     const overtoneGain = context.createGain();
     overtone.type = "sine";
-    overtone.frequency.setValueAtTime(520, now);
-    overtone.frequency.exponentialRampToValueAtTime(1180, now + 0.045);
+    overtone.frequency.setValueAtTime(560, now);
+    overtone.frequency.exponentialRampToValueAtTime(1260, now + 0.048);
     overtoneGain.gain.setValueAtTime(0.0001, now);
-    overtoneGain.gain.linearRampToValueAtTime(0.075, now + 0.004);
-    overtoneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+    overtoneGain.gain.linearRampToValueAtTime(0.11, now + 0.004);
+    overtoneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
     overtone.connect(overtoneGain);
     overtoneGain.connect(filter);
     overtone.start(now);
-    overtone.stop(now + 0.07);
+    overtone.stop(now + 0.08);
     return 0.12;
   }
   if (sound === "glass") {
@@ -330,25 +334,57 @@ function playFallbackAudioElement(url: string): void {
   }
 }
 
+const windowAudioContexts = new WeakMap<Window, AudioContext>();
+
+function resolvePreviewAudioContext(targetWindow?: Window): AudioContext | undefined {
+  if (targetWindow && targetWindow !== window && !targetWindow.closed) {
+    const AudioCtx = (targetWindow as Window & { AudioContext?: typeof AudioContext }).AudioContext;
+    if (typeof AudioCtx === "function") {
+      let ctx = windowAudioContexts.get(targetWindow);
+      if (!ctx || ctx.state === "closed") {
+        ctx = new AudioCtx();
+        windowAudioContexts.set(targetWindow, ctx);
+      }
+      return ctx;
+    }
+  }
+  unlockNotificationAudio();
+  return audioContext;
+}
+
 export async function previewCompletionSound(
   sound: CompletionSound,
   kind: "completion" | "input" = "completion",
+  targetWindow?: Window,
 ) {
-  unlockNotificationAudio();
-  if (!audioContext) {
+  const context = resolvePreviewAudioContext(targetWindow);
+  if (!context) {
     if (sound === "default") playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
     return;
   }
-  if (audioContext.state !== "running") {
+  if (context.state !== "running") {
     try {
-      await audioContext.resume();
+      await context.resume();
     } catch {
       if (sound === "default")
         playFallbackAudioElement(kind === "input" ? inputUrl : completionUrl);
       return;
     }
   }
-  await playNotificationSound(kind, () => true, sound);
+  if (sound !== "default") {
+    playSynthesizedCompletionSound(context, sound);
+    return;
+  }
+  const url = kind === "input" ? inputUrl : completionUrl;
+  try {
+    const buffer = await loadNotificationBuffer(context, url);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start();
+  } catch {
+    playFallbackAudioElement(url);
+  }
 }
 
 export async function playNotificationSound(

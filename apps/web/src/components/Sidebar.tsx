@@ -332,6 +332,7 @@ import {
 } from "./sidebar/SidebarProjectFolderHeader";
 import {
   clearDropEdgeAttribute,
+  DEFAULT_SPECIAL_FOLDER_PLACEMENT,
   dedupeScratchProjectGroups,
   EMPTY_STRING_ARRAY,
   EMPTY_STRING_RECORD,
@@ -349,10 +350,11 @@ import {
   orderFoldersWithPinnedScratch,
   reorderKeysByPlacement,
   SidebarManualSortModeSchema,
+  SPECIAL_FOLDER_PLACEMENT_SCHEMA,
+  SPECIAL_FOLDER_PLACEMENT_STORAGE_KEY,
   startFolderPointerDrag,
   type SidebarManualSortMode,
   type SpecialArchivePlacement,
-  type SpecialInstantPlacement,
 } from "./sidebar/sidebarFolderOrder";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ProjectIconPickerDialog } from "./settings/ProjectIconPickerDialog";
@@ -494,14 +496,6 @@ interface ChatGptArchiveFolder {
 
 const ARCHIVE_FOLDERS = chatGptArchiveFolders as readonly ChatGptArchiveFolder[];
 
-const SPECIAL_FOLDER_PLACEMENT_SCHEMA = Schema.Struct({
-  instant: Schema.Literals(["top", "bottom"]),
-  archive: Schema.Literals(["bottom", "top", "sorted"]),
-});
-const DEFAULT_SPECIAL_FOLDER_PLACEMENT: {
-  readonly instant: SpecialInstantPlacement;
-  readonly archive: SpecialArchivePlacement;
-} = { instant: "top", archive: "bottom" };
 const INSTANT_ICON_SCHEMA = Schema.NullOr(ProjectIconOverride);
 
 const inboxReturns = createInboxReturnTracker();
@@ -1336,7 +1330,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     SidebarManualSortModeSchema,
   );
   const [specialFolderPlacement, setSpecialFolderPlacement] = useLocalStorage(
-    "m3:sidebar:special-placement",
+    SPECIAL_FOLDER_PLACEMENT_STORAGE_KEY,
     DEFAULT_SPECIAL_FOLDER_PLACEMENT,
     SPECIAL_FOLDER_PLACEMENT_SCHEMA,
   );
@@ -1984,16 +1978,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const browserTabs = useChatTabsStore((state) => state.tabs);
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
-    // Map ⌘1–⌘9 badges directly to open browser tabs so sidebar rows match tab numbers.
+    // Map ⌘1–⌘9 badges directly to open browser tabs so sidebar rows match tab numbers
+    // (⌘1–⌘8 for tabs 1..8, and ⌘9 for the last tab when 9+ tabs are open).
     if (browserTabs.length > 0) {
-      for (let index = 0; index < Math.min(9, browserTabs.length); index += 1) {
+      const prefix =
+        typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+";
+      for (let index = 0; index < Math.min(8, browserTabs.length); index += 1) {
         const tab = browserTabs[index];
         if (!tab) continue;
         const jumpCommand = threadJumpCommandForIndex(index);
         const label =
           (jumpCommand && shortcutLabelForCommand(keybindings, jumpCommand)) ||
-          `${typeof navigator !== "undefined" && isMacPlatform(navigator.platform) ? "⌘" : "Ctrl+"}${index + 1}`;
+          `${prefix}${index + 1}`;
         mapping.set(tab.key, label);
+      }
+      if (browserTabs.length >= 9) {
+        const lastTab = browserTabs[browserTabs.length - 1];
+        if (lastTab) {
+          const jumpCommand = threadJumpCommandForIndex(8);
+          const label =
+            (jumpCommand && shortcutLabelForCommand(keybindings, jumpCommand)) || `${prefix}9`;
+          mapping.set(lastTab.key, label);
+        }
       }
       return mapping;
     }
@@ -4135,6 +4141,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "change-icon", label: gt`Change icon…` },
+              ...(instantFolderIcon ? [{ id: "clear-icon", label: gt`Remove icon` }] : []),
               {
                 id: "toggle-placement",
                 label:
@@ -4148,6 +4155,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (clicked._tag === "Failure") return;
         if (clicked.value === "change-icon") {
           setInstantIconPickerOpen(true);
+        } else if (clicked.value === "clear-icon") {
+          setInstantFolderIcon(null);
         } else if (clicked.value === "toggle-placement") {
           setSpecialFolderPlacement((current) => ({
             ...current,
