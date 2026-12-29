@@ -32,6 +32,7 @@ interface Rooms {
   colors: Record<string, Record<string, number>>;
   participantId: string;
   view: View | null;
+  sharedOnly: boolean;
   issue: boolean;
   detail: string;
   driveEmail: string;
@@ -187,6 +188,7 @@ export const useRooms = create<Rooms>(() => ({
   folder: null,
   entries: [],
   view: null,
+  sharedOnly: false,
   detail: "",
   driveEmail: "",
   attachments: [],
@@ -197,6 +199,10 @@ export const useRooms = create<Rooms>(() => ({
 
 export function openRooms(view: View | null) {
   useRooms.setState({ view });
+}
+
+export function setSharedOnlyFilter(sharedOnly: boolean) {
+  useRooms.setState({ sharedOnly });
 }
 
 export function saveRooms(
@@ -340,6 +346,14 @@ export function useSharedSourceThreadIds() {
     Object.entries(members).flatMap(([roomId, m]) =>
       ignored.includes(roomId) ? [] : Object.values(m.sources ?? {}),
     ),
+  );
+}
+
+export function useSharedProjectIds() {
+  const members = useRooms((s) => s.memberships);
+  const ignored = useRooms((s) => s.ignored);
+  return new Set(
+    Object.entries(members).flatMap(([roomId, m]) => (ignored.includes(roomId) ? [] : [m.project])),
   );
 }
 

@@ -1,5 +1,11 @@
 import { SharedRooms, SharedRows } from "./rooms/SharedRooms";
-import { openRooms, useRooms, useGroupThreadIds, useSharedSourceThreadIds } from "./rooms/rooms";
+import {
+  openRooms,
+  useRooms,
+  useGroupThreadIds,
+  useSharedProjectIds,
+  useSharedSourceThreadIds,
+} from "./rooms/rooms";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -1559,6 +1565,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const shells = useQuietThreadShells(isSearchingThreads);
   const groupThreads = useGroupThreadIds();
   const sharedSourceThreads = useSharedSourceThreadIds();
+  const sharedProjectIds = useSharedProjectIds();
+  const sharedOnly = useRooms((s) => s.sharedOnly);
   const rawThreads =
     groupThreads.size === 0 && sharedSourceThreads.size === 0
       ? shells
@@ -4459,7 +4467,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               onClearSearch={clearThreadSearch}
             />
             <SharedRooms />
-            {specialFolderPlacement.instant === "top" && instantFolderItems ? (
+            {!sharedOnly && specialFolderPlacement.instant === "top" && instantFolderItems ? (
               <ul className="mt-1.5 flex flex-col gap-0.5">{instantFolderItems}</ul>
             ) : null}
           </SidebarGroup>
@@ -4875,6 +4883,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
                         for (const folder of projectFolders) {
+                          if (
+                            sharedOnly &&
+                            (folder.group.environmentId !== primaryEnvironmentId ||
+                              !sharedProjectIds.has(folder.group.id))
+                          ) {
+                            continue;
+                          }
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
                           const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           const defaultFolderLabel = folder.label ?? folder.group.displayName;

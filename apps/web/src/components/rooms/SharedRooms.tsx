@@ -64,6 +64,7 @@ import {
   leaveRoom,
   invites,
   saveRooms,
+  setSharedOnlyFilter,
   roomRequest,
   sharedContext,
   createEntry,
@@ -177,18 +178,34 @@ export function SharedRooms() {
   const count = invites(state).filter((e) => !state.memberships[e.id]).length;
   return (
     <>
-      <button
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-accent"
-        onClick={() => openRooms({ page: "inbox" })}
-      >
-        <UsersIcon className="size-4" />
-        {gt`Shared with me`}
-        {count > 0 ? (
+      {count > 0 ? (
+        <button
+          className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-accent"
+          onClick={() => openRooms({ page: "inbox" })}
+        >
+          <UsersIcon className="size-4 text-primary" />
+          <span className="truncate">{gt`Shared invitations`}</span>
           <span className="ms-auto rounded-full bg-primary px-2 text-xs text-primary-foreground">
             {count}
           </span>
-        ) : null}
-      </button>
+        </button>
+      ) : null}
+      {state.sharedOnly ? (
+        <div className="mt-1 flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5 font-medium text-primary">
+            <UsersIcon className="size-3.5 shrink-0" />
+            <span className="truncate">{gt`Shared with me`}</span>
+          </span>
+          <button
+            type="button"
+            aria-label={gt`Clear shared filter`}
+            className="rounded-sm p-0.5 text-primary hover:bg-primary/15"
+            onClick={() => setSharedOnlyFilter(false)}
+          >
+            <XIcon className="size-3" />
+          </button>
+        </div>
+      ) : null}
       <GroupTransfers env={env} />
       {state.view ? (
         <RoomDialog key={JSON.stringify([state.folder, state.name])} env={env} />

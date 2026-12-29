@@ -6,7 +6,8 @@ import type {
   ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { CheckIcon, FolderIcon, FolderPlusIcon, SettingsIcon } from "lucide-react";
+import { CheckIcon, FolderIcon, FolderPlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
+import { invites, openRooms, setSharedOnlyFilter, useRooms } from "../rooms/rooms";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -104,6 +105,9 @@ export function SidebarProjectScopeMenu({
   const hasPopupContent = menuState.open || popupMounted;
   const baseFilter = ComboboxPrimitive.useFilter();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
+  const sharedOnly = useRooms((s) => s.sharedOnly);
+  const inviteCount = useRooms((s) => invites(s).filter((e) => !s.memberships[e.id]).length);
+  const driveConnected = useRooms((s) => Boolean(s.folder));
   const combobox = useVirtualizedCombobox();
   // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
   const suppressNextScopeChangeRef = useRef(false);
@@ -440,6 +444,38 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
+        {window.desktopBridge?.sharedRooms ? (
+          <div className="flex items-center gap-1 border-t p-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSharedOnlyFilter(!sharedOnly);
+                dispatchMenu({ type: "open-changed", open: false });
+              }}
+              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+            >
+              <UsersIcon className="size-4 shrink-0 text-primary" />
+              <span className="truncate">{gt`Shared with me`}</span>
+              {sharedOnly ? <CheckIcon className="ms-auto size-3.5 shrink-0 text-primary" /> : null}
+            </button>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                dispatchMenu({ type: "open-changed", open: false });
+                openRooms({ page: "inbox" });
+              }}
+            >
+              {driveConnected ? gt`Manage` : gt`Setup`}
+              {inviteCount > 0 ? (
+                <span className="ms-1 rounded-full bg-primary px-1.5 text-2xs text-primary-foreground">
+                  {inviteCount}
+                </span>
+              ) : null}
+            </Button>
+          </div>
+        ) : null}
       </ComboboxPopup>
     </Combobox>
   );
