@@ -103,7 +103,7 @@ function formatReleaseNotesForDialog(
       if (intro.length > 0) lines.push(intro);
     }
   }
-  return lines.length > 0 ? lines.join("\n") : null;
+  return lines.length > 0 ? lines.join("\n\n") : null;
 }
 
 const checkForUpdatesFromMenu = Effect.gen(function* () {

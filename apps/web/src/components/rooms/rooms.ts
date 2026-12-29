@@ -23,6 +23,7 @@ type Membership = {
   sources: Record<string, ThreadId>;
 };
 type View = { page: "inbox" } | { page: "share"; project: ProjectId; thread?: ThreadId };
+export type SharedSidebarFilter = "all" | "personal" | "shared";
 interface Rooms {
   folder: string | null;
   entries: readonly RoomEntry[];
@@ -33,6 +34,7 @@ interface Rooms {
   participantId: string;
   view: View | null;
   sharedOnly: boolean;
+  sharedFilter: SharedSidebarFilter;
   issue: boolean;
   detail: string;
   driveEmail: string;
@@ -189,6 +191,7 @@ export const useRooms = create<Rooms>(() => ({
   entries: [],
   view: null,
   sharedOnly: false,
+  sharedFilter: "all",
   detail: "",
   driveEmail: "",
   attachments: [],
@@ -201,8 +204,94 @@ export function openRooms(view: View | null) {
   useRooms.setState({ view });
 }
 
+export function setSharedFilter(sharedFilter: SharedSidebarFilter) {
+  useRooms.setState({ sharedFilter, sharedOnly: sharedFilter === "shared" });
+}
+
 export function setSharedOnlyFilter(sharedOnly: boolean) {
-  useRooms.setState({ sharedOnly });
+  setSharedFilter(sharedOnly ? "shared" : "all");
+}
+
+export interface SharedChatSearchHit {
+  readonly room: string;
+  readonly chat: string;
+  readonly title: string;
+  readonly roomTitle: string;
+  readonly isSide: boolean;
+  readonly at: number;
+}
+
+/**
+ * Searches active (non-ignored) shared chats and side chats by chat title, shared project name,
+ * or message content so sidebar Search finds shared chats alongside local threads.
+ */
+export function searchSharedChats(
+  state: Pick<Rooms, "entries" | "memberships" | "ignored">,
+  rawQuery: string,
+): SharedChatSearchHit[] {
+  const query = rawQuery.trim().toLowerCase();
+  if (!query) return [];
+  const terms = query.split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [];
+
+  const latestAtByKey = new Map<string, number>();
+  const textByKey = new Map<string, string[]>();
+  for (const entry of state.entries) {
+    const key = `${entry.room}:${entry.chat}`;
+    const prev = latestAtByKey.get(key) ?? 0;
+    if (entry.at > prev) latestAtByKey.set(key, entry.at);
+    if (entry.kind === "message" || entry.kind === "reply" || entry.kind === "side") {
+      const list = textByKey.get(key);
+      if (list) list.push(entry.text);
+      else textByKey.set(key, [entry.text]);
+    }
+  }
+
+  const hits: SharedChatSearchHit[] = [];
+  for (const invite of state.entries) {
+    if (invite.kind !== "invite") continue;
+    if (state.ignored.includes(invite.id)) continue;
+    if (!state.memberships[invite.id]) continue;
+    const roomTitle = invite.text || "Shared project";
+
+    for (const chat of invite.chats ?? []) {
+      const key = `${invite.id}:${chat.id}`;
+      const haystack = [chat.title, roomTitle, ...(textByKey.get(key) ?? [])]
+        .join(" ")
+        .toLowerCase();
+      if (terms.every((term) => haystack.includes(term))) {
+        hits.push({
+          room: invite.id,
+          chat: chat.id,
+          title: chat.title,
+          roomTitle,
+          isSide: false,
+          at: latestAtByKey.get(key) ?? invite.at,
+        });
+      }
+    }
+
+    for (const entry of state.entries) {
+      if (entry.room !== invite.id || entry.kind !== "side" || entry.chat !== entry.id) continue;
+      const key = `${invite.id}:${entry.id}`;
+      const haystack = [entry.text, roomTitle, ...(textByKey.get(key) ?? [])]
+        .join(" ")
+        .toLowerCase();
+      if (terms.every((term) => haystack.includes(term))) {
+        hits.push({
+          room: invite.id,
+          chat: entry.id,
+          title: entry.text,
+          roomTitle,
+          isSide: true,
+          at: latestAtByKey.get(key) ?? entry.at,
+        });
+      }
+    }
+  }
+
+  hits.sort((a, b) => b.at - a.at || a.title.localeCompare(b.title));
+  return hits;
 }
 
 export function saveRooms(

@@ -15,7 +15,7 @@ export class DriveError extends Schema.TaggedError<DriveError>()("DriveError", {
     return new DriveError({ message });
   }
 }
-const scope = "https://www.googleapis.com/auth/drive.file";
+const scope = "https://www.googleapis.com/auth/drive";
 type Client = { client_id: string; client_secret: string };
 type Session = Client & { refresh_token: string; account: string; email: string };
 const location = () => NodePath.join(Electron.app.getPath("userData"), "m3-drive.bin");
@@ -142,8 +142,13 @@ async function exchange(fields: Record<string, string>) {
     refresh_token?: string;
     scope?: string;
   };
-  if (!token.access_token || (token.scope && token.scope !== scope))
-    throw DriveError.fromMessage("Unexpected Google Drive permission.");
+  if (!token.access_token) throw DriveError.fromMessage("Unexpected Google Drive permission.");
+  if (token.scope && !token.scope.split(/\s+/).includes(scope)) {
+    needsSignIn = true;
+    throw DriveError.fromMessage(
+      "Google Drive sharing permissions were updated. Click Reconnect Google Drive once to see shared folders.",
+    );
+  }
   access = {
     token: token.access_token,
     expires: performance.now() + 1000 * token.expires_in - 60000,

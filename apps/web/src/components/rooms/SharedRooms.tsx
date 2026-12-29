@@ -64,7 +64,9 @@ import {
   leaveRoom,
   invites,
   saveRooms,
-  setSharedOnlyFilter,
+  searchSharedChats,
+  setSharedFilter,
+  type SharedSidebarFilter,
   roomRequest,
   sharedContext,
   createEntry,
@@ -105,9 +107,11 @@ export function SharedBadge({ project, thread }: { project?: ProjectId; thread?:
 export function SharedRows({ project, mode }: { project: ProjectId; mode: SidebarManualSortMode }) {
   const openChat = useOpenSharedChat();
   const pathname = useLocation({ select: (l) => l.pathname });
+  const sharedFilter = useRooms((s) => s.sharedFilter);
   const memberships = useRooms((s) => s.memberships);
   const ignored = useRooms((s) => s.ignored);
   const entries = useRooms((s) => s.entries);
+  if (sharedFilter === "personal") return null;
   if (!Object.values(memberships).some((m) => m.project === project)) return null;
   const recent = new Map<string, number>();
   if (mode === "newest" || mode === "oldest")
@@ -153,11 +157,63 @@ export function SharedRows({ project, mode }: { project: ProjectId; mode: Sideba
     </li>
   ));
 }
+export function SharedSearchResults({ query }: { readonly query: string }) {
+  const gt = useGT();
+  const openChat = useOpenSharedChat();
+  const pathname = useLocation({ select: (l) => l.pathname });
+  const sharedFilter = useRooms((s) => s.sharedFilter);
+  const entries = useRooms((s) => s.entries);
+  const memberships = useRooms((s) => s.memberships);
+  const ignored = useRooms((s) => s.ignored);
+  if (sharedFilter === "personal") return null;
+  const hits = searchSharedChats({ entries, memberships, ignored }, query);
+  if (hits.length === 0) {
+    if (sharedFilter === "shared") {
+      return (
+        <p role="status" className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground">
+          {gt`No shared chats found`}
+        </p>
+      );
+    }
+    return null;
+  }
+  return (
+    <div className="mb-1.5" data-testid="sidebar-shared-search-results">
+      <div className="px-2 pb-1 text-2xs font-medium text-muted-foreground">
+        {gt`Shared chats (${hits.length})`}
+      </div>
+      <ul className="flex flex-col gap-px">
+        {hits.map((hit) => (
+          <li key={`shared-search:${hit.room}:${hit.chat}`} className="list-none">
+            <button
+              type="button"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent aria-[current=page]:bg-accent"
+              aria-current={
+                pathname === "/shared/" + hit.room + "/" + hit.chat ? "page" : undefined
+              }
+              onClick={() => openChat(hit.room, hit.chat)}
+            >
+              <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-foreground">{hit.title}</span>
+                <span className="block truncate text-2xs text-muted-foreground">
+                  {hit.roomTitle}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function SharedRooms() {
   const gt = useGT();
   const state = useRooms();
   const env = usePrimaryEnvironmentId();
   const enabled = !!window.desktopBridge?.sharedRooms;
+  const [connectingDrive, setConnectingDrive] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the desktop folder only while connected
   useEffect(() => {
     if (!enabled) return;
@@ -175,35 +231,141 @@ export function SharedRooms() {
     };
   }, [enabled, state.folder, state.driveEmail]);
   if (!enabled || !env) return null;
-  const count = invites(state).filter((e) => !state.memberships[e.id]).length;
+  const inviteCount = invites(state).filter((e) => !state.memberships[e.id]).length;
+  const activeSharedCount = Object.entries(state.memberships).filter(
+    ([id]) => !state.ignored.includes(id),
+  ).length;
+  const filterTabs: readonly [SharedSidebarFilter, string][] = [
+    ["all", gt`All`],
+    ["personal", gt`Personal`],
+    ["shared", gt`Shared`],
+  ];
+  const connectOrReconnectDrive = async () => {
+    if (connectingDrive) return;
+    setConnectingDrive(true);
+    try {
+      await roomRequest({ action: "drive" });
+    } catch {
+    } finally {
+      setConnectingDrive(false);
+    }
+  };
   return (
     <>
-      {count > 0 ? (
+      <div
+        role="tablist"
+        aria-label={gt`Filter chats by sharing`}
+        data-testid="sidebar-shared-filter-bar"
+        className="mt-1.5 flex items-center gap-1"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md border border-sidebar-border/80 bg-sidebar-accent/40 p-0.5">
+          {filterTabs.map(([value, label]) => {
+            const active = state.sharedFilter === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`sidebar-filter-${value}`}
+                onClick={() => setSharedFilter(value)}
+                className={`inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 rounded-sm px-1.5 py-1 text-2xs font-medium transition-colors ${
+                  active
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-sidebar-muted-foreground hover:text-sidebar-foreground"
+                }`}
+              >
+                <span className="truncate">{label}</span>
+                {value === "shared" && inviteCount > 0 ? (
+                  <span className="inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold text-primary-foreground">
+                    {inviteCount}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
         <button
-          className="mt-1 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground hover:bg-accent"
+          type="button"
+          aria-label={gt`Manage shared Drive & invitations`}
+          title={gt`Shared Drive & invitations`}
+          data-testid="sidebar-shared-manage-btn"
+          onClick={() => openRooms({ page: "inbox" })}
+          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+        >
+          <SettingsIcon className="size-3.5" aria-hidden />
+        </button>
+      </div>
+      {inviteCount > 0 ? (
+        <button
+          type="button"
+          className="mt-1 flex w-full cursor-pointer items-center gap-2 rounded-md border border-primary/25 bg-primary/8 px-2 py-1.5 text-xs font-medium text-sidebar-foreground hover:bg-primary/15"
           onClick={() => openRooms({ page: "inbox" })}
         >
-          <UsersIcon className="size-4 text-primary" />
+          <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
           <span className="truncate">{gt`Shared invitations`}</span>
-          <span className="ms-auto rounded-full bg-primary px-2 text-xs text-primary-foreground">
-            {count}
+          <span className="ms-auto rounded-full bg-primary px-1.5 text-2xs text-primary-foreground">
+            {inviteCount}
           </span>
         </button>
       ) : null}
-      {state.sharedOnly ? (
-        <div className="mt-1 flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-xs">
-          <span className="flex min-w-0 items-center gap-1.5 font-medium text-primary">
-            <UsersIcon className="size-3.5 shrink-0" />
-            <span className="truncate">{gt`Shared with me`}</span>
-          </span>
-          <button
-            type="button"
-            aria-label={gt`Clear shared filter`}
-            className="rounded-sm p-0.5 text-primary hover:bg-primary/15"
-            onClick={() => setSharedOnlyFilter(false)}
+      {state.sharedFilter === "shared" && !state.folder ? (
+        <div
+          data-testid="sidebar-shared-connect-card"
+          className="mt-1.5 space-y-2 rounded-lg border border-sidebar-border bg-sidebar-accent/30 p-2.5 text-xs"
+        >
+          <p className="leading-snug text-sidebar-muted-foreground">
+            {gt`Connect Google Drive to see shared projects and chats synced with collaborators.`}
+          </p>
+          <Button
+            size="xs"
+            className="w-full"
+            disabled={connectingDrive}
+            onClick={() => void connectOrReconnectDrive()}
           >
-            <XIcon className="size-3" />
-          </button>
+            {connectingDrive ? gt`Waiting for Google…` : gt`Connect Google Drive`}
+          </Button>
+        </div>
+      ) : null}
+      {state.sharedFilter === "shared" && state.folder && state.issue ? (
+        <div
+          data-testid="sidebar-shared-reconnect-card"
+          className="mt-1.5 space-y-2 rounded-lg border border-destructive/30 bg-destructive/10 p-2.5 text-xs"
+        >
+          <p className="leading-snug text-destructive">{state.detail}</p>
+          <Button
+            size="xs"
+            className="w-full"
+            disabled={connectingDrive}
+            onClick={() => void connectOrReconnectDrive()}
+          >
+            {connectingDrive ? gt`Waiting for Google…` : gt`Reconnect Google Drive`}
+          </Button>
+        </div>
+      ) : null}
+      {state.sharedFilter === "shared" &&
+      state.folder &&
+      !state.issue &&
+      activeSharedCount === 0 &&
+      inviteCount === 0 ? (
+        <div
+          data-testid="sidebar-shared-empty-card"
+          className="mt-1.5 space-y-1.5 rounded-lg border border-sidebar-border bg-sidebar-accent/25 p-2.5 text-xs text-sidebar-muted-foreground"
+        >
+          <p className="font-medium text-sidebar-foreground">{gt`No shared chats yet`}</p>
+          <p className="leading-snug">
+            {state.driveEmail
+              ? gt`Ask a collaborator to share a project folder with ${state.driveEmail}, or right-click any project to share it.`
+              : gt`Right-click any project to share it, or open Manage to check invitations.`}
+          </p>
+          <Button
+            size="xs"
+            variant="outline"
+            className="w-full"
+            onClick={() => openRooms({ page: "inbox" })}
+          >
+            {gt`Open Sharing & Invitations`}
+          </Button>
         </div>
       ) : null}
       <GroupTransfers env={env} />
@@ -720,7 +882,13 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
   const selfName = resolveDisplayName(s.name, s.driveEmail) || gt`You`;
   const participants = new Map<
     string,
-    { key: string; author: string; model: string; preferredColor?: number | undefined; isSelf: boolean }
+    {
+      key: string;
+      author: string;
+      model: string;
+      preferredColor?: number | undefined;
+      isSelf: boolean;
+    }
   >();
   participants.set(s.participantId, {
     key: s.participantId,
@@ -1347,9 +1515,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
               </SharedTooltipTrigger>
             ) : null}
             <SharedTooltipTrigger
-              render={
-                <Button size="xs" variant="outline" onClick={() => run(branch)} />
-              }
+              render={<Button size="xs" variant="outline" onClick={() => run(branch)} />}
               label={gt`Copy this shared chat into a new private draft on your Mac`}
             >
               {gt`Branch to local draft`}

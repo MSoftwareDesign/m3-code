@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CheckIcon, FolderIcon, FolderPlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
-import { invites, openRooms, setSharedOnlyFilter, useRooms } from "../rooms/rooms";
+import { invites, openRooms, setSharedFilter, useRooms } from "../rooms/rooms";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -105,7 +105,8 @@ export function SidebarProjectScopeMenu({
   const hasPopupContent = menuState.open || popupMounted;
   const baseFilter = ComboboxPrimitive.useFilter();
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
-  const sharedOnly = useRooms((s) => s.sharedOnly);
+  const sharedFilter = useRooms((s) => s.sharedFilter);
+  const sharedOnly = sharedFilter === "shared";
   const inviteCount = useRooms((s) => invites(s).filter((e) => !s.memberships[e.id]).length);
   const driveConnected = useRooms((s) => Boolean(s.folder));
   const combobox = useVirtualizedCombobox();
@@ -449,7 +450,7 @@ export function SidebarProjectScopeMenu({
             <button
               type="button"
               onClick={() => {
-                setSharedOnlyFilter(!sharedOnly);
+                setSharedFilter(sharedOnly ? "all" : "shared");
                 dispatchMenu({ type: "open-changed", open: false });
               }}
               className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"

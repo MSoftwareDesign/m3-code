@@ -1,6 +1,7 @@
-import { SharedRooms, SharedRows } from "./rooms/SharedRooms";
+import { SharedRooms, SharedRows, SharedSearchResults } from "./rooms/SharedRooms";
 import {
   openRooms,
+  searchSharedChats,
   useRooms,
   useGroupThreadIds,
   useSharedProjectIds,
@@ -1566,7 +1567,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const groupThreads = useGroupThreadIds();
   const sharedSourceThreads = useSharedSourceThreadIds();
   const sharedProjectIds = useSharedProjectIds();
-  const sharedOnly = useRooms((s) => s.sharedOnly);
+  const sharedFilter = useRooms((s) => s.sharedFilter);
+  const sharedOnly = sharedFilter === "shared";
+  const sharedSearchHitsCount = useRooms((s) =>
+    isSearchingThreads &&
+    s.sharedFilter !== "personal" &&
+    Boolean(window.desktopBridge?.sharedRooms)
+      ? searchSharedChats(s, threadSearchQuery).length
+      : 0,
+  );
   const rawThreads =
     groupThreads.size === 0 && sharedSourceThreads.size === 0
       ? shells
@@ -4475,87 +4484,99 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       >
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
-            threadSearchResults.length > 0 ? (
-              <DndContext
-                sensors={dndSensors}
-                autoScroll={false}
-                onDragStart={(event) => {
-                  contextDragKeyRef.current = String(event.active.id);
-                }}
-              >
-                <ul
-                  ref={searchResultsListRef}
-                  id="sidebar-thread-search-results"
-                  role="listbox"
-                  aria-label={gt`Thread search results`}
-                  className="flex flex-col gap-px"
-                >
-                  {threadSearchResults.map((thread, index) => {
-                    const threadKey = scopedThreadKey(
-                      scopeThreadRef(thread.environmentId, thread.id),
-                    );
-                    const isHighlighted = activeSearchResultIndex === index;
-                    return (
-                      <SidebarSearchResultRow
-                        isSettled={settledThreadKeys.has(threadKey)}
-                        key={threadKey}
-                        thread={thread}
-                        project={
-                          projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
-                        }
-                        projectIconFallbacks={projectIconFallbacksByKey.get(
-                          `${thread.environmentId}:${thread.projectId}`,
-                        )}
-                        projectDisplayName={
-                          projectDisplayNameByKey.get(
-                            `${thread.environmentId}:${thread.projectId}`,
-                          ) ?? null
-                        }
-                        environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
-                        environmentMachine={
-                          environmentMachineById.get(thread.environmentId) ?? "server"
-                        }
-                        providerEntryByInstanceId={
-                          providerEntriesByEnvironment.get(thread.environmentId) ??
-                          EMPTY_PROVIDER_ENTRIES
-                        }
-                        isHighlighted={isHighlighted}
-                        scrollIntoView={isHighlighted && scrollActiveSearchResult}
-                        isRouteActive={routeRowThreadKey === threadKey}
-                        resultId={threadSearchResultId(index)}
-                        searchMatch={
-                          threadSearchMatchByKey.get(
-                            threadSearchMatchKey({
-                              environmentId: thread.environmentId,
-                              threadId: thread.id,
-                            }),
-                          ) ?? null
-                        }
-                        searchQuery={threadSearchQuery}
-                        searchMatchQuery={threadSearch.query}
-                        onHighlight={() => {
-                          setScrollActiveSearchResult(false);
-                          setActiveSearchResultIndex(index);
-                        }}
-                        onSelect={() => selectThreadSearchResult(thread)}
-                        onContextMenu={handleSearchResultContextMenu}
-                        onFileDropThreads={handleThreadFileDrop}
-                      />
-                    );
-                  })}
-                </ul>
-              </DndContext>
+            sharedOnly ? (
+              <SharedSearchResults query={threadSearchQuery} />
             ) : (
-              <p
-                role="status"
-                className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
-              >
-                {threadSearch.isPending
-                  ? gt`Searching thread messages…`
-                  : threadSearch.failed
-                    ? gt`Couldn't search thread messages`
-                    : gt`No threads found`}
-              </p>
+              <>
+                {window.desktopBridge?.sharedRooms && sharedFilter !== "personal" ? (
+                  <SharedSearchResults query={threadSearchQuery} />
+                ) : null}
+                {threadSearchResults.length > 0 ? (
+                  <DndContext
+                    sensors={dndSensors}
+                    autoScroll={false}
+                    onDragStart={(event) => {
+                      contextDragKeyRef.current = String(event.active.id);
+                    }}
+                  >
+                    <ul
+                      ref={searchResultsListRef}
+                      id="sidebar-thread-search-results"
+                      role="listbox"
+                      aria-label={gt`Thread search results`}
+                      className="flex flex-col gap-px"
+                    >
+                      {threadSearchResults.map((thread, index) => {
+                        const threadKey = scopedThreadKey(
+                          scopeThreadRef(thread.environmentId, thread.id),
+                        );
+                        const isHighlighted = activeSearchResultIndex === index;
+                        return (
+                          <SidebarSearchResultRow
+                            isSettled={settledThreadKeys.has(threadKey)}
+                            key={threadKey}
+                            thread={thread}
+                            project={
+                              projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ??
+                              null
+                            }
+                            projectIconFallbacks={projectIconFallbacksByKey.get(
+                              `${thread.environmentId}:${thread.projectId}`,
+                            )}
+                            projectDisplayName={
+                              projectDisplayNameByKey.get(
+                                `${thread.environmentId}:${thread.projectId}`,
+                              ) ?? null
+                            }
+                            environmentLabel={
+                              environmentLabelById.get(thread.environmentId) ?? null
+                            }
+                            environmentMachine={
+                              environmentMachineById.get(thread.environmentId) ?? "server"
+                            }
+                            providerEntryByInstanceId={
+                              providerEntriesByEnvironment.get(thread.environmentId) ??
+                              EMPTY_PROVIDER_ENTRIES
+                            }
+                            isHighlighted={isHighlighted}
+                            scrollIntoView={isHighlighted && scrollActiveSearchResult}
+                            isRouteActive={routeRowThreadKey === threadKey}
+                            resultId={threadSearchResultId(index)}
+                            searchMatch={
+                              threadSearchMatchByKey.get(
+                                threadSearchMatchKey({
+                                  environmentId: thread.environmentId,
+                                  threadId: thread.id,
+                                }),
+                              ) ?? null
+                            }
+                            searchQuery={threadSearchQuery}
+                            searchMatchQuery={threadSearch.query}
+                            onHighlight={() => {
+                              setScrollActiveSearchResult(false);
+                              setActiveSearchResultIndex(index);
+                            }}
+                            onSelect={() => selectThreadSearchResult(thread)}
+                            onContextMenu={handleSearchResultContextMenu}
+                            onFileDropThreads={handleThreadFileDrop}
+                          />
+                        );
+                      })}
+                    </ul>
+                  </DndContext>
+                ) : sharedSearchHitsCount === 0 ? (
+                  <p
+                    role="status"
+                    className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
+                  >
+                    {threadSearch.isPending
+                      ? gt`Searching thread messages…`
+                      : threadSearch.failed
+                        ? gt`Couldn't search thread messages`
+                        : gt`No threads found`}
+                  </p>
+                ) : null}
+              </>
             )
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
@@ -4883,10 +4904,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
                         for (const folder of projectFolders) {
+                          const isSharedFolder =
+                            folder.group.environmentId === primaryEnvironmentId &&
+                            sharedProjectIds.has(folder.group.id);
+                          if (sharedOnly && !isSharedFolder) {
+                            continue;
+                          }
                           if (
-                            sharedOnly &&
-                            (folder.group.environmentId !== primaryEnvironmentId ||
-                              !sharedProjectIds.has(folder.group.id))
+                            sharedFilter === "personal" &&
+                            isSharedFolder &&
+                            folder.allThreads.length === 0
                           ) {
                             continue;
                           }
@@ -4933,6 +4960,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           if (
                             !folder.collapsed &&
+                            sharedFilter !== "personal" &&
                             folder.group.environmentId === primaryEnvironmentId &&
                             window.desktopBridge?.sharedRooms
                           )
@@ -4946,6 +4974,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 project={folder.group.id}
                               />,
                             );
+                          if (sharedOnly) {
+                            continue;
+                          }
                           if (isArchiveFolder) {
                             if (!folder.collapsed) {
                               const archiveThreadById = new Map<string, EnvironmentThreadShell>(

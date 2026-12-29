@@ -74,7 +74,7 @@ export function DriveSettings() {
           ? gt`Revoke M3's Google Drive access? Shared copies and collaborators stay in Drive. Your previous Finder folder will be restored.`
           : email
             ? gt`Google Drive syncs shared messages and dropped files behind the scenes. Each person uses their own Mac and AI model. Only chats and files inside shared projects are uploaded.`
-            : gt`Sign in once in your browser with the Google account you want to share from. M3 only accesses folders it creates or you open with it. No Google Drive desktop app needed.`}
+            : gt`Sign in once in your browser with the Google account you want to share from. M3 only reads and writes M3 shared folders and files. No Google Drive desktop app needed.`}
       </p>
       <div className="space-y-1">
         <label className="block text-xs font-medium text-foreground">{gt`On-screen display name`}</label>
@@ -142,10 +142,10 @@ export function DriveSettings() {
             {gt`To join a shared project: ask the owner to share its Google Drive folder with your Gmail as Editor, then open Shared with me in M3 Code and wait about 15 seconds.`}
           </li>
           <li>
-            {gt`If Google shows "Error 403: access_denied": the app owner needs to open Google Cloud Console, go to OAuth consent screen / Audience, and either click Publish app or add your Gmail under Test users.`}
+            {gt`If Google shows "Error 403: access_denied" (app owner only): open Google Cloud Console → OAuth consent screen / Audience and click Publish app or add the collaborator's Gmail under Test users.`}
           </li>
           <li>
-            {gt`If Google asks you to sign in again every 7 days: the OAuth app is still in Testing mode. Switching it to Production keeps logins signed in permanently.`}
+            {gt`If Google asks you to sign in again every 7 days (app owner only): switch the OAuth app from Testing to Production so logins stay signed in permanently.`}
           </li>
         </ul>
         <a
@@ -154,7 +154,7 @@ export function DriveSettings() {
           rel="noreferrer"
           className="mt-2 inline-flex items-center gap-1 font-medium text-primary hover:underline"
         >
-          {gt`Open Google Auth Audience`}
+          {gt`Open Google Auth Audience (App owner only)`}
           <ExternalLinkIcon className="size-3" />
         </a>
       </details>
