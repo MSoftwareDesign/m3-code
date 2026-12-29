@@ -338,7 +338,9 @@ type LocalRequest<T> = T extends { folder: string } ? Omit<T, "folder"> : T;
 export async function roomRequest(input: LocalRequest<RoomRequest>) {
   const expected = useRooms.getState().folder;
   const request: RoomRequest =
-    "entry" in input || "room" in input ? { ...input, folder: expected ?? "" } : input;
+    "entry" in input || "room" in input || "link" in input
+      ? { ...input, folder: expected ?? "" }
+      : input;
   const task = queue.then(async () => {
     const res = await window.desktopBridge?.sharedRooms?.(
       input.action === "sync" ? { ...input, cursor: useRooms.getState().cursor } : request,
@@ -454,6 +456,9 @@ export function findSharedRouteForThread(
     if (ignored.includes(room)) continue;
     for (const [chat, groupThreadId] of Object.entries(member.groupThreads ?? {})) {
       if (groupThreadId === threadId) return { room, chat };
+    }
+    for (const [chat, sourceThreadId] of Object.entries(member.sources ?? {})) {
+      if (sourceThreadId === threadId) return { room, chat };
     }
   }
   return null;

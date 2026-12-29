@@ -220,13 +220,19 @@ export class DriveRooms {
       this.next = performance.now() + 15000;
     }
     const base = { folder, driveEmail: email };
-    if (input.action === "access") {
-      const parent = this.folder(input.room);
-      if (!parent) throw DriveError.fromMessage("Project unavailable.");
-      const permissions = [];
+    const readPermissions = async (parent: string) => {
+      const permissions: {
+        id?: string;
+        label: string;
+        email?: string;
+        role: string;
+        type?: string;
+      }[] = [];
+      let anyoneWithLink = false;
       const q = new URLSearchParams({
-        fields: "nextPageToken,permissions(type,displayName,emailAddress,domain,role,deleted)",
+        fields: "nextPageToken,permissions(id,type,displayName,emailAddress,domain,role,deleted)",
         pageSize: "100",
+        supportsAllDrives: "true",
       });
       for (;;) {
         const result = (await (
@@ -234,6 +240,7 @@ export class DriveRooms {
         ).json()) as {
           nextPageToken?: string;
           permissions: {
+            id?: string;
             type: string;
             displayName?: string;
             emailAddress?: string;
@@ -242,16 +249,164 @@ export class DriveRooms {
             deleted?: boolean;
           }[];
         };
-        for (const person of result.permissions)
-          if (!person.deleted)
-            permissions.push({
-              label: person.emailAddress || person.domain || person.displayName || person.type,
-              role: person.role,
-            });
+        for (const person of result.permissions) {
+          if (person.deleted) continue;
+          if (person.type === "anyone") {
+            anyoneWithLink = true;
+            continue;
+          }
+          permissions.push({
+            ...(person.id ? { id: person.id } : {}),
+            label: person.displayName || person.emailAddress || person.domain || person.type,
+            ...(person.emailAddress ? { email: person.emailAddress } : {}),
+            role: person.role,
+            type: person.type,
+          });
+        }
         if (!result.nextPageToken) break;
         q.set("pageToken", result.nextPageToken);
       }
-      return { ...base, unchanged: true, entries: [], permissions };
+      return { permissions, anyoneWithLink };
+    };
+    if (input.action === "access") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Project unavailable.");
+      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        driveFolderId: parent,
+      };
+    }
+    if (input.action === "shareEmail") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
+      const cleanEmail = input.email.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        throw DriveError.fromMessage("Enter a valid email address.");
+      }
+      const q = new URLSearchParams({
+        supportsAllDrives: "true",
+        sendNotificationEmail: "true",
+      });
+      await driveFetch(root + "/" + parent + "/permissions?" + q, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "user",
+          role: input.role ?? "writer",
+          emailAddress: cleanEmail,
+        }),
+      });
+      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        driveFolderId: parent,
+      };
+    }
+    if (input.action === "removeAccess") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
+      if (!valid(input.permissionId)) throw DriveError.fromMessage("Invalid permission.");
+      await driveFetch(
+        root + "/" + parent + "/permissions/" + input.permissionId + "?supportsAllDrives=true",
+        { method: "DELETE" },
+      );
+      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        driveFolderId: parent,
+      };
+    }
+    if (input.action === "setLinkAccess") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
+      const q = new URLSearchParams({
+        fields: "permissions(id,type,deleted)",
+        pageSize: "100",
+        supportsAllDrives: "true",
+      });
+      const existing = (await (
+        await driveFetch(root + "/" + parent + "/permissions?" + q)
+      ).json()) as { permissions: { id?: string; type: string; deleted?: boolean }[] };
+      const anyonePerms = existing.permissions.filter((p) => !p.deleted && p.type === "anyone");
+      if (input.anyone && anyonePerms.length === 0) {
+        await driveFetch(root + "/" + parent + "/permissions?supportsAllDrives=true", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "anyone", role: "writer" }),
+        });
+      } else if (!input.anyone) {
+        for (const perm of anyonePerms) {
+          if (!perm.id || !valid(perm.id)) continue;
+          await driveFetch(
+            root + "/" + parent + "/permissions/" + perm.id + "?supportsAllDrives=true",
+            { method: "DELETE" },
+          );
+        }
+      }
+      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        driveFolderId: parent,
+      };
+    }
+    if (input.action === "openLink") {
+      const raw = input.link.trim();
+      const uuidMatch = raw.match(
+        /([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?:\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?/i,
+      );
+      const driveFolderMatch = raw.match(/\/folders\/([-_a-zA-Z0-9]+)/);
+      this.fingerprint = "";
+      this.index(await list());
+      this.updateHistory();
+      let resolvedRoom = uuidMatch?.[1]?.toLowerCase();
+      const resolvedChat = uuidMatch?.[2]?.toLowerCase();
+      if (!resolvedRoom && driveFolderMatch?.[1]) {
+        const matchedFolder = this.items.find(
+          (f) => f.id === driveFolderMatch[1] && f.appProperties?.m3Room,
+        );
+        resolvedRoom = matchedFolder?.appProperties?.m3Room;
+        if (!resolvedRoom && valid(driveFolderMatch[1])) {
+          const metaRes = await driveFetch(
+            root +
+              "/" +
+              driveFolderMatch[1] +
+              "?fields=id,name,mimeType,appProperties&supportsAllDrives=true",
+          );
+          const meta = (await metaRes.json()) as Item;
+          if (meta.appProperties?.m3Room) {
+            resolvedRoom = meta.appProperties.m3Room;
+            this.index(await list());
+            this.updateHistory();
+          }
+        }
+      }
+      if (!resolvedRoom) {
+        throw DriveError.fromMessage(
+          "Could not find that shared chat in Google Drive. Ask the owner to share it with your email or turn on 'Anyone with the link'.",
+        );
+      }
+      // Fall through to full sync response with openedRoom attached.
+      (input as { _openedRoom?: { room: string; chat?: string } })._openedRoom = {
+        room: resolvedRoom,
+        ...(resolvedChat ? { chat: resolvedChat } : {}),
+      };
     }
     if (input.action === "trash" || input.action === "restore") {
       const deleted = (await list(true)).flatMap((f) => {
@@ -485,12 +640,14 @@ export class DriveRooms {
     this.cache = cache;
     this.fingerprint = fingerprint;
     this.cursor = NodeCrypto.randomUUID();
+    const openedRoom = (input as { _openedRoom?: { room: string; chat?: string } })._openedRoom;
     return {
       ...base,
       entries: Array.from(cache.values()),
       attachments,
       cursor: this.cursor,
       ...(uploaded ? { uploaded } : {}),
+      ...(openedRoom ? { openedRoom } : {}),
     };
   }
 }

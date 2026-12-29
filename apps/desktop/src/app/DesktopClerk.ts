@@ -218,6 +218,30 @@ export const make = Effect.gen(function* () {
         );
         return true;
       };
+      const openSharedChatLink = (value: string | undefined) => {
+        if (!value) return false;
+        const match = value.match(
+          /^(?:t3code|t3code-dev|m3code):\/\/app\/(?:#\/)?shared\/([a-f0-9-]{36})(?:\/([a-f0-9-]{36}))?/i,
+        );
+        if (!match) return false;
+        const roomId = match[1]!.toLowerCase();
+        const chatId = (match[2] ?? roomId).toLowerCase();
+        const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
+        const destination = `${expectedOrigin}/#/shared/${roomId}/${chatId}`;
+        void runPromise(
+          Effect.gen(function* () {
+            const mainWindow = yield* electronWindow.currentMainOrFirst;
+            if (Option.isNone(mainWindow)) return;
+            yield* Effect.promise(() => mainWindow.value.loadURL(destination));
+            yield* electronWindow.reveal(mainWindow.value);
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not open shared chat link", cause),
+            ),
+          ),
+        );
+        return true;
+      };
       const openAppLink = (value: string | undefined) => {
         if (!value || (promptLinkAppPath(value) === null && readPairingAppLink(value) === null))
           return false;
@@ -225,7 +249,10 @@ export const make = Effect.gen(function* () {
         return true;
       };
       const args = yield* HostProcess.Arguments;
-      args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
+      args.some(
+        (value) =>
+          startProviderAuthHandoff(value) || openSharedChatLink(value) || openAppLink(value),
+      );
       const openWebLink = (url: string) => {
         if (!DesktopWebLinks.isWebLink(url)) return false;
         void runPromise(webLinks.receive(url));
@@ -234,6 +261,7 @@ export const make = Effect.gen(function* () {
       handleOpenUrl = (url) =>
         startProviderAuthHandoff(url) ||
         resumeProviderAuth(url) ||
+        openSharedChatLink(url) ||
         openWebLink(url) ||
         openAppLink(url);
       for (const url of pendingOpenUrls.splice(0)) handleOpenUrl(url);
@@ -249,7 +277,10 @@ export const make = Effect.gen(function* () {
         if (
           argv?.some(
             (value) =>
-              startProviderAuthHandoff(value) || resumeProviderAuth(value) || openAppLink(value),
+              startProviderAuthHandoff(value) ||
+              resumeProviderAuth(value) ||
+              openSharedChatLink(value) ||
+              openAppLink(value),
           )
         )
           return;

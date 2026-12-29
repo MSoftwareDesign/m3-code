@@ -4972,6 +4972,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 }
                                 key={"shared-" + folder.group.projectKey}
                                 project={folder.group.id}
+                                onManualReorder={() => {
+                                  setFolderThreadSort((current) => ({
+                                    ...current,
+                                    [folder.group.projectKey]: "manual",
+                                  }));
+                                }}
                               />,
                             );
                           if (sharedOnly) {

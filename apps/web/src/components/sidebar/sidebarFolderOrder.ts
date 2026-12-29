@@ -65,9 +65,27 @@ export function startFolderPointerDrag(input: {
   };
 
   const updateTarget = (clientX: number, clientY: number) => {
-    const hovered = document
+    let hovered = document
       .elementFromPoint(clientX, clientY)
       ?.closest<HTMLElement>("[data-project-folder]:not([data-project-scratch='true'])");
+    if (!hovered) {
+      // Allow dropping anywhere along the sidebar list (including over expanded threads inside a folder).
+      const candidates = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          "[data-project-folder]:not([data-project-scratch='true'])",
+        ),
+      );
+      let best: { el: HTMLElement; dist: number } | null = null;
+      for (const el of candidates) {
+        const rect = el.getBoundingClientRect();
+        if (rect.height <= 0 || rect.width <= 0) continue;
+        if (clientX < rect.left - 48 || clientX > rect.right + 48) continue;
+        const centerY = rect.top + rect.height / 2;
+        const dist = Math.abs(clientY - centerY);
+        if (!best || dist < best.dist) best = { el, dist };
+      }
+      if (best) hovered = best.el;
+    }
     const targetKey = hovered?.dataset.projectFolder;
     if (!hovered || !targetKey || targetKey === input.projectKey) {
       clearTarget();

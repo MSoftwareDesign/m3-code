@@ -10,14 +10,18 @@ export const RoomEntry = Schema.Struct({
   at: Schema.Int,
   author: label,
   participant: Schema.optional(id),
-  color: Schema.optional(Schema.Int.check(Schema.isBetween({minimum:0,maximum:7}))),
+  color: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 }))),
   parentChat: Schema.optional(id),
   model: Schema.String.check(Schema.isMaxLength(200)),
   kind: Schema.Literals(["invite", "question", "reply", "message", "side"]),
-  text: Schema.String.check(Schema.isMaxLength(80000)),
+  text: Schema.String.check(Schema.isMaxLength(200000)),
   chats: Schema.optional(
     Schema.Array(
-      Schema.Struct({ id, title: label, history: Schema.String.check(Schema.isMaxLength(24000)) }),
+      Schema.Struct({
+        id,
+        title: label,
+        history: Schema.String.check(Schema.isMaxLength(2000000)),
+      }),
     ).check(Schema.isMaxLength(20)),
   ),
   attachments: Schema.optional(
@@ -31,15 +35,39 @@ export const RoomEntry = Schema.Struct({
 });
 export type RoomEntry = typeof RoomEntry.Type;
 export const RoomRequest = Schema.Union([
-  Schema.Struct({ action: Schema.Literals(["connect", "drive", "disconnect","trash"]) }),
+  Schema.Struct({ action: Schema.Literals(["connect", "drive", "disconnect", "trash"]) }),
   Schema.Struct({ action: Schema.Literal("sync"), cursor: Schema.optional(Schema.String) }),
   Schema.Struct({
-    action: Schema.Literals(["files", "workspace", "upload","access","organize"]),
+    action: Schema.Literals(["files", "workspace", "upload", "access", "organize"]),
     folder: Schema.String,
     room: id,
   }),
   Schema.Struct({
-    action: Schema.Literals(["download","stage","restore"]),
+    action: Schema.Literal("shareEmail"),
+    folder: Schema.String,
+    room: id,
+    email: Schema.String.check(Schema.isMinLength(3), Schema.isMaxLength(320)),
+    role: Schema.optional(Schema.Literals(["writer", "reader"])),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("removeAccess"),
+    folder: Schema.String,
+    room: id,
+    permissionId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("setLinkAccess"),
+    folder: Schema.String,
+    room: id,
+    anyone: Schema.Boolean,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("openLink"),
+    folder: Schema.String,
+    link: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["download", "stage", "restore"]),
     room: id,
     folder: Schema.String,
     file: Schema.String,
@@ -65,8 +93,23 @@ export const RoomResponse = Schema.Struct({
     Schema.Array(Schema.Struct({ room: id, id: Schema.String, name: Schema.String })),
   ),
   uploaded: Schema.optional(Schema.Struct({ room: id, id: Schema.String, name: Schema.String })),
-  permissions:Schema.optional(Schema.Array(Schema.Struct({label:Schema.String,role:Schema.String}))),
-  deleted:Schema.optional(Schema.Array(Schema.Struct({room:id,file:Schema.String,label:Schema.String}))),
+  permissions: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.optional(Schema.String),
+        label: Schema.String,
+        email: Schema.optional(Schema.String),
+        role: Schema.String,
+        type: Schema.optional(Schema.String),
+      }),
+    ),
+  ),
+  anyoneWithLink: Schema.optional(Schema.Boolean),
+  driveFolderId: Schema.optional(Schema.String),
+  openedRoom: Schema.optional(Schema.Struct({ room: id, chat: Schema.optional(id) })),
+  deleted: Schema.optional(
+    Schema.Array(Schema.Struct({ room: id, file: Schema.String, label: Schema.String })),
+  ),
   path: Schema.optional(Schema.String),
   error: Schema.optional(Schema.String),
 });

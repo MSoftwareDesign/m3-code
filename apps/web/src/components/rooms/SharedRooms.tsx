@@ -5,6 +5,7 @@ import { serverEnvironment } from "~/state/server";
 import { useMergedSettings } from "~/hooks/useSettings";
 import ChatView from "../ChatView";
 import { ChatTabBar } from "../chat/ChatTabBar";
+import { openGuestShareDialog } from "../chat/guestShareDialogState";
 import { GroupContext, GroupTransfers, queueGroupTurn } from "./groupChat";
 import { useQuietThreadShell } from "~/state/entities";
 import { ComposerHandleContext } from "~/composerHandleContext";
@@ -24,6 +25,7 @@ import {
   RefreshCwIcon,
   RotateCcwIcon,
   SettingsIcon,
+  Share2Icon,
   UploadIcon,
   UserPlusIcon,
   UsersIcon,
@@ -107,13 +109,52 @@ export function SharedBadge({ project, thread }: { project?: ProjectId; thread?:
     <UsersIcon aria-label={gt`Shared in M3`} className="size-3.5 shrink-0 text-primary" />
   ) : null;
 }
-export function SharedRows({ project, mode }: { project: ProjectId; mode: SidebarManualSortMode }) {
+const SHARED_CHAT_ORDER_STORAGE_KEY = "m3:sidebar:shared-chat-order:v1";
+
+function readSharedChatOrder(project: ProjectId): readonly string[] {
+  try {
+    const raw = window.localStorage.getItem(SHARED_CHAT_ORDER_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const list = parsed?.[project];
+    return Array.isArray(list)
+      ? list.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeSharedChatOrder(project: ProjectId, order: readonly string[]): void {
+  try {
+    const raw = window.localStorage.getItem(SHARED_CHAT_ORDER_STORAGE_KEY);
+    const parsed = raw ? ((JSON.parse(raw) as Record<string, unknown>) ?? {}) : {};
+    parsed[project] = order;
+    window.localStorage.setItem(SHARED_CHAT_ORDER_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function SharedRows({
+  project,
+  mode,
+  onManualReorder,
+}: {
+  project: ProjectId;
+  mode: SidebarManualSortMode;
+  onManualReorder?: () => void;
+}) {
   const openChat = useOpenSharedChat();
   const pathname = useLocation({ select: (l) => l.pathname });
   const sharedFilter = useRooms((s) => s.sharedFilter);
   const memberships = useRooms((s) => s.memberships);
   const ignored = useRooms((s) => s.ignored);
   const entries = useRooms((s) => s.entries);
+  const [manualOrder, setManualOrder] = useState<readonly string[]>(() =>
+    readSharedChatOrder(project),
+  );
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
   if (sharedFilter === "personal") return null;
   if (!Object.values(memberships).some((m) => m.project === project)) return null;
   const recent = new Map<string, number>();
@@ -126,6 +167,7 @@ export function SharedRows({ project, mode }: { project: ProjectId; mode: Sideba
     )
     .flatMap((r) => [
       ...(r.chats?.map((c) => ({
+        key: `${r.id}:${c.id}`,
         room: r.id,
         chat: c.id,
         title: c.title,
@@ -133,6 +175,7 @@ export function SharedRows({ project, mode }: { project: ProjectId; mode: Sideba
         at: recent.get(r.id + c.id) ?? r.at,
       })) ?? []),
       ...roomSideChats({ entries }, r.id).map((sc) => ({
+        key: `${r.id}:${sc.id}`,
         room: r.id,
         chat: sc.id,
         title: sc.text,
@@ -145,13 +188,104 @@ export function SharedRows({ project, mode }: { project: ProjectId; mode: Sideba
       (a, b) =>
         a.title.localeCompare(b.title, undefined, { numeric: true }) * (mode === "az" ? 1 : -1),
     );
-  if (mode === "newest" || mode === "oldest")
+  else if (mode === "newest" || mode === "oldest")
     rows.sort((a, b) => (a.at - b.at) * (mode === "oldest" ? 1 : -1));
-  return rows.map(({ room, chat, title, isSide }) => (
-    <li key={room + chat}>
+  else if (manualOrder.length > 0) {
+    const rank = new Map(manualOrder.map((k, idx) => [k, idx]));
+    rows.sort((a, b) => (rank.get(a.key) ?? 9999) - (rank.get(b.key) ?? 9999));
+  }
+
+  const startSharedChatDrag = (sourceKey: string, event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || rows.length < 2) return;
+    const pointerId = event.pointerId;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let dragging = false;
+    let dropTarget: { el: HTMLElement; targetKey: string; edge: "before" | "after" } | null = null;
+    const clearDrop = () => {
+      dropTarget?.el.removeAttribute("data-sidebar-drop-edge");
+      dropTarget = null;
+    };
+    const suppressClick = (clickEvent: Event) => {
+      clickEvent.stopPropagation();
+      clickEvent.preventDefault();
+      window.removeEventListener("click", suppressClick, true);
+    };
+    const cleanup = () => {
+      clearDrop();
+      setDraggingKey(null);
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", cleanup, true);
+    };
+    const updateDrop = (x: number, y: number) => {
+      const hovered = document
+        .elementFromPoint(x, y)
+        ?.closest<HTMLElement>(`[data-shared-chat-project="${project}"]`);
+      const targetKey = hovered?.dataset.sharedChatKey;
+      if (!hovered || !targetKey || targetKey === sourceKey) {
+        clearDrop();
+        return;
+      }
+      const rect = hovered.getBoundingClientRect();
+      const edge: "before" | "after" = y < rect.top + rect.height / 2 ? "before" : "after";
+      if (dropTarget && dropTarget.el !== hovered) {
+        dropTarget.el.removeAttribute("data-sidebar-drop-edge");
+      }
+      hovered.setAttribute("data-sidebar-drop-edge", edge);
+      dropTarget = { el: hovered, targetKey, edge };
+    };
+    const onMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      if ((moveEvent.buttons & 1) === 0) {
+        cleanup();
+        return;
+      }
+      if (!dragging) {
+        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 6) return;
+        dragging = true;
+        setDraggingKey(sourceKey);
+        window.getSelection()?.removeAllRanges();
+      }
+      if (moveEvent.cancelable) moveEvent.preventDefault();
+      updateDrop(moveEvent.clientX, moveEvent.clientY);
+    };
+    const onUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      if (dragging) {
+        window.addEventListener("click", suppressClick, true);
+        window.setTimeout(() => window.removeEventListener("click", suppressClick, true), 0);
+        updateDrop(upEvent.clientX, upEvent.clientY);
+        if (dropTarget) {
+          const keys = rows.map((r) => r.key).filter((k) => k !== sourceKey);
+          const idx = keys.indexOf(dropTarget.targetKey);
+          if (idx >= 0) {
+            keys.splice(dropTarget.edge === "after" ? idx + 1 : idx, 0, sourceKey);
+            setManualOrder(keys);
+            writeSharedChatOrder(project, keys);
+            onManualReorder?.();
+          }
+        }
+      }
+      cleanup();
+    };
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", cleanup, true);
+  };
+
+  return rows.map(({ key, room, chat, title, isSide }) => (
+    <li
+      key={key}
+      data-shared-chat-project={project}
+      data-shared-chat-key={key}
+      className={`relative list-none ${draggingKey === key ? "opacity-50" : ""}`}
+    >
       <button
-        className={`flex w-full items-center gap-2 rounded-md py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-accent ${isSide ? "ps-6 pe-3 text-xs" : "px-3"}`}
+        type="button"
+        className={`flex w-full cursor-pointer items-center gap-2 rounded-md py-1.5 text-sm hover:bg-accent aria-[current=page]:bg-accent ${isSide ? "ps-6 pe-3 text-xs" : "px-3"}`}
         aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
+        onPointerDown={(event) => startSharedChatDrag(key, event)}
         onClick={() => openChat(room, chat)}
       >
         <UsersIcon className="size-3.5 shrink-0 text-primary" />
@@ -215,8 +349,12 @@ export function SharedRooms() {
   const gt = useGT();
   const state = useRooms();
   const env = usePrimaryEnvironmentId();
+  const router = useRouter();
+  const openChat = useOpenSharedChat();
+  const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const enabled = !!window.desktopBridge?.sharedRooms;
   const [connectingDrive, setConnectingDrive] = useState(false);
+  const [joiningId, setJoiningId] = useState<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the desktop folder only while connected
   useEffect(() => {
     if (!enabled) return;
@@ -234,7 +372,8 @@ export function SharedRooms() {
     };
   }, [enabled, state.folder, state.driveEmail]);
   if (!enabled || !env) return null;
-  const inviteCount = invites(state).filter((e) => !state.memberships[e.id]).length;
+  const pendingInvites = invites(state).filter((e) => !state.memberships[e.id]);
+  const inviteCount = pendingInvites.length;
   const activeSharedCount = Object.entries(state.memberships).filter(
     ([id]) => !state.ignored.includes(id),
   ).length;
@@ -251,6 +390,34 @@ export function SharedRooms() {
     } catch {
     } finally {
       setConnectingDrive(false);
+    }
+  };
+  const joinAndOpen = async (room: RoomEntry) => {
+    if (joiningId) return;
+    setJoiningId(room.id);
+    try {
+      if (!useRooms.getState().memberships[room.id]) {
+        const { path } = await roomRequest({ action: "workspace", room: room.id });
+        if (!path) throw new Error("workspace");
+        const projectId = newProjectId();
+        const result = await createProject({
+          environmentId: env,
+          input: {
+            projectId,
+            title: room.text.slice(0, 100),
+            workspaceRoot: path,
+            createWorkspaceRootIfMissing: true,
+            defaultModelSelection: null,
+          },
+        });
+        if (result._tag === "Failure") throw new Error("project");
+        bindRoom(room.id, { project: projectId, threads: {}, sources: {} });
+      }
+      const firstChat = room.chats?.[0]?.id ?? room.id;
+      openChat(room.id, firstChat);
+    } catch {
+    } finally {
+      setJoiningId(null);
     }
   };
   return (
@@ -290,27 +457,44 @@ export function SharedRooms() {
         </div>
         <button
           type="button"
-          aria-label={gt`Manage shared Drive & invitations`}
-          title={gt`Shared Drive & invitations`}
+          aria-label={gt`Sharing settings`}
+          title={gt`Google Drive sharing settings`}
           data-testid="sidebar-shared-manage-btn"
-          onClick={() => openRooms({ page: "inbox" })}
+          onClick={() => void router.navigate({ to: "/settings/connections" })}
           className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
         >
           <SettingsIcon className="size-3.5" aria-hidden />
         </button>
       </div>
-      {inviteCount > 0 ? (
-        <button
-          type="button"
-          className="mt-1 flex w-full cursor-pointer items-center gap-2 rounded-md border border-primary/25 bg-primary/8 px-2 py-1.5 text-xs font-medium text-sidebar-foreground hover:bg-primary/15"
-          onClick={() => openRooms({ page: "inbox" })}
-        >
-          <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
-          <span className="truncate">{gt`Shared invitations`}</span>
-          <span className="ms-auto rounded-full bg-primary px-1.5 text-2xs text-primary-foreground">
-            {inviteCount}
-          </span>
-        </button>
+      {state.sharedFilter === "shared" && pendingInvites.length > 0 ? (
+        <ul className="mt-1.5 space-y-1">
+          {pendingInvites.map((room) => (
+            <li
+              key={`pending-invite:${room.id}`}
+              className="flex items-center gap-1.5 rounded-md border border-sidebar-border/80 bg-sidebar-accent/30 px-2 py-1.5 text-xs"
+            >
+              <button
+                type="button"
+                disabled={joiningId === room.id}
+                onClick={() => void joinAndOpen(room)}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left hover:text-foreground"
+              >
+                <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                <span className="min-w-0 flex-1 truncate font-medium text-sidebar-foreground">
+                  {room.text}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label={gt`Dismiss ${room.text}`}
+                onClick={() => leaveRoom(room.id)}
+                className="cursor-pointer rounded p-0.5 text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              >
+                <XIcon className="size-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
       ) : null}
       {state.sharedFilter === "shared" && !state.folder ? (
         <div
@@ -358,17 +542,9 @@ export function SharedRooms() {
           <p className="font-medium text-sidebar-foreground">{gt`No shared chats yet`}</p>
           <p className="leading-snug">
             {state.driveEmail
-              ? gt`Ask a collaborator to share a project folder with ${state.driveEmail}, or right-click any project to share it.`
-              : gt`Right-click any project to share it, or open Manage to check invitations.`}
+              ? gt`Open any chat and click Share to invite someone by email or link.`
+              : gt`Connect Google Drive in Settings → Connections to share chats.`}
           </p>
-          <Button
-            size="xs"
-            variant="outline"
-            className="w-full"
-            onClick={() => openRooms({ page: "inbox" })}
-          >
-            {gt`Open Sharing & Invitations`}
-          </Button>
         </div>
       ) : null}
       <GroupTransfers env={env} />
@@ -440,7 +616,7 @@ function RoomDialog({ env }: { env: EnvironmentId }) {
                 </Button>
               </div>
             ) : null}
-            {s.folder && (!s.name || v.page === "inbox") ? (
+            {s.folder && !s.name && !s.driveEmail ? (
               <div className="flex gap-2">
                 <Input
                   aria-label={gt`Display name`}
@@ -717,10 +893,13 @@ function ShareProject({
 export function SharedChatPage({ roomId, chat }: { roomId: string; chat: string }) {
   const gt = useGT(),
     env = usePrimaryEnvironmentId(),
-    s = useRooms();
+    s = useRooms(),
+    router = useRouter();
+  const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const room = invites(s).find((r) => r.id === roomId);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
+  const autoOpening = useRef(false);
   const run = async (job: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -733,20 +912,68 @@ export function SharedChatPage({ roomId, chat }: { roomId: string; chat: string 
       setBusy(false);
     }
   };
-  const validChat =
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- auto-sync and bind a shared chat when opened via link or sidebar
+  useEffect(() => {
+    if (!env || !s.folder || autoOpening.current) return;
+    if (room && s.memberships[room.id]) return;
+    autoOpening.current = true;
+    void (async () => {
+      try {
+        if (!room) {
+          await roomRequest({ action: "openLink", link: roomId });
+        }
+        const latestRoom = invites(useRooms.getState()).find((r) => r.id === roomId);
+        if (latestRoom && !useRooms.getState().memberships[latestRoom.id]) {
+          const { path } = await roomRequest({ action: "workspace", room: latestRoom.id });
+          if (path) {
+            const projectId = newProjectId();
+            const created = await createProject({
+              environmentId: env,
+              input: {
+                projectId,
+                title: latestRoom.text.slice(0, 100),
+                workspaceRoot: path,
+                createWorkspaceRootIfMissing: true,
+                defaultModelSelection: null,
+              },
+            });
+            if (created._tag === "Success") {
+              bindRoom(latestRoom.id, { project: projectId, threads: {}, sources: {} });
+            }
+          }
+        }
+      } catch {
+        setError(true);
+      } finally {
+        autoOpening.current = false;
+      }
+    })();
+  }, [env, s.folder, room, roomId, s.memberships, createProject]);
+  const resolvedChatId =
     room &&
     (room.chats?.some((c) => c.id === chat) ||
-      roomSideChats(s, room.id).some((sc) => sc.id === chat));
+      roomSideChats(s, room.id).some((sc) => sc.id === chat))
+      ? chat
+      : (room?.chats?.[0]?.id ?? null);
   return (
     <SidebarInset className="h-dvh min-w-0 overflow-hidden">
-      {env && room && validChat && s.memberships[room.id] ? (
+      {env && room && resolvedChatId && s.memberships[room.id] ? (
         <fieldset disabled={busy} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <Conversation env={env} room={room} chat={chat} run={run} />
+          <Conversation env={env} room={room} chat={resolvedChatId} run={run} />
         </fieldset>
       ) : (
-        <div className="m-auto space-y-3 text-center">
-          <p>{gt`Open this conversation from your shared folder.`}</p>
-          <Button onClick={() => openRooms({ page: "inbox" })}>{gt`Shared with me`}</Button>
+        <div className="m-auto space-y-3 text-center text-xs text-muted-foreground">
+          <p>
+            {!s.folder
+              ? gt`Connect Google Drive in Settings → Connections to open this shared chat.`
+              : gt`Loading shared chat…`}
+          </p>
+          {!s.folder ? (
+            <Button
+              size="sm"
+              onClick={() => void router.navigate({ to: "/settings/connections" })}
+            >{gt`Connect Google Drive`}</Button>
+          ) : null}
         </div>
       )}
       {busy ? <p className="text-center text-xs" role="status">{gt`Working…`}</p> : null}
@@ -1165,6 +1392,22 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             );
           })}
         </div>
+        {ref ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt`Share chat`}
+                data-testid="shared-chat-share-button"
+                onClick={() => openGuestShareDialog(ref)}
+              />
+            }
+            label={gt`Share with others by email or link`}
+          >
+            <Share2Icon className="size-3.5" />
+          </SharedTooltipTrigger>
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button
