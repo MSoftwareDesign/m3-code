@@ -1,3 +1,4 @@
+import { SharedBadge } from "../rooms/SharedRooms";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -245,6 +246,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           >
             {label}
           </span>
+          <SharedBadge project={group.id} />
           {dot ? (
             <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
               <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>

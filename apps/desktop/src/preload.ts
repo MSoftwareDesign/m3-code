@@ -288,12 +288,12 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
+  sharedRooms: (input) => ipcRenderer.invoke(IpcChannels.SHARED_ROOMS_CHANNEL, input),
   checkPeekabooStatus: () =>
     ipcRenderer.invoke(IpcChannels.CHECK_PEEKABOO_STATUS_CHANNEL, undefined),
   runLocalSecurityAudit: () =>
     ipcRenderer.invoke(IpcChannels.RUN_LOCAL_SECURITY_AUDIT_CHANNEL, undefined),
-  hardenLocalPrivacy: () =>
-    ipcRenderer.invoke(IpcChannels.HARDEN_LOCAL_PRIVACY_CHANNEL, undefined),
+  hardenLocalPrivacy: () => ipcRenderer.invoke(IpcChannels.HARDEN_LOCAL_PRIVACY_CHANNEL, undefined),
   sendIncognitoLocalPrompt: (input) =>
     ipcRenderer.invoke(IpcChannels.SEND_INCOGNITO_LOCAL_PROMPT_CHANNEL, input),
   checkLmStudioSetup: () =>

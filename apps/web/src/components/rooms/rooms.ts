@@ -1,0 +1,303 @@
+import { msg } from "gt-react";
+import { randomUUID } from "~/lib/utils";
+import { create } from "zustand";
+import type { RoomEntry, RoomRequest, ProjectId, ThreadId } from "@t3tools/contracts";
+
+export const GROUP_COLORS = [
+  { id: 0, label: msg("Sky"), hex: "#0284c7" },
+  { id: 1, label: msg("Emerald"), hex: "#059669" },
+  { id: 2, label: msg("Amber"), hex: "#d97706" },
+  { id: 3, label: msg("Violet"), hex: "#7c3aed" },
+  { id: 4, label: msg("Rose"), hex: "#e11d48" },
+  { id: 5, label: msg("Teal"), hex: "#0d9488" },
+  { id: 6, label: msg("Orange"), hex: "#ea580c" },
+  { id: 7, label: msg("Indigo"), hex: "#4f46e5" },
+] as const;
+
+type Membership = {
+  groupThreads?: Record<string, ThreadId>;
+  pending?: Record<string, import("./groupChat").Transfer[]>;
+  own?: Record<string, string[]>;
+  project: ProjectId;
+  threads: Record<string, ThreadId>;
+  sources: Record<string, ThreadId>;
+};
+type View = { page: "inbox" } | { page: "share"; project: ProjectId; thread?: ThreadId };
+interface Rooms {
+  folder: string | null;
+  entries: readonly RoomEntry[];
+  memberships: Record<string, Membership>;
+  ignored: string[];
+  name: string;
+  colors: Record<string, Record<string, number>>;
+  participantId: string;
+  view: View | null;
+  issue: boolean;
+  detail: string;
+  driveEmail: string;
+  attachments: readonly { room: string; id: string; name: string }[];
+  cursor?: string | undefined;
+}
+const key = "m3.collaboration.v1";
+const participantKeyStorage = "m3.collaboration.participantId.v1";
+const defaultNameStorage = "m3.collaboration.displayName.v1";
+
+function loadParticipantId(): string {
+  try {
+    const existing = localStorage.getItem(participantKeyStorage);
+    if (existing && /^[a-f0-9-]{36}$/.test(existing)) return existing;
+    const created = randomUUID();
+    localStorage.setItem(participantKeyStorage, created);
+    return created;
+  } catch {
+    return randomUUID();
+  }
+}
+
+function loadDefaultName(): string {
+  try {
+    return localStorage.getItem(defaultNameStorage)?.trim() ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function localState(folder: string | null) {
+  try {
+    const stored = JSON.parse(
+      localStorage.getItem(key + ":" + folder) ?? localStorage.getItem(key) ?? "null",
+    );
+    if (folder && stored?.folder === folder)
+      return {
+        memberships: stored.memberships ?? {},
+        ignored: stored.ignored ?? [],
+        name: stored.name || loadDefaultName(),
+        colors: stored.colors ?? {},
+      };
+  } catch {}
+  return { memberships: {}, ignored: [], name: loadDefaultName(), colors: {} };
+}
+
+export function formatEmailDisplayName(email: string): string {
+  const local = email.split("@")[0]?.trim() ?? "";
+  if (!local) return "";
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+    .slice(0, 40);
+}
+
+export function resolveDisplayName(name: string, driveEmail = ""): string {
+  return name.trim() || formatEmailDisplayName(driveEmail);
+}
+
+export function participantKey(input: {
+  readonly participant?: string | undefined;
+  readonly author: string;
+}): string {
+  return input.participant || input.author.trim().toLowerCase() || "unknown";
+}
+
+function hashColorIndex(value: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % GROUP_COLORS.length;
+}
+
+export function resolveParticipantColorIndex(
+  colors: Record<string, Record<string, number>>,
+  roomId: string,
+  keyValue: string,
+  preferred?: number | undefined,
+): number {
+  const override = colors[roomId]?.[keyValue];
+  if (typeof override === "number" && override >= 0 && override < GROUP_COLORS.length) {
+    return override;
+  }
+  if (typeof preferred === "number" && preferred >= 0 && preferred < GROUP_COLORS.length) {
+    return preferred;
+  }
+  return hashColorIndex(keyValue);
+}
+
+export function resolveParticipantHex(
+  colors: Record<string, Record<string, number>>,
+  roomId: string,
+  keyValue: string,
+  preferred?: number | undefined,
+): string {
+  const idx = resolveParticipantColorIndex(colors, roomId, keyValue, preferred);
+  return GROUP_COLORS[idx]?.hex ?? GROUP_COLORS[0].hex;
+}
+
+export function setParticipantColor(roomId: string, keyValue: string, colorIndex: number) {
+  const clamped = Math.max(0, Math.min(GROUP_COLORS.length - 1, Math.trunc(colorIndex)));
+  const current = useRooms.getState().colors;
+  saveRooms({
+    colors: {
+      ...current,
+      [roomId]: { ...current[roomId], [keyValue]: clamped },
+    },
+  });
+}
+
+export function formatSideChatFolderName(author: string, number: number, title: string): string {
+  const cleanAuthor = author.trim().slice(0, 40) || "Member";
+  const cleanTitle = title.trim().slice(0, 120) || "Side chat";
+  return `${cleanAuthor}'s side chat (${number}): ${cleanTitle}`;
+}
+
+export const useRooms = create<Rooms>(() => ({
+  folder: null,
+  entries: [],
+  view: null,
+  detail: "",
+  driveEmail: "",
+  attachments: [],
+  issue: false,
+  participantId: loadParticipantId(),
+  ...localState(null),
+}));
+
+export function openRooms(view: View | null) {
+  useRooms.setState({ view });
+}
+
+export function saveRooms(
+  delta: Partial<Pick<Rooms, "memberships" | "ignored" | "name" | "colors">>,
+) {
+  if (delta.name !== undefined) {
+    try {
+      localStorage.setItem(defaultNameStorage, delta.name.trim());
+    } catch {}
+  }
+  const { folder, memberships, ignored, name, colors } = { ...useRooms.getState(), ...delta };
+  try {
+    localStorage.setItem(
+      key + ":" + folder,
+      JSON.stringify({ folder, memberships, ignored, name, colors }),
+    );
+  } catch {}
+  useRooms.setState(delta);
+}
+
+export function bindRoom(room: string, member: Membership) {
+  saveRooms({ memberships: { ...useRooms.getState().memberships, [room]: member } });
+}
+
+export function leaveRoom(room: string) {
+  const { ignored } = useRooms.getState();
+  saveRooms({ ignored: [...ignored, room] });
+  openRooms({ page: "inbox" });
+}
+
+export function invites(state: Rooms) {
+  return state.entries.filter(
+    (e) =>
+      e.kind === "invite" && e.room === e.id && e.chats?.length && !state.ignored.includes(e.room),
+  );
+}
+
+export function roomSideChats(state: Pick<Rooms, "entries">, roomId: string): RoomEntry[] {
+  return state.entries.filter((e) => e.room === roomId && e.kind === "side" && e.chat === e.id);
+}
+
+let queue = Promise.resolve();
+type LocalRequest<T> = T extends { folder: string } ? Omit<T, "folder"> : T;
+export async function roomRequest(input: LocalRequest<RoomRequest>) {
+  const expected = useRooms.getState().folder;
+  const request: RoomRequest =
+    "entry" in input || "room" in input ? { ...input, folder: expected ?? "" } : input;
+  const task = queue.then(async () => {
+    const res = await window.desktopBridge?.sharedRooms?.(
+      input.action === "sync" ? { ...input, cursor: useRooms.getState().cursor } : request,
+    );
+    if (res?.error && res.driveEmail && res.folder && !useRooms.getState().driveEmail)
+      useRooms.setState({
+        folder: res.folder,
+        driveEmail: res.driveEmail,
+        entries: [],
+        attachments: [],
+        cursor: undefined,
+        ...localState(res.folder),
+      });
+    if (!res || res.error) throw new Error(res?.error ?? "Sharing unavailable");
+    const { folder } = useRooms.getState();
+    if (folder !== res.folder) {
+      const nextLocal = localState(res.folder);
+      useRooms.setState({
+        folder: res.folder,
+        ...nextLocal,
+        name: nextLocal.name || formatEmailDisplayName(res.driveEmail ?? ""),
+        entries: [],
+        issue: false,
+      });
+    } else if (!useRooms.getState().name && res.driveEmail) {
+      useRooms.setState({ name: formatEmailDisplayName(res.driveEmail) });
+    }
+    if (!res.unchanged) {
+      useRooms.setState({
+        cursor: res.cursor,
+        driveEmail: res.driveEmail ?? "",
+        attachments: res.attachments ?? [],
+        detail: "",
+        entries: [...res.entries].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
+        issue: false,
+      });
+    } else if (useRooms.getState().issue) useRooms.setState({ issue: false });
+    return res;
+  });
+  queue = task.then(
+    () => {},
+    (error: Error) => {
+      useRooms.setState({ issue: true, detail: error.message });
+    },
+  );
+  return task;
+}
+
+export function sharedContext(history: string, entries: readonly RoomEntry[]) {
+  const data = JSON.stringify({
+    history,
+    conversation: entries.map(({ author, model, text, kind }) => ({ author, model, kind, text })),
+  });
+  return data.length <= 24000
+    ? data
+    : JSON.stringify({ truncated: true, recent: data.slice(-23000) });
+}
+
+export function createEntry(
+  room: string,
+  chat: string,
+  kind: RoomEntry["kind"],
+  text: string,
+  model = "",
+  parentChat?: string,
+): RoomEntry {
+  const state = useRooms.getState();
+  const author = resolveDisplayName(state.name, state.driveEmail) || "Member";
+  const color = resolveParticipantColorIndex(state.colors, room, state.participantId);
+  return {
+    id: randomUUID(),
+    room,
+    chat,
+    kind,
+    text,
+    author,
+    participant: state.participantId,
+    color,
+    ...(parentChat ? { parentChat } : {}),
+    model,
+    at: Date.now(),
+  };
+}
+
+export function useGroupThreadIds() {
+  const members = useRooms((s) => s.memberships);
+  return new Set(Object.values(members).flatMap((m) => Object.values(m.groupThreads ?? {})));
+}

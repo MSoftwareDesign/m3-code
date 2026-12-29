@@ -1,3 +1,5 @@
+import { GroupContext } from "../rooms/groupChat";
+import { useContext } from "react";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -336,6 +338,7 @@ interface ComposerSendInput {
  * when it fails.
  */
 export function useComposerSend(input: ComposerSendInput) {
+  const group = useContext(GroupContext);
   const {
     environmentId,
     routeThreadKey,
@@ -1665,9 +1668,16 @@ export function useComposerSend(input: ComposerSendInput) {
       const pendingSideChatSync = !isLocalDraftThread
         ? readPendingSideChatContextByKey(routeThreadKey)
         : null;
-      const wireMessageText = pendingSideChatSync
-        ? wrapSideChatContextSync(outgoingMessageText, pendingSideChatSync)
-        : outgoingMessageText;
+      const shared =
+        group?.thread === threadIdForSend && group.env === environmentId ? group : null;
+      const wireMessageText = shared
+        ? wrapSideChatContextSync(outgoingMessageText, {
+            parentTitle: shared.title,
+            contextText: shared.context,
+          })
+        : pendingSideChatSync
+          ? wrapSideChatContextSync(outgoingMessageText, pendingSideChatSync)
+          : outgoingMessageText;
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1717,6 +1727,12 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
       const startResult = await startPromise;
+      if (startResult._tag !== "Failure" && shared)
+        shared.sent(
+          messageIdForSend,
+          draftPrompt || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+          ctxSelectedModelSelection.model,
+        );
       if (startResult._tag === "Failure") {
         failure = startResult;
       } else {

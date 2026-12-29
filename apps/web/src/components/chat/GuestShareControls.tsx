@@ -1,3 +1,5 @@
+import { openRooms } from "../rooms/rooms";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectSharePanel } from "./ProjectSharePanel";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -155,6 +157,7 @@ export function GuestShareDialog({
   const gt = useGT();
   const router = useRouter();
   const projects = useProjects();
+  const localEnvironment = usePrimaryEnvironmentId();
   const projection = useQuietThreadProjection(threadRef)?.projection ?? null;
   const activeShare = projection?.thread.guestShare ?? null;
   const isPrivateThread = useIsThreadPrivate(threadRef.threadId);
@@ -357,6 +360,28 @@ export function GuestShareDialog({
 
         <DialogPanel>
           <div className="space-y-3">
+            {window.desktopBridge?.sharedRooms &&
+            threadProject &&
+            !isPrivateThread &&
+            threadRef.environmentId === localEnvironment ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
+                <div>
+                  <div className="text-sm font-medium">{gt`Share in M3`}</div>
+                  <p className="text-xs text-muted-foreground">{gt`Shared conversation · Each person uses their own AI`}</p>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    openRooms({
+                      page: "share",
+                      project: threadProject.id,
+                      thread: threadRef.threadId,
+                    });
+                  }}
+                >{gt`Share this chat`}</Button>
+              </div>
+            ) : null}
             {/* Private Mode safeguard */}
             {isPrivateThread ? (
               <div

@@ -1,3 +1,5 @@
+import { SharedRooms, SharedRows } from "./rooms/SharedRooms";
+import { openRooms, useRooms, useGroupThreadIds } from "./rooms/rooms";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -1554,7 +1556,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   });
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const trashedThreadKeys = useAllTrashedThreadKeys();
-  const rawThreads = useQuietThreadShells(isSearchingThreads);
+  const shells = useQuietThreadShells(isSearchingThreads);
+  const groupThreads = useGroupThreadIds();
+  const rawThreads =
+    groupThreads.size === 0
+      ? shells
+      : shells.filter((t) => t.environmentId !== primaryEnvironmentId || !groupThreads.has(t.id));
   const threads =
     trashedThreadKeys.size === 0
       ? rawThreads
@@ -1702,6 +1709,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...(window.desktopBridge?.sharedRooms &&
+              group.environmentId === primaryEnvironmentId &&
+              !isArchive &&
+              !group.isScratch
+                ? [
+                    { id: "m3-share-project", label: gt`Share project in M3` },
+                    ...(Object.values(useRooms.getState().memberships).some(
+                      (m) => m.project === group.id,
+                    )
+                      ? [{ id: "m3-sharing-settings", label: gt`Sharing settings` }]
+                      : []),
+                  ]
+                : []),
               ...(canPinProject(group)
                 ? [
                     group.pinned
@@ -1737,6 +1757,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure") return;
         switch (clicked.value) {
+          case "m3-share-project":
+            openRooms({ page: "share", project: group.id });
+            return;
+          case "m3-sharing-settings": {
+            const state = useRooms.getState();
+            const rooms = state.entries.filter(
+              (e) =>
+                e.kind === "invite" &&
+                !state.ignored.includes(e.id) &&
+                state.memberships[e.id]?.project === group.id,
+            );
+            const first = rooms[0];
+            if (rooms.length === 1 && first)
+              void router.navigate({
+                to: "/shared/$room/$chat",
+                params: { room: first.id, chat: first.chat },
+                hash: "settings",
+              });
+            else openRooms({ page: "inbox" });
+            return;
+          }
           case "project-settings":
             openProjectSettings(group);
             return;
@@ -4412,6 +4453,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            <SharedRooms />
             {specialFolderPlacement.instant === "top" && instantFolderItems ? (
               <ul className="mt-1.5 flex flex-col gap-0.5">{instantFolderItems}</ul>
             ) : null}
@@ -4869,6 +4911,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               onCancelRename={cancelFolderRename}
                             />,
                           );
+                          if (
+                            !folder.collapsed &&
+                            folder.group.environmentId === primaryEnvironmentId &&
+                            window.desktopBridge?.sharedRooms
+                          )
+                            items.push(
+                              <SharedRows
+                                mode={
+                                  folderThreadSort[folder.group.projectKey] ??
+                                  allFoldersThreadSortMode
+                                }
+                                key={"shared-" + folder.group.projectKey}
+                                project={folder.group.id}
+                              />,
+                            );
                           if (isArchiveFolder) {
                             if (!folder.collapsed) {
                               const archiveThreadById = new Map<string, EnvironmentThreadShell>(

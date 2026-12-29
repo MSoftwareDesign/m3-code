@@ -43,6 +43,7 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { GroupMessageAttribution, useGroupMessageMeta } from "../rooms/groupChat";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
@@ -55,6 +56,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const text = liveText ?? row.message.text;
   const runId = row.projectedItem?.item.runId ?? row.message.runId ?? null;
   const run = runId ? ctx.runs.find((candidate) => candidate.id === runId) : undefined;
+  const groupMeta = useGroupMessageMeta(
+    row.message.id,
+    "assistant",
+    run?.modelSelection.model ?? "",
+  );
   const isLocalRun = isLocalLmStudioRun(run);
   const showSpeedForLocal = useLocalTokenSpeedStore((state) => state.showForLocalModels);
   const showSpeedForServer = useLocalTokenSpeedStore((state) => state.showForServerModels);
@@ -126,6 +132,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               createdAt={row.message.createdAt}
               updatedAt={row.message.updatedAt}
             />
+          </div>
+        ) : null}
+        {groupMeta ? (
+          <div className="mt-1.5 flex items-center">
+            <GroupMessageAttribution meta={groupMeta} />
           </div>
         ) : null}
         {row.showAssistantMeta ? (

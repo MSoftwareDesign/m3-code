@@ -179,3 +179,4 @@ export const CHOOSE_CUSTOM_FRONTEND_CHANNEL = "desktop:choose-custom-frontend";
 export const M3_LOCAL_MODELS_CHANNEL = "desktop:m3-local-models";
 export const HAS_INTERNAL_BATTERY_CHANNEL = "desktop:has-internal-battery";
 export const SYSTEM_SLEEP_CHANNEL = "desktop:system-sleep";
+export const SHARED_ROOMS_CHANNEL = "desktop:m3-shared-rooms";

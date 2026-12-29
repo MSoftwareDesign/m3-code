@@ -59,6 +59,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
+import { DriveSettings } from "../rooms/DriveSettings";
 import { SecurityAuditSection } from "./SecurityAuditSection";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { Input } from "../ui/input";
@@ -1849,6 +1850,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     return (
       <SettingsPageContainer>
         {primarySettings}
+        <DriveSettings />
         <SecurityAuditSection />
       </SettingsPageContainer>
     );

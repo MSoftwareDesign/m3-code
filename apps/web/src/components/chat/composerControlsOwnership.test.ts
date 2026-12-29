@@ -9,10 +9,10 @@ const base = {
 };
 
 describe("resolveComposerControlsOwnership", () => {
-  it("shows a labelled chip that owns composer.mode when the mode differs", () => {
+  it("shows an icon that owns composer.mode when the mode differs", () => {
     const result = resolveComposerControlsOwnership({ ...base, matchesDefault: false });
     expect(result).toMatchObject({
-      accessDisplay: "label",
+      accessDisplay: "icon",
       showModeBlock: true,
       pickerOwnsModeShortcut: false,
     });

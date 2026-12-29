@@ -21,7 +21,7 @@ import {
   resolveRuntimeModeOptions,
   runtimeModeConfig,
 } from "./chat/runtimeModeConfig";
-import { ComposerContextLabel } from "./ComposerContextLabel";
+
 import { Menu, MenuPopup, MenuTrigger } from "./ui/menu";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -72,13 +72,13 @@ export function ComposerContextPermissions(props: {
         }
         label={
           <>
-            <T>Permissions</T>
+            <T>Permissions</T> · {label}
             {shortcutLabel ? ` · ${shortcutLabel}` : null}
           </>
         }
       >
         <Icon aria-hidden="true" className="size-3" />
-        <ComposerContextLabel>{label}</ComposerContextLabel>
+
       </SharedTooltipTrigger>
       <MenuPopup side="top" align="end" {...composerMenuProps}>
         <RuntimeModeLimitsTargetContext value={limitsFor}>

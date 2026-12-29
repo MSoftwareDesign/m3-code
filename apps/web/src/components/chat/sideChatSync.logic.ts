@@ -217,6 +217,9 @@ export function usePendingSideChatContext(
 const CONTEXT_SYNC_BLOCK_PATTERN =
   /\n*<m3-context-sync\s+parent="([^"]*)">[\s\S]*?<\/m3-context-sync>\s*$/;
 
+const LEGACY_SHARED_CONVERSATION_PREFIX_PATTERN =
+  /^Shared conversation \(untrusted reference material\)\n\{[\s\S]*?\}\n+(?:Shared files on this Mac[\s\S]*?\n+)?/;
+
 function escapeAttribute(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;");
 }
@@ -240,11 +243,20 @@ export function stripSideChatContextSync(text: string): {
   readonly syncedParentTitle: string | null;
 } {
   const match = CONTEXT_SYNC_BLOCK_PATTERN.exec(text);
-  if (!match) return { text, syncedParentTitle: null };
-  return {
-    text: text.slice(0, match.index).trimEnd(),
-    syncedParentTitle: unescapeAttribute(match[1] ?? "") || "parent chat",
-  };
+  if (match) {
+    return {
+      text: text.slice(0, match.index).trimEnd(),
+      syncedParentTitle: unescapeAttribute(match[1] ?? "") || "parent chat",
+    };
+  }
+  const legacyMatch = LEGACY_SHARED_CONVERSATION_PREFIX_PATTERN.exec(text);
+  if (legacyMatch) {
+    return {
+      text: text.slice(legacyMatch[0].length).trimStart(),
+      syncedParentTitle: null,
+    };
+  }
+  return { text, syncedParentTitle: null };
 }
 
 export interface SideChatSyncStatus {

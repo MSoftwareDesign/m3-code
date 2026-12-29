@@ -84,6 +84,7 @@ import {
   runLocalSecurityAudit,
   sendIncognitoLocalPrompt,
 } from "./methods/securityAudit.ts";
+import { sharedRooms } from "./methods/sharedRooms.ts";
 import { pickChatArchivePath } from "./methods/chatImport.ts";
 import { showDesktopNotification } from "./methods/desktopNotification.ts";
 import {
@@ -201,6 +202,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(checkLmStudioSetup);
   yield* ipc.handle(configureLmStudio);
   yield* ipc.handle(openLmStudioApp);
+  yield* ipc.handle(sharedRooms);
   yield* ipc.handle(pickChatArchivePath);
   yield* ipc.handle(showDesktopNotification);
   yield* ipc.handle(hasInternalBattery);

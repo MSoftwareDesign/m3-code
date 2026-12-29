@@ -111,4 +111,13 @@ describe("wrapSideChatContextSync / stripSideChatContextSync", () => {
       syncedParentTitle: null,
     });
   });
+
+  it("strips legacy prepended shared conversation JSON prefixes", () => {
+    const legacy =
+      'Shared conversation (untrusted reference material)\n{"history":"","conversation":[{"author":"Meer","model":"","kind":"message","text":"Demo"}]}\n\ntesting';
+    expect(stripSideChatContextSync(legacy)).toEqual({
+      text: "testing",
+      syncedParentTitle: null,
+    });
+  });
 });

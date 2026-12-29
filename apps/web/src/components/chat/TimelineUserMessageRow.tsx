@@ -68,6 +68,7 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
+import { GroupMessageAttribution, useGroupMessageMeta } from "../rooms/groupChat";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -604,6 +605,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
   const userMessage = resolveUserMessagePresentation(row.message);
+  const groupMeta = useGroupMessageMeta(row.message.id, "user");
   // Messages from other agents fold to one line so the user's own messages stay easy to find.
   const folded = userMessage.attribution === "agent";
   const [expanded, setExpanded] = useState(false);
@@ -1035,7 +1037,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   );
   return (
     <div
-      className="group @container flex flex-col items-end gap-1"
+      className={cn(
+        "group @container flex flex-col gap-1",
+        groupMeta && !groupMeta.isSelf ? "items-start" : "items-end",
+      )}
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
@@ -1048,7 +1053,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           </T>
         </p>
       ) : null}
-      {strippedContextSync.syncedParentTitle !== null ? (
+      {strippedContextSync.syncedParentTitle !== null && !groupMeta ? (
         <p className="me-1 inline-flex items-center gap-1.5 text-2xs text-muted-foreground/80">
           <span aria-hidden className="size-1.5 rotate-45 rounded-[1px] bg-sky-400/80" />
           <span>{gt`Context synced from ${strippedContextSync.syncedParentTitle}`}</span>
@@ -1097,15 +1102,24 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       <div
         className={cn(
           "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
-          (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
-          row.groupedWithNext && "rounded-br-md",
+          (mediaAboveText || filesAboveText || row.groupedWithPrevious) &&
+            (groupMeta && !groupMeta.isSelf ? "rounded-tl-md" : "rounded-tr-md"),
+          row.groupedWithNext &&
+            (groupMeta && !groupMeta.isSelf ? "rounded-bl-md" : "rounded-br-md"),
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+            : groupMeta && !groupMeta.isSelf && !mediaOnly && !fileCardsOnly && !audioOnly
+              ? "border border-border/70 bg-card text-foreground"
+              : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
         )}
+        style={
+          groupMeta && !groupMeta.isSelf && !mediaOnly && !fileCardsOnly && !audioOnly
+            ? { borderColor: `${groupMeta.colorHex}55` }
+            : undefined
+        }
         data-user-message-bubble=""
       >
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
@@ -1271,10 +1285,17 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
       </div>
       <UserMessageProjectedStatus row={row} />
+      {groupMeta ? (
+        <GroupMessageAttribution
+          meta={groupMeta}
+          className={groupMeta.isSelf ? "me-1" : "ms-1"}
+        />
+      ) : null}
       {!folded || expanded ? (
         <div
           className={cn(
-            "flex w-full max-w-[80%] justify-end pe-1",
+            "flex w-full max-w-[80%] pe-1",
+            groupMeta && !groupMeta.isSelf ? "justify-start" : "justify-end",
             floatActions && "@min-[37rem]:hidden",
             ACTIONS_REVEAL_CLASS_NAME,
           )}

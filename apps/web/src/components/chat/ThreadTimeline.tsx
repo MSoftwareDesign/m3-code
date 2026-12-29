@@ -1,3 +1,4 @@
+import { useGroupTimeline } from "../rooms/groupChat";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { type ComponentProps, useLayoutEffect } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
@@ -45,7 +46,7 @@ export function ThreadTimeline({
     },
     remembered,
   );
-  const entries = draftEntries ?? serverEntries;
+  const entries = useGroupTimeline(draftEntries ?? serverEntries);
   const displayedEntries = resolveThreadSwitchTimeline({
     loading: entries.length === 0 && syncing,
     activeThreadKey,
