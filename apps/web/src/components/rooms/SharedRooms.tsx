@@ -652,6 +652,8 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
     Array<{ readonly id: string; readonly name: string; readonly path: string }>
   >([]);
   const [localFolderPath, setLocalFolderPath] = useState("");
+  const [syncedPaths, setSyncedPaths] = useState<Record<string, string>>({});
+  const stagingRef = useRef(new Set<string>());
   const [permissions, setPermissions] = useState<
     readonly { readonly label: string; readonly role: string }[] | null
   >(null);
@@ -667,6 +669,28 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
     (e) => e.room === room.id && e.chat === chat && e.kind !== "invite" && e.kind !== "side",
   );
   const roomAttachments = s.attachments.filter((f) => f.room === room.id);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- automatically stage shared Drive attachments locally so every collaborator's agent can read them
+  useEffect(() => {
+    if (!s.driveEmail) return;
+    let cancelled = false;
+    for (const file of roomAttachments) {
+      if (syncedPaths[file.id] || stagingRef.current.has(file.id)) continue;
+      stagingRef.current.add(file.id);
+      void roomRequest({ action: "stage", room: room.id, file: file.id })
+        .then((res) => {
+          if (!cancelled && res.path) {
+            setSyncedPaths((prev) => ({ ...prev, [file.id]: res.path! }));
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          stagingRef.current.delete(file.id);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [s.driveEmail, room.id, roomAttachments, syncedPaths]);
   const selfName = resolveDisplayName(s.name, s.driveEmail) || gt`You`;
   const participants = new Map<
     string,
@@ -738,7 +762,10 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
   const rows = [...parseRoomHistory(row.history, room), ...list.filter((e) => !owned.has(e.id))];
   const sourceThreadId = member.sources?.[chat];
   const attachedLines = [
-    ...stagedFiles.map((f) => f.name + ": " + f.path),
+    ...roomAttachments.map((f) => (syncedPaths[f.id] ? `${f.name}: ${syncedPaths[f.id]}` : f.name)),
+    ...stagedFiles
+      .filter((f) => !roomAttachments.some((r) => r.id === f.id))
+      .map((f) => f.name + ": " + f.path),
     ...(localFolderPath ? [localFolderPath] : []),
   ];
   const sharedText =
@@ -1300,13 +1327,13 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                   onClick={() => (leaving ? leaveRoom(room.id) : setLeaving(true))}
                 />
               }
-              label={gt`Hide this project on your Mac without deleting Drive files`}
+              label={gt`Hide this shared project from your sidebar without deleting Google Drive files`}
             >
-              {leaving ? gt`Confirm leave` : gt`Leave room`}
+              {leaving ? gt`Confirm remove` : gt`Remove from sidebar`}
             </SharedTooltipTrigger>
           </div>
           <p className="text-2xs text-muted-foreground">
-            {gt`Branch copies the conversation privately to your Mac. Link Macs pairs devices for broader remote access (configured per direction). Leave room hides it locally without deleting Drive files.`}
+            {gt`Branch copies the conversation privately to your Mac. Link Macs pairs devices for broader remote access (configured per direction). Remove from sidebar hides it locally without deleting Drive files.`}
           </p>
         </div>
       ) : null}
@@ -1343,8 +1370,8 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             env,
             rows,
             context: sharedText,
-            sent: (id, prompt, model) => {
-              queueGroupTurn(room.id, chat, local, id, prompt, model);
+            sent: (id, prompt, model, files) => {
+              queueGroupTurn(room.id, chat, local, id, prompt, model, files);
               setStagedFiles([]);
               setLocalFolderPath("");
             },

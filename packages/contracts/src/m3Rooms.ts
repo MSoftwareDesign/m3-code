@@ -20,6 +20,14 @@ export const RoomEntry = Schema.Struct({
       Schema.Struct({ id, title: label, history: Schema.String.check(Schema.isMaxLength(24000)) }),
     ).check(Schema.isMaxLength(20)),
   ),
+  attachments: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+        name: label,
+      }),
+    ).check(Schema.isMaxLength(20)),
+  ),
 });
 export type RoomEntry = typeof RoomEntry.Type;
 export const RoomRequest = Schema.Union([
@@ -36,6 +44,14 @@ export const RoomRequest = Schema.Union([
     folder: Schema.String,
     file: Schema.String,
   }),
+  Schema.Struct({
+    action: Schema.Literal("uploadBytes"),
+    room: id,
+    folder: Schema.String,
+    name: label,
+    mimeType: Schema.optional(Schema.String.check(Schema.isMaxLength(150))),
+    bytes: Schema.Uint8Array,
+  }),
   Schema.Struct({ action: Schema.Literal("write"), folder: Schema.String, entry: RoomEntry }),
 ]);
 export type RoomRequest = typeof RoomRequest.Type;
@@ -48,6 +64,7 @@ export const RoomResponse = Schema.Struct({
   attachments: Schema.optional(
     Schema.Array(Schema.Struct({ room: id, id: Schema.String, name: Schema.String })),
   ),
+  uploaded: Schema.optional(Schema.Struct({ room: id, id: Schema.String, name: Schema.String })),
   permissions:Schema.optional(Schema.Array(Schema.Struct({label:Schema.String,role:Schema.String}))),
   deleted:Schema.optional(Schema.Array(Schema.Struct({room:id,file:Schema.String,label:Schema.String}))),
   path: Schema.optional(Schema.String),

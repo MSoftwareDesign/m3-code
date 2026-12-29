@@ -61,9 +61,22 @@ async function read(file: Item, limit: number) {
 function metadata(room: string, kind: string) {
   return { m3App: "rooms1", m3Room: room, m3Kind: kind };
 }
-async function upload(parent: string, room: string, name: string, kind: string, bytes: Buffer) {
+async function upload(
+  parent: string,
+  room: string,
+  name: string,
+  kind: string,
+  bytes: Buffer,
+  contentType?: string,
+) {
   const boundary = NodeCrypto.randomUUID();
   const info = { name, parents: [parent], appProperties: metadata(room, kind) };
+  const safeType =
+    contentType && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(contentType)
+      ? contentType
+      : kind === "entry"
+        ? "application/json"
+        : "application/octet-stream";
   const body = new Blob([
     "--" +
       boundary +
@@ -72,7 +85,7 @@ async function upload(parent: string, room: string, name: string, kind: string, 
       "\r\n--" +
       boundary +
       "\r\nContent-Type: " +
-      (kind === "entry" ? "application/json" : "application/octet-stream") +
+      safeType +
       "\r\n\r\n",
     new Uint8Array(bytes),
     "\r\n--" + boundary + "--\r\n",
@@ -213,6 +226,7 @@ export class DriveRooms {
       this.next = 0;
       this.index(await list());this.updateHistory();
     }
+    let uploaded: { room: string; id: string; name: string } | undefined;
     if ("room" in input&&input.action!=="restore") {
       const parent = this.folder(input.room);
       if (!parent) throw DriveError.fromMessage("This shared project is no longer available.");
@@ -242,6 +256,26 @@ export class DriveRooms {
           this.index(await list());this.updateHistory();
         }
       }
+      if (input.action === "uploadBytes") {
+        if (input.bytes.byteLength > maxFile)
+          throw DriveError.fromMessage("Choose a file up to 25 MB.");
+        const safeName =
+          NodePath.basename(input.name).replace(/^[.]+|[\x00-\x1f:/\\]/g, "_").slice(0, 180) ||
+          "file";
+        const created = await upload(
+          parent,
+          input.room,
+          safeName,
+          "attachment",
+          Buffer.from(input.bytes),
+          input.mimeType,
+        );
+        if (!valid(created.id)) throw new Error();
+        uploaded = { room: input.room, id: created.id, name: safeName };
+        this.fingerprint = "";
+        this.index(await list());
+        this.updateHistory();
+      }
       if (input.action === "download"||input.action==="stage") {
         const file = this.items.find(
           (f) =>
@@ -251,10 +285,13 @@ export class DriveRooms {
         );
         if (!file) throw DriveError.fromMessage("File unavailable.");
         if(input.action==="stage"){
-          const dir=await safeFolder(await safeFolder(await safeFolder(Electron.app.getPath("home"),"M3 Shared Workspaces"),input.room),"Selected files");
-          const isolated=await NodeFSP.mkdtemp(NodePath.join(dir,"copy-"));
-          const path=NodePath.join(isolated,NodePath.basename(file.name).replace(/^[.]+|[\x00-\x1f:/\\]/g,"_"));
-          await NodeFSP.writeFile(path,await read(file,maxFile),{flag:"wx",mode:0o600});
+          const dir=await safeFolder(await safeFolder(await safeFolder(Electron.app.getPath("home"),"M3 Shared Workspaces"),input.room),"Shared files");
+          const safeName = NodePath.basename(file.name).replace(/^[.]+|[\x00-\x1f:/\\]/g,"_");
+          const path=NodePath.join(dir,file.id+"-"+safeName);
+          const exists = await NodeFSP.lstat(path).then((s) => s.isFile(), () => false);
+          if (!exists) {
+            await NodeFSP.writeFile(path,await read(file,maxFile),{flag:"wx",mode:0o600});
+          }
           return {...base,entries:[],unchanged:true,path};
         }
         const choice = await Electron.dialog.showSaveDialog({
@@ -309,6 +346,12 @@ export class DriveRooms {
     this.cache = cache;
     this.fingerprint = fingerprint;
     this.cursor = NodeCrypto.randomUUID();
-    return { ...base, entries: Array.from(cache.values()), attachments, cursor: this.cursor };
+    return {
+      ...base,
+      entries: Array.from(cache.values()),
+      attachments,
+      cursor: this.cursor,
+      ...(uploaded ? { uploaded } : {}),
+    };
   }
 }

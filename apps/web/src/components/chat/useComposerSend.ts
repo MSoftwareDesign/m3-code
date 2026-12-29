@@ -1732,6 +1732,9 @@ export function useComposerSend(input: ComposerSendInput) {
           messageIdForSend,
           draftPrompt || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
           ctxSelectedModelSelection.model,
+          composerAttachmentsSnapshot.flatMap((attachment) =>
+            attachment.file instanceof File ? [attachment.file] : [],
+          ),
         );
       if (startResult._tag === "Failure") {
         failure = startResult;

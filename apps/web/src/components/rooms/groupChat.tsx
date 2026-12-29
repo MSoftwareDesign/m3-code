@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { MessageId, type EnvironmentId, type ThreadId, type RoomEntry } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
+import { DownloadIcon } from "lucide-react";
 import { useEnvironmentThread } from "~/state/threads";
 import type { TimelineEntry } from "~/session-logic";
 import { randomUUID } from "~/lib/utils";
@@ -16,6 +17,10 @@ import {
   useRooms,
 } from "./rooms";
 
+export type SharedAttachmentRef = {
+  readonly id: string;
+  readonly name: string;
+};
 export type Transfer = {
   question: string;
   prompt: string;
@@ -24,13 +29,16 @@ export type Transfer = {
   model: string;
   at: number;
   posted?: boolean;
+  attachments?: readonly SharedAttachmentRef[];
 };
 export type GroupMessageMeta = {
+  readonly room: string;
   readonly author: string;
   readonly model: string;
   readonly colorHex: string;
   readonly isSelf: boolean;
   readonly isAssistant: boolean;
+  readonly attachments?: readonly SharedAttachmentRef[] | undefined;
 };
 type Group = {
   room: string;
@@ -39,9 +47,29 @@ type Group = {
   env: EnvironmentId;
   rows: readonly RoomEntry[];
   context: string;
-  sent: (id: string, text: string, model: string) => void;
+  sent: (id: string, text: string, model: string, files?: readonly File[]) => void;
 };
 export const GroupContext = createContext<Group | null>(null);
+
+const pendingFiles = new Map<string, readonly File[]>();
+const completedUploads = new Map<string, readonly SharedAttachmentRef[]>();
+
+async function uploadTurnFiles(room: string, files: readonly File[]): Promise<SharedAttachmentRef[]> {
+  const uploaded: SharedAttachmentRef[] = [];
+  for (const file of files) {
+    if (file.size > 25 * 1024 * 1024) continue;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const res = await roomRequest({
+      action: "uploadBytes",
+      room,
+      name: file.name || "file",
+      ...(file.type ? { mimeType: file.type.slice(0, 150) } : {}),
+      bytes,
+    });
+    if (res.uploaded) uploaded.push({ id: res.uploaded.id, name: res.uploaded.name });
+  }
+  return uploaded;
+}
 
 export function useGroupMessageMeta(
   messageId: string,
@@ -64,16 +92,19 @@ export function useGroupMessageMeta(
         : entry.author.trim().toLowerCase() ===
           resolveDisplayName(name, driveEmail).trim().toLowerCase();
       return {
+        room: group.room,
         author: entry.author,
         model: entry.model || fallbackModel,
         colorHex: resolveParticipantHex(colors, group.room, pKey, entry.color),
         isSelf,
         isAssistant: entry.kind === "reply" || role === "assistant",
+        ...(entry.attachments?.length ? { attachments: entry.attachments } : {}),
       };
     }
   }
   const selfName = resolveDisplayName(name, driveEmail) || "You";
   return {
+    room: group.room,
     author: selfName,
     model: fallbackModel,
     colorHex: resolveParticipantHex(colors, group.room, selfId),
@@ -89,6 +120,7 @@ export function GroupMessageAttribution({
   readonly meta: GroupMessageMeta;
   readonly className?: string;
 }) {
+  const gt = useGT();
   const initial = (meta.author.trim().charAt(0) || "?").toUpperCase();
   const label = meta.isAssistant
     ? meta.model
@@ -97,19 +129,43 @@ export function GroupMessageAttribution({
     : meta.author;
   return (
     <div
-      className={`inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 text-2xs leading-none ${className}`}
+      className={`flex max-w-full flex-col gap-1 ${meta.isSelf && !meta.isAssistant ? "items-end" : "items-start"} ${className}`}
       data-group-message-attribution={meta.isAssistant ? "agent" : "user"}
     >
-      <span
-        aria-hidden="true"
-        className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white"
-        style={{ backgroundColor: meta.colorHex }}
-      >
-        {initial}
-      </span>
-      <span className="min-w-0 truncate font-medium" style={{ color: meta.colorHex }}>
-        {label}
-      </span>
+      {meta.attachments?.length ? (
+        <div className="flex max-w-full flex-wrap gap-1">
+          {meta.attachments.map((file) => (
+            <button
+              key={file.id}
+              type="button"
+              onClick={() =>
+                void roomRequest({
+                  action: "download",
+                  room: meta.room,
+                  file: file.id,
+                }).catch(() => undefined)
+              }
+              aria-label={gt`Download ${{ name: file.name }}`}
+              className="inline-flex max-w-56 items-center gap-1 rounded-full border border-border/70 bg-muted/40 px-2 py-0.5 text-2xs text-foreground hover:bg-accent"
+            >
+              <DownloadIcon className="size-3 shrink-0 text-muted-foreground" />
+              <span className="truncate">{file.name}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <div className="inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 text-2xs leading-none">
+        <span
+          aria-hidden="true"
+          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white"
+          style={{ backgroundColor: meta.colorHex }}
+        >
+          {initial}
+        </span>
+        <span className="min-w-0 truncate font-medium" style={{ color: meta.colorHex }}>
+          {label}
+        </span>
+      </div>
     </div>
   );
 }
@@ -236,24 +292,49 @@ function Publish({
     if (!text) return;
     if (text.length > 80000) return;
     sending.add(turn.question);
-    const rs = useRooms.getState();
-    const color = resolveParticipantColorIndex(rs.colors, room, rs.participantId);
-    const entry: RoomEntry = {
-      room,
-      chat,
-      id: turn.posted ? turn.reply : turn.question,
-      kind: turn.posted ? "reply" : "question",
-      author: turn.author,
-      participant: rs.participantId,
-      color,
-      at: turn.posted ? Date.now() : turn.at,
-      model: turn.posted ? (run?.modelSelection.model ?? turn.model) : turn.model,
-      text,
+    const sendTurn = async () => {
+      let attachments = turn.attachments ?? completedUploads.get(turn.question);
+      if (!turn.posted && !attachments) {
+        const queuedFiles = pendingFiles.get(turn.question);
+        if (queuedFiles?.length) {
+          attachments = await uploadTurnFiles(room, queuedFiles);
+          completedUploads.set(turn.question, attachments);
+          pendingFiles.delete(turn.question);
+        }
+      }
+      const rs = useRooms.getState();
+      const color = resolveParticipantColorIndex(rs.colors, room, rs.participantId);
+      const entry: RoomEntry = {
+        room,
+        chat,
+        id: turn.posted ? turn.reply : turn.question,
+        kind: turn.posted ? "reply" : "question",
+        author: turn.author,
+        participant: rs.participantId,
+        color,
+        at: turn.posted ? Date.now() : turn.at,
+        model: turn.posted ? (run?.modelSelection.model ?? turn.model) : turn.model,
+        text,
+        ...(!turn.posted && attachments?.length ? { attachments: attachments.slice(0, 20) } : {}),
+      };
+      await roomRequest({ action: "write", entry });
+      if (turn.posted) completedUploads.delete(turn.question);
+      update(
+        room,
+        chat,
+        turn.question,
+        turn.posted
+          ? null
+          : {
+              posted: true,
+              prompt: "",
+              ...(attachments?.length ? { attachments: attachments.slice(0, 20) } : {}),
+            },
+      );
     };
-    void roomRequest({ action: "write", entry }).then(
+    void sendTurn().then(
       () => {
         sending.delete(turn.question);
-        update(room, chat, turn.question, turn.posted ? null : { posted: true, prompt: "" });
       },
       () => {
         sending.delete(turn.question);
@@ -283,12 +364,16 @@ export function queueGroupTurn(
   question: string,
   prompt: string,
   model: string,
+  files: readonly File[] = [],
 ) {
   const { memberships, name, driveEmail, ignored } = useRooms.getState();
   const m = memberships[room];
   if (!m || m.groupThreads?.[chat] !== thread || ignored.includes(room)) return;
+  if (files.length > 0) {
+    pendingFiles.set(question, files);
+  }
   const reply = randomUUID();
-  const turn = {
+  const turn: Transfer = {
     question,
     reply,
     author: resolveDisplayName(name, driveEmail) || "Member",

@@ -83,7 +83,18 @@ async function request(input: RoomRequest): Promise<RoomResponse> {
   const store = files;
   if ("folder" in input && input.folder !== store.directory) throw new Error("Folder changed");
   let path: string | undefined;
+  let uploaded: { room: string; id: string; name: string } | undefined;
   if (input.action === "write") await store.write(input.entry);
+  if (input.action === "uploadBytes") {
+    if (input.bytes.byteLength > 25 * 1024 * 1024) throw new Error("File too large");
+    const filesDir = await safeFolder(await safeFolder(store.directory, "M3 Files"), input.room);
+    const safeName =
+      NodePath.basename(input.name).replace(/^[.]+|[\x00-\x1f:/\\]/g, "_").slice(0, 180) || "file";
+    const filePath = NodePath.join(filesDir, safeName);
+    await NodeFSP.writeFile(filePath, Buffer.from(input.bytes), { mode: 0o600 });
+    path = filePath;
+    uploaded = { room: input.room, id: safeName, name: safeName };
+  }
   if (input.action === "workspace") {
     path = await safeFolder(
       await safeFolder(Electron.app.getPath("home"), "M3 Shared Workspaces"),
@@ -103,6 +114,7 @@ async function request(input: RoomRequest): Promise<RoomResponse> {
     unchanged,
     entries: unchanged ? [] : store.snapshot(),
     ...(path ? { path } : {}),
+    ...(uploaded ? { uploaded } : {}),
   };
 }
 export const sharedRooms = DesktopIpc.makeIpcMethod({
