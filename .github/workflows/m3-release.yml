@@ -106,16 +106,20 @@ jobs:
           APPLE_API_KEY_BASE64: ${{ secrets.M3_NOTARY_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.M3_NOTARY_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.M3_NOTARY_ISSUER }}
+          M3_GOOGLE_OAUTH_CLIENT_JSON: ${{ secrets.M3_GOOGLE_OAUTH_CLIENT_JSON }}
           T3CODE_DESKTOP_UPDATE_REPOSITORY: MSoftwareDesign/m3-code
         run: |
           set -euo pipefail
           : "${CSC_LINK:?Missing Developer ID certificate}" "${CSC_KEY_PASSWORD:?Missing certificate password}"
           : "${APPLE_API_KEY_BASE64:?Missing notary API key}" "${APPLE_API_KEY_ID:?Missing key ID}" "${APPLE_API_ISSUER:?Missing issuer}"
+          : "${M3_GOOGLE_OAUTH_CLIENT_JSON:?Missing Google Drive desktop OAuth client}"
           unset ELECTRON_BUILDER_DISABLE_CODE_SIGNING
           export APPLE_API_KEY="$RUNNER_TEMP/m3-notary.p8"
+          export M3_GOOGLE_OAUTH_CLIENT_PATH="$RUNNER_TEMP/m3-google-oauth.json"
           umask 077
-          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          trap 'rm -f "$APPLE_API_KEY" "$M3_GOOGLE_OAUTH_CLIENT_PATH"' EXIT
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
+          printf '%s' "$M3_GOOGLE_OAUTH_CLIENT_JSON" > "$M3_GOOGLE_OAUTH_CLIENT_PATH"
           vp run dist:desktop:artifact --platform mac --arch arm64 --target dmg --signed \
             --build-version "$VERSION" --output-dir "$RUNNER_TEMP/m3-build"
           verify_dir="$RUNNER_TEMP/m3-verify"
@@ -126,6 +130,7 @@ jobs:
           codesign -dv --verbose=4 "$app" 2>&1 | grep '^Authority=Developer ID Application:'
           grep -q 'MSoftwareDesign' "$app/Contents/Resources/app-update.yml"
           grep -q 'm3-code' "$app/Contents/Resources/app-update.yml"
+          test -f "$app/Contents/Resources/m3-google-oauth.json"
           codesign --verify --deep --strict "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"

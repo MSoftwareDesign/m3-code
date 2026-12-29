@@ -2872,6 +2872,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  googleOauthBundled = false,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
@@ -2921,6 +2922,14 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
               from: "apps/desktop/prod-resources/local-models-bridge.mjs",
               to: "local-models-bridge.mjs",
             },
+            ...(googleOauthBundled
+              ? [
+                  {
+                    from: "apps/desktop/prod-resources/m3-google-oauth.json",
+                    to: "m3-google-oauth.json",
+                  },
+                ]
+              : []),
           ]
         : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
@@ -4030,6 +4039,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* Effect.log("[desktop-artifact] Staging release app...");
   yield* fs.copy(distDirs.desktopDist, path.join(stageAppDir, "apps/desktop/dist-electron"));
   yield* fs.copy(distDirs.desktopResources, stageResourcesDir);
+  let googleOauthBundled = false;
   if (options.platform === "mac") {
     yield* fs.copyFile(
       path.join(repoRoot, "LICENSE"),
@@ -4039,6 +4049,26 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       path.join(repoRoot, "scripts/local-models-bridge.mjs"),
       path.join(stageResourcesDir, "local-models-bridge.mjs"),
     );
+    const oauthClientPath = process.env.M3_GOOGLE_OAUTH_CLIENT_PATH?.trim();
+    if (oauthClientPath) {
+      const oauthRaw = yield* fs.readFileString(oauthClientPath);
+      const parsed = JSON.parse(oauthRaw) as {
+        installed?: { client_id?: unknown; client_secret?: unknown };
+      };
+      if (
+        typeof parsed.installed?.client_id !== "string" ||
+        !/^[-a-zA-Z0-9]+\.apps\.googleusercontent\.com$/.test(parsed.installed.client_id) ||
+        typeof parsed.installed.client_secret !== "string" ||
+        parsed.installed.client_secret.length === 0
+      ) {
+        return yield* Effect.fail(new Error("M3_GOOGLE_OAUTH_CLIENT_PATH JSON is invalid."));
+      }
+      yield* fs.writeFileString(
+        path.join(stageResourcesDir, "m3-google-oauth.json"),
+        oauthRaw,
+      );
+      googleOauthBundled = true;
+    }
   }
   if (options.platform === "linux") {
     const extensionDir = path.join(stageAppDir, "apps/desktop/gnome-extension");
@@ -4212,6 +4242,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      googleOauthBundled,
     ),
     dependencies: stageDependencies,
     devDependencies: {

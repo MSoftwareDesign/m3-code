@@ -59,11 +59,15 @@ export function useGroupMessageMeta(
     const entry = group.rows.find((row) => row.id === rawId);
     if (entry) {
       const pKey = participantKey(entry);
+      const isSelf = entry.participant
+        ? entry.participant === selfId
+        : entry.author.trim().toLowerCase() ===
+          resolveDisplayName(name, driveEmail).trim().toLowerCase();
       return {
         author: entry.author,
         model: entry.model || fallbackModel,
         colorHex: resolveParticipantHex(colors, group.room, pKey, entry.color),
-        isSelf: false,
+        isSelf,
         isAssistant: entry.kind === "reply" || role === "assistant",
       };
     }
