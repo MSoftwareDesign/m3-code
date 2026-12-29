@@ -360,7 +360,7 @@ function Inbox({ env, run }: Actions) {
           >{gt`Create in Drive`}</Button>
         </div>
       ) : null}
-      <p className="text-xs text-muted-foreground">{gt`Open an invitation to add a project on this Mac. Nothing runs until you ask. Names are self-reported.`}</p>
+      <p className="text-xs text-muted-foreground">{gt`Open an invitation below to add the shared project to this Mac. Nothing runs until you send a message.`}</p>
       {s.ignored.length ? (
         <Button
           variant="outline"
@@ -369,7 +369,14 @@ function Inbox({ env, run }: Actions) {
         >{gt`Restore hidden invitations and rooms`}</Button>
       ) : null}
       {!rooms.length ? (
-        <p>{gt`No invitations yet. Right-click a local project to share it.`}</p>
+        <div className="space-y-1 rounded-xl border bg-muted/20 p-3 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">{gt`No shared projects yet`}</p>
+          <p>
+            {s.driveEmail
+              ? gt`To start one: create a project above, or right-click any project in your sidebar and pick Share project in M3. To join someone else's: have them share the Google Drive folder with ${s.driveEmail} as Editor, then wait about 15 seconds.`
+              : gt`Connect Google Drive above first, then right-click any project in your sidebar to share it.`}
+          </p>
+        </div>
       ) : null}
       {rooms.map((r) => (
         <div key={r.id} className="flex items-center gap-3 rounded-xl border bg-muted/30 p-3">
@@ -479,7 +486,7 @@ function ShareProject({
       <p className="truncate font-medium">{title}</p>
       <p className="text-xs text-muted-foreground">
         {cloud
-          ? gt`Creates a private Drive folder with the selected chats. In Drive, click Share and invite your collaborator as an Editor. All chats and uploads in this folder will be visible to them.`
+          ? gt`This creates a private Google Drive folder with the selected chats and opens it in your browser. Click Share in Drive, invite each person's Gmail as Editor, and they will see it under Shared with me in M3 Code.`
           : gt`Everyone in this folder can open these shared conversations. Original chats stay local. Moving or deleting an original won’t erase shared copies.`}
       </p>
       <div className="max-h-60 divide-y overflow-auto rounded-xl border">
@@ -993,7 +1000,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                 <div>
                   <div className="font-medium text-foreground">{gt`Who has access`}</div>
                   <p className="text-2xs text-muted-foreground">
-                    {gt`To add someone or change roles, share this folder in Google Drive then click Refresh.`}
+                    {gt`Click Add people to open this folder in Google Drive, share it with their Gmail as Editor, then click Refresh. They'll see it under Shared with me in M3 Code.`}
                   </p>
                 </div>
                 <div className="flex items-center gap-1">
