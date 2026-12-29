@@ -9,7 +9,6 @@ import {
   ThreadGroup,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
@@ -21,6 +20,10 @@ import {
   parseGeminiTakeoutHtml,
   parseGeminiTakeoutJson,
 } from "./ChatArchiveImporter.ts";
+
+const encodeThread = Schema.encodeEffect(OrchestrationV2AppThread);
+const decodeThread = Schema.decodeEffect(OrchestrationV2AppThread);
+const decodeGroup = Schema.decodeUnknownEffect(ThreadGroup);
 
 describe("ChatArchiveImporter", () => {
   it("parses ChatGPT conversations.json active branch in chronological order", () => {
@@ -197,74 +200,95 @@ describe("ChatArchiveImporter", () => {
     }
   });
 
-  it("emits schema-valid thread.created events (including ThreadGroup.id) when importing Gemini", async () => {
-    const tmpDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-archive-import-"));
-    try {
-      const jsonPath = NodePath.join(tmpDir, "MyActivity.json");
-      await NodeFSP.writeFile(
-        jsonPath,
-        JSON.stringify([
-          {
-            header: "Gemini Apps",
-            title: "Prompted can't they electronically file the returns?",
-            time: "2026-03-10T15:00:00.000Z",
-            safeHtmlItem: [{ html: "<p>Yes, e-filing is supported for most returns.</p>" }],
-          },
-        ]),
-      );
+  it.effect(
+    "emits schema-valid thread.created events (including ThreadGroup.id) when importing Gemini",
+    () =>
+      Effect.gen(function* () {
+        const tmpDir = yield* Effect.acquireRelease(
+          Effect.promise(() =>
+            NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-archive-import-")),
+          ),
+          (dir) => Effect.promise(() => NodeFSP.rm(dir, { recursive: true, force: true })),
+        );
+        const jsonPath = NodePath.join(tmpDir, "MyActivity.json");
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(
+            jsonPath,
+            JSON.stringify([
+              {
+                header: "Gemini Apps",
+                title: "Prompted can't they electronically file the returns?",
+                time: "2026-03-10T15:00:00.000Z",
+                safeHtmlItem: [{ html: "<p>Yes, e-filing is supported for most returns.</p>" }],
+              },
+            ]),
+          ),
+        );
 
-      const writtenEvents: Array<{ readonly type: string; readonly payload: unknown }> = [];
-      const fakeProject = {
-        id: ProjectId.make("project:test-import"),
-        title: "Imported Chats",
-        workspaceRoot: tmpDir,
-      };
-      const importer = importChatArchiveWithServices({
-        projects: {
-          getById: () => Effect.succeed(Option.some(fakeProject)),
-          getByWorkspaceRoot: () => Effect.succeed(Option.some(fakeProject)),
-          bootstrap: () => Effect.succeed({ project: fakeProject }),
-        } as never,
-        orchestrator: {
-          getThreadRecords: () => Effect.fail(new Error("not found")),
-        } as never,
-        eventSink: {
-          write: ({
-            events,
-          }: {
-            readonly events: ReadonlyArray<{ readonly type: string; readonly payload: unknown }>;
-          }) =>
-            Effect.sync(() => {
-              writtenEvents.push(...events);
-            }),
-        } as never,
-        settingsService: {
-          getSettings: Effect.succeed(DEFAULT_UNIFIED_SETTINGS),
-        } as never,
-      });
+        const writtenEvents: Array<{ readonly type: string; readonly payload: unknown }> = [];
+        const fakeProject = {
+          id: ProjectId.make("project:test-import"),
+          title: "Imported Chats",
+          workspaceRoot: tmpDir,
+        };
+        const importer = importChatArchiveWithServices({
+          projects: {
+            getById: () => Effect.succeedSome(fakeProject),
+            getByWorkspaceRoot: () => Effect.succeedSome(fakeProject),
+            bootstrap: () => Effect.succeed({ project: fakeProject }),
+          } as never,
+          orchestrator: {
+            getThreadRecords: () => Effect.fail({ _tag: "ThreadNotFound" }),
+          } as never,
+          eventSink: {
+            write: ({
+              events,
+            }: {
+              readonly events: ReadonlyArray<{ readonly type: string; readonly payload: unknown }>;
+            }) =>
+              Effect.sync(() => {
+                writtenEvents.push(...events);
+              }),
+          } as never,
+          settingsService: {
+            getSettings: Effect.succeed(DEFAULT_UNIFIED_SETTINGS),
+          } as never,
+        });
 
-      const result = await Effect.runPromise(
-        importer({ path: jsonPath, projectId: fakeProject.id }),
-      );
-      assert.equal(result.importedCount, 1);
-      assert.equal(result.skippedCount, 0);
+        const result = yield* importer({ path: jsonPath, projectId: fakeProject.id });
+        assert.equal(result.importedCount, 1);
+        assert.equal(result.skippedCount, 0);
 
-      const createdEvent = writtenEvents.find((event) => event.type === "thread.created");
-      assert.isDefined(createdEvent);
-      // Verify the payload strictly passes the real OrchestrationV2AppThread + ThreadGroup schemas
-      // (catches invalid ThreadGroup.id characters like `archive:gemini`).
-      const encoded = Schema.encodeSync(OrchestrationV2AppThread)(
-        createdEvent!.payload as OrchestrationV2AppThread,
-      );
-      const decoded = Schema.decodeUnknownSync(OrchestrationV2AppThread)(encoded);
-      assert.isDefined(decoded.group);
-      Schema.decodeUnknownSync(ThreadGroup)(decoded.group);
-      assert.equal(decoded.group!.id, "archive-gemini");
-      assert.equal(decoded.group!.name, "Gemini");
-    } finally {
-      await NodeFSP.rm(tmpDir, { recursive: true, force: true });
-    }
-  });
+        const createdEvent = writtenEvents.find((event) => event.type === "thread.created");
+        assert.isDefined(createdEvent);
+        // Verify the payload strictly passes the real OrchestrationV2AppThread + ThreadGroup schemas
+        // (catches invalid ThreadGroup.id characters like `archive:gemini`).
+        const encoded = yield* encodeThread(createdEvent!.payload as OrchestrationV2AppThread);
+        const decoded = yield* decodeThread(encoded);
+        assert.isDefined(decoded.group);
+        yield* decodeGroup(decoded.group);
+        assert.equal(decoded.group!.id, "archive-gemini");
+        assert.equal(decoded.group!.name, "Gemini");
+
+        writtenEvents.length = 0;
+        const snapshot = {
+          title: "Copy",
+          messages: [
+            { role: "user" as const, text: "First", createdAt: "2025-01-01T00:00:00.000Z" },
+            { role: "assistant" as const, text: "Last", createdAt: "2025-01-01T00:01:00.000Z" },
+          ],
+        };
+        const copy = yield* importer({ projectId: fakeProject.id, snapshot });
+        const created = writtenEvents[0]?.payload as OrchestrationV2AppThread;
+        assert.equal(created.id, copy.threadId);
+        assert.isNull(created.group);
+        assert.equal(created.title, "Copy");
+        assert.include(JSON.stringify(writtenEvents), "First");
+        assert.include(JSON.stringify(writtenEvents), "Last");
+        const second = yield* importer({ projectId: fakeProject.id, snapshot });
+        assert.notEqual(copy.threadId, second.threadId);
+      }),
+  );
 
   it("normalizes tilde and quoted archive paths", () => {
     const home = NodeOS.homedir();
@@ -303,8 +327,8 @@ describe("ChatArchiveImporter", () => {
       };
       const importer = importChatArchiveWithServices({
         projects: {
-          getById: () => Effect.succeed(Option.some(fakeProject)),
-          getByWorkspaceRoot: () => Effect.succeed(Option.some(fakeProject)),
+          getById: () => Effect.succeedSome(fakeProject),
+          getByWorkspaceRoot: () => Effect.succeedSome(fakeProject),
           bootstrap: () => Effect.succeed({ project: fakeProject }),
         } as never,
         orchestrator: {

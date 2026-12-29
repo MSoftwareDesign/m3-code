@@ -3,6 +3,7 @@
 This document summarizes what is custom to **M3 Code** (`com.msoftwaredesign.m3code`) versus upstream **T3 Code**, so any linked agent or developer can quickly explain features and make safe changes.
 
 ## Added in M3 Code (Custom Build)
+
 - **M3 Code Branding & Setup Guide:**
   - Orange/black M3 app icon and splash screen (`apps/web/index.html` → `/m3-app-icon.png`).
   - Consistent **M3 Code** UI branding across Settings, dialogs, and notifications.
@@ -16,7 +17,7 @@ This document summarizes what is custom to **M3 Code** (`com.msoftwaredesign.m3c
   - **`From <parent title>`** header above an inline-renamable side-chat title, colored with customizable **`Side chat color`** (`Settings → Appearance`).
   - Background **`Refresh context`** syncs new parent messages on send (never spamming the composer) with a live subtle indicator.
   - Drag a side-chat tab away from the tab strip (or click the pop-out icon) to open it in its own window, and **`Dock back`** to return it to the parent split pane.
-  - Optional close confirmation (`confirmSideChatClose`, default `true`) before closing a side chat across `X`, middle-click, and close actions.
+  - Side chats close immediately. Chats with history can be reopened from the parent.
 - **Unified 30-Day Recently Deleted:**
   - Deleting any chat or side chat with messages moves it to **Recently deleted** for 30 days with an **Undo** toast, countdown, **Restore**, permanent delete (with confirmation), **Empty**, and automatic expiry cleanup (`sideChatTrashStore.ts`, `SidebarRecentlyDeletedShelf.tsx`). Empty chats delete immediately.
 - **Smart Usage-Limit Recovery & Multi-Account Switching:**
@@ -31,9 +32,10 @@ This document summarizes what is custom to **M3 Code** (`com.msoftwaredesign.m3c
 - **Inline Peekaboo Health & Permissions Check:**
   - **Settings → Providers → GUI control permissions (Peekaboo)** (`PeekabooPermissionsSection.tsx`).
 - **Curated Defaults & Persistent Sidebar Folders:**
-  - `glassOpacity: 40`, `diffColorScheme: "blue-orange"`, `snapShotEnabled: true`, `threadPopoutWindowsEnabled: true`, `confirmSideChatClose: true`, and **`No project`** pinned at top when sorting.
+  - `glassOpacity: 40`, `diffColorScheme: "blue-orange"`, `snapShotEnabled: true`, `threadPopoutWindowsEnabled: true`, and **`No project`** pinned at top when sorting.
 
 ## Safe Deployment Checklist
+
 - Live web frontend comes from `desktop-settings.json` → `customFrontend.directory` (`t3code-custom/apps/web/dist`). Always rebuild `t3code-custom/apps/web/dist` for UI changes.
 - Desktop app bundles (`M3 Code.app`) are built with `T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR=1` and `VITE_T3_LOCAL_MODEL_KEY`, ad-hoc signed, and swapped safely only when idle.
 - GitHub releases on `MSoftwareDesign/m3-code` should include `M3-Code-<ver>-arm64.dmg`, `M3-Code-<ver>-arm64-mac.zip`, and `latest-mac.yml` so in-app updates work automatically from `0.1.34+`.

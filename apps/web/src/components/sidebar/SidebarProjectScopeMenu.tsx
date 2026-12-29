@@ -6,8 +6,16 @@ import type {
   ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { CheckIcon, FolderIcon, FolderPlusIcon, SettingsIcon, UsersIcon } from "lucide-react";
-import { invites, openRooms, setSharedFilter, useRooms } from "../rooms/rooms";
+import { useRouter } from "@tanstack/react-router";
+import {
+  ArchiveIcon,
+  CheckIcon,
+  FolderIcon,
+  FolderPlusIcon,
+  SettingsIcon,
+  UsersIcon,
+} from "lucide-react";
+import { setSharedFilter, useRooms } from "../rooms/rooms";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -41,6 +49,8 @@ import { TooltipScrollDismissArea } from "../ui/tooltip";
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 
 const ALL_PROJECTS_SCOPE_VALUE = "all";
+const SHARED = "m3:shared";
+const ARCHIVED = "m3:archived";
 
 const EMPTY_PROJECT_GROUP_MAP: ReadonlyMap<string, SidebarProjectSnapshot> = new Map();
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
@@ -107,8 +117,7 @@ export function SidebarProjectScopeMenu({
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
   const sharedFilter = useRooms((s) => s.sharedFilter);
   const sharedOnly = sharedFilter === "shared";
-  const inviteCount = useRooms((s) => invites(s).filter((e) => !s.memberships[e.id]).length);
-  const driveConnected = useRooms((s) => Boolean(s.folder));
+  const router = useRouter();
   const combobox = useVirtualizedCombobox();
   // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
   const suppressNextScopeChangeRef = useRef(false);
@@ -118,6 +127,8 @@ export function SidebarProjectScopeMenu({
   const baseKeys: readonly string[] = [
     ADD_PROJECT_SCOPE_ITEM_VALUE,
     ALL_PROJECTS_SCOPE_VALUE,
+    ...(window.desktopBridge?.sharedRooms ? [SHARED] : []),
+    ARCHIVED,
     ...scopeGroups.map((project) => project.projectKey),
   ];
   const projectGroupByScopeKey: ReadonlyMap<string, SidebarProjectSnapshot> = hasPopupContent
@@ -131,8 +142,9 @@ export function SidebarProjectScopeMenu({
     ? new Set(projectScopeKeys)
     : EMPTY_STRING_SET;
 
-  const selectedKey =
-    projectScopeKeys.length > 1
+  const selectedKey = sharedOnly
+    ? SHARED
+    : projectScopeKeys.length > 1
       ? null
       : (orderedKeys.find((key) => key === (projectScopeKeys[0] ?? ALL_PROJECTS_SCOPE_VALUE)) ??
         ALL_PROJECTS_SCOPE_VALUE);
@@ -156,6 +168,8 @@ export function SidebarProjectScopeMenu({
         });
 
   const labelForKey = (key: string) => {
+    if (key === SHARED) return gt`Shared`;
+    if (key === ARCHIVED) return gt`Archived`;
     if (key === ADD_PROJECT_SCOPE_ITEM_VALUE) return gt`Add project`;
     if (key === ALL_PROJECTS_SCOPE_VALUE) return gt`All projects`;
     return projectGroupByScopeKey.get(key)?.displayName ?? key;
@@ -183,7 +197,13 @@ export function SidebarProjectScopeMenu({
       onOpenAddProject();
       return;
     }
-    if (key === ALL_PROJECTS_SCOPE_VALUE) {
+    if (key === ARCHIVED) {
+      dispatchMenu({ type: "open-changed", open: false });
+      void router.navigate({ to: "/settings/archived" });
+      return;
+    }
+    setSharedFilter(key === SHARED ? "shared" : "all");
+    if (key === ALL_PROJECTS_SCOPE_VALUE || key === SHARED) {
       onSetProjectScopeKeys([]);
     } else {
       onSetProjectScopeKeys([key]);
@@ -191,6 +211,7 @@ export function SidebarProjectScopeMenu({
   };
 
   const listExtraData = {
+    sharedOnly,
     projectScopeKeys,
     showProjectEnvironments,
     primaryEnvironmentId,
@@ -230,13 +251,14 @@ export function SidebarProjectScopeMenu({
         }
         if (!key) return;
         if (
-          key !== ADD_PROJECT_SCOPE_ITEM_VALUE &&
+          projectGroupByScopeKey.has(key) &&
           key !== ALL_PROJECTS_SCOPE_VALUE &&
           eventDetails.event instanceof MouseEvent &&
           eventDetails.event.shiftKey
         ) {
           // Canceling skips Base UI's commit, which would freeze the search query, and its close.
           eventDetails.cancel();
+          setSharedFilter("all");
           onToggleProjectScopeKey(key);
           return;
         }
@@ -247,16 +269,22 @@ export function SidebarProjectScopeMenu({
         render={
           <SidebarHeaderIconButton
             label={
-              scopedProjectGroups.length > 0
-                ? gt`Projects: ${{
-                    projects: scopedProjectGroups.map((project) => project.displayName).join(", "),
-                  }}`
-                : gt`Projects`
+              sharedOnly
+                ? gt`Shared`
+                : scopedProjectGroups.length > 0
+                  ? gt`Projects: ${{
+                      projects: scopedProjectGroups
+                        .map((project) => project.displayName)
+                        .join(", "),
+                    }}`
+                  : gt`Projects`
             }
           />
         }
       >
-        {scopedProjectGroups.length > 1 ? (
+        {sharedOnly ? (
+          <UsersIcon className="size-4 text-primary" />
+        ) : scopedProjectGroups.length > 1 ? (
           <span className="flex shrink-0">
             {scopedProjectGroups.slice(0, 2).map((project, index) => (
               <span
@@ -321,6 +349,7 @@ export function SidebarProjectScopeMenu({
             if (event.shiftKey && event.key === "Enter") {
               if (!project) return;
               event.preventDefault();
+              setSharedFilter("all");
               onToggleProjectScopeKey(project.projectKey);
               return;
             }
@@ -366,9 +395,7 @@ export function SidebarProjectScopeMenu({
               );
             }
             const project = projectGroupByScopeKey.get(key) ?? null;
-            const isSelected = project
-              ? projectScopeKeySet.has(key)
-              : projectScopeKeys.length === 0;
+            const isSelected = project ? projectScopeKeySet.has(key) : key === selectedKey;
             return (
               <ComboboxItem
                 key={key}
@@ -385,7 +412,11 @@ export function SidebarProjectScopeMenu({
                 }}
               >
                 <ProjectScopeRowIcon isSelected={isSelected}>
-                  {project ? (
+                  {key === SHARED ? (
+                    <UsersIcon className="size-4" />
+                  ) : key === ARCHIVED ? (
+                    <ArchiveIcon className="size-4" />
+                  ) : project ? (
                     <ProjectFavicon
                       project={project}
                       fallbackProjects={groupIconFallbacks(project.memberProjects, project)}
@@ -445,38 +476,6 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
-        {window.desktopBridge?.sharedRooms ? (
-          <div className="flex items-center gap-1 border-t p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setSharedFilter(sharedOnly ? "all" : "shared");
-                dispatchMenu({ type: "open-changed", open: false });
-              }}
-              className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-            >
-              <UsersIcon className="size-4 shrink-0 text-primary" />
-              <span className="truncate">{gt`Shared with me`}</span>
-              {sharedOnly ? <CheckIcon className="ms-auto size-3.5 shrink-0 text-primary" /> : null}
-            </button>
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              onClick={() => {
-                dispatchMenu({ type: "open-changed", open: false });
-                openRooms({ page: "inbox" });
-              }}
-            >
-              {driveConnected ? gt`Manage` : gt`Setup`}
-              {inviteCount > 0 ? (
-                <span className="ms-1 rounded-full bg-primary px-1.5 text-2xs text-primary-foreground">
-                  {inviteCount}
-                </span>
-              ) : null}
-            </Button>
-          </div>
-        ) : null}
       </ComboboxPopup>
     </Combobox>
   );

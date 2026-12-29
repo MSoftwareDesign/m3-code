@@ -1101,6 +1101,17 @@ function useChatMarkdownState(
       isClientHost &&
       canOperateHost &&
       availableEditors.includes("file-manager");
+    const useMacDefault =
+      isMacOS &&
+      isClientHost &&
+      !!window.desktopBridge &&
+      canUseShellActions &&
+      environmentId !== null &&
+      availableEditors.includes("file-manager") &&
+      !isAppBundle &&
+      !/\.(?:command|workflow|scpt|pkg|mpkg|terminal|tool|action|inetloc|webloc|url|sh|bash|zsh|fish|exe|bat|cmd)$/i.test(
+        fileLinkMeta.filePath,
+      );
     const mediaPath = mediaSource ?? fileLinkMeta.filePath;
     const canPreviewMedia =
       mediaMimeTypeFromExtension(
@@ -1162,6 +1173,28 @@ function useChatMarkdownState(
         onOpenMedia={
           threadRef && canPreviewMedia
             ? () => openMarkdownMedia(mediaPath, fileLinkMeta.filePath)
+            : undefined
+        }
+        onOpenDefault={
+          useMacDefault
+            ? async () =>
+                openInEditor({
+                  environmentId,
+                  input: { cwd: (await resolveHostPath()).absolutePath, editor: "file-manager" },
+                })
+            : undefined
+        }
+        onOpenWith={
+          useMacDefault && window.desktopBridge?.openFileWith
+            ? async () => {
+                if (
+                  !(await window.desktopBridge?.openFileWith?.(
+                    (await resolveHostPath()).absolutePath,
+                  ))
+                )
+                  throw new Error(gt`Unable to open file`);
+                return AsyncResult.success(undefined);
+              }
             : undefined
         }
         openInEditorMenuLabel={canOpenApp ? gt`Open app` : preferredEditorMenuLabel}

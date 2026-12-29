@@ -288,6 +288,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
+  openFileWith: (path) => ipcRenderer.invoke(IpcChannels.OPEN_FILE_WITH_CHANNEL, path),
   sharedRooms: (input) => ipcRenderer.invoke(IpcChannels.SHARED_ROOMS_CHANNEL, input),
   checkPeekabooStatus: () =>
     ipcRenderer.invoke(IpcChannels.CHECK_PEEKABOO_STATUS_CHANNEL, undefined),

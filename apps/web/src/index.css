@@ -205,6 +205,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --text-5xs--line-height: 1;
   /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
      (composer context, pills). */
+  --inset-shadow-current-chat: 3px 0 var(--primary);
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -1581,7 +1582,7 @@ html[data-theme-id] [data-chat-header] {
   color: var(--contrast-toolbar-foreground);
 }
 
-html[data-theme-id] [data-chat-header] [data-slot="button"],
+html[data-theme-id] [data-chat-header] [data-slot="button"]:where(:not([data-header-icon])),
 html[data-theme-id] [data-chat-header] [data-slot="menu-trigger"],
 html[data-theme-id] [data-chat-header] [data-toolbar-control] {
   --control-icon-color: var(--contrast-toolbar-control-foreground);
@@ -1595,6 +1596,7 @@ html[data-theme-id] [data-chat-header] [data-toolbar-control] {
    the panel opens. They only take the themed foreground; hover and pressed
    keep the base ghost accent. The tooltip trigger's data-slot wins over the
    toggle's when the trigger renders the toggle, so match both. */
+html[data-theme-id] [data-chat-header] [data-header-icon],
 html[data-theme-id] [data-panel-layout-controls] [data-slot="toggle"],
 html[data-theme-id] [data-panel-layout-controls] [data-slot="tooltip-trigger"],
 html[data-theme-id] [data-workspace-titlebar-controls] [data-slot="toggle"],
@@ -1615,8 +1617,10 @@ html[data-theme-id] [data-workspace-titlebar-controls] [data-slot="tooltip-trigg
   color: color-mix(in oklab, var(--contrast-toolbar-foreground) 55%, var(--toolbar-background));
 }
 
-html[data-theme-id] [data-chat-header] [data-slot="button"]:hover,
-html[data-theme-id] [data-chat-header] [data-slot="button"][data-pressed],
+html[data-theme-id] [data-chat-header] [data-slot="button"]:where(:not([data-header-icon])):hover,
+html[data-theme-id]
+  [data-chat-header]
+  [data-slot="button"]:where(:not([data-header-icon]))[data-pressed],
 html[data-theme-id] [data-chat-header] [data-slot="menu-trigger"]:hover,
 html[data-theme-id] [data-chat-header] [data-slot="menu-trigger"][data-pressed],
 html[data-theme-id] [data-chat-header] [data-toolbar-control]:hover,
@@ -3018,12 +3022,22 @@ code {
   --glass-folder-bottom: color-mix(in oklab, white 3.5%, transparent);
 }
 
-[data-slot="sidebar-inner"] [data-sidebar-drop-edge="before"] {
-  box-shadow: inset 0 2px 0 var(--primary);
+[data-slot="sidebar-inner"] [data-sidebar-drop-edge]::after {
+  content: "";
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--primary);
+  pointer-events: none;
 }
 
-[data-slot="sidebar-inner"] [data-sidebar-drop-edge="after"] {
-  box-shadow: inset 0 -2px 0 var(--primary);
+[data-sidebar-drop-edge="before"]::after {
+  top: -2px;
+}
+[data-sidebar-drop-edge="after"]::after {
+  bottom: 0;
 }
 
 @media (prefers-reduced-transparency: reduce) {

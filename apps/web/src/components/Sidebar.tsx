@@ -1,6 +1,9 @@
 import { SharedRooms, SharedRows, SharedSearchResults } from "./rooms/SharedRooms";
 import {
   openRooms,
+  archiveShared,
+  createEntry,
+  roomRequest,
   searchSharedChats,
   useRooms,
   useGroupThreadIds,
@@ -89,6 +92,8 @@ import {
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
 import {
+  ArchiveIcon,
+  ListChecksIcon,
   ArrowUpDownIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -193,6 +198,10 @@ import {
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
+import { useProjectRemoval } from "./settings/useProjectRemoval";
+import { projectEnvironment } from "../state/projects";
+import { useAtomCommand } from "../state/use-atom-command";
+import { Button } from "./ui/button";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
 import { useThreadSearch } from "../state/queries";
@@ -1276,7 +1285,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
+  const [selecting, setSelecting] = useState(false);
+  const [selectedFolders, setSelectedFolders] = useState<readonly string[]>([]);
+  const [selectedShared, setSelectedShared] = useState<readonly string[]>([]);
+  const sharedAnchor = useRef<string | null>(null);
+  const folderAnchor = useRef<string | null>(null);
+  const selectedCount = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
+  const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace);
+  const removeProject = useProjectRemoval();
+  const clearSelection = useStableCallback(() => {
+    useThreadSelectionStore.getState().clearSelection();
+    setSelectedShared([]);
+    setSelectedFolders([]);
+    sharedAnchor.current = null;
+    folderAnchor.current = null;
+    setSelecting(false);
+  });
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
   const acknowledgeWoke = useAcknowledgeThreadWoke();
@@ -1412,6 +1436,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         startX: event.clientX,
         startY: event.clientY,
         distance: SIDEBAR_DRAG_DISTANCE,
+        selection: new Set(selectedFolders),
         getFolderKeys: () =>
           (projectFoldersRef.current ?? [])
             .filter((entry) => !entry.group.isScratch)
@@ -1435,7 +1460,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setRenamingFolderKey(null);
     setRenamingFolderTitle("");
   });
-  const { updateProjectGroup } = useProjectGroupUpdate();
+  const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
   const commitFolderRename = useStableCallback((folderKey: string, nextTitle: string) => {
     const trimmed = nextTitle.trim();
     const defaultLabel = renamingFolderDefaultRef.current;
@@ -1576,13 +1601,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? searchSharedChats(s, threadSearchQuery).length
       : 0,
   );
+  const archivedProjectIds = new Set(
+    projects
+      .filter((p) => p.archivedAt != null)
+      .map((p) => JSON.stringify([p.environmentId, p.id])),
+  );
   const rawThreads =
-    groupThreads.size === 0 && sharedSourceThreads.size === 0
+    archivedProjectIds.size === 0 && groupThreads.size === 0 && sharedSourceThreads.size === 0
       ? shells
       : shells.filter(
           (t) =>
-            t.environmentId !== primaryEnvironmentId ||
-            (!groupThreads.has(t.id) && !sharedSourceThreads.has(t.id)),
+            (!archivedProjectIds.size ||
+              !archivedProjectIds.has(JSON.stringify([t.environmentId, t.projectId]))) &&
+            (t.environmentId !== primaryEnvironmentId ||
+              (!groupThreads.has(t.id) && !sharedSourceThreads.has(t.id))),
         );
   const threads =
     trashedThreadKeys.size === 0
@@ -1735,14 +1767,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               group.environmentId === primaryEnvironmentId &&
               !isArchive &&
               !group.isScratch
-                ? [
-                    { id: "m3-share-project", label: gt`Share project in M3` },
-                    ...(Object.values(useRooms.getState().memberships).some(
-                      (m) => m.project === group.id,
-                    )
-                      ? [{ id: "m3-sharing-settings", label: gt`Sharing settings` }]
-                      : []),
-                  ]
+                ? [{ id: "m3-share-project", label: gt`Share project` }]
                 : []),
               ...(canPinProject(group)
                 ? [
@@ -1750,6 +1775,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       ? { id: "unpin", label: gt`Unpin project`, icon: "pin-off" }
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
+                : []),
+              ...(!group.isScratch && canOrganizeProjectGroup(group.memberProjects)
+                ? [{ id: "archive-project", label: gt`Archive project` }]
                 : []),
               { id: "copy-path", label: gt`Copy path` },
               ...(isArchive
@@ -1782,24 +1810,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "m3-share-project":
             openRooms({ page: "share", project: group.id });
             return;
-          case "m3-sharing-settings": {
-            const state = useRooms.getState();
-            const rooms = state.entries.filter(
-              (e) =>
-                e.kind === "invite" &&
-                !state.ignored.includes(e.id) &&
-                state.memberships[e.id]?.project === group.id,
-            );
-            const first = rooms[0];
-            if (rooms.length === 1 && first)
-              void router.navigate({
-                to: "/shared/$room/$chat",
-                params: { room: first.id, chat: first.chat },
-                hash: "settings",
-              });
-            else openRooms({ page: "inbox" });
-            return;
-          }
           case "project-settings":
             openProjectSettings(group);
             return;
@@ -1809,6 +1819,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
+            return;
+          case "archive-project":
+            await updateProjectGroup(
+              group.memberProjects,
+              { archived: true },
+              gt`Failed to archive project`,
+            );
             return;
           case "archive-bottom":
             setSpecialFolderPlacement((current) => ({ ...current, archive: "bottom" }));
@@ -1871,8 +1888,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     departingThreadKey,
     folderGroups: boringSidebarEnabled
       ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+        ? scopeGroups
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) => scopedProjectGroups.length > 0 || !group.archived,
@@ -2223,9 +2239,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       routeRowThreadKey !== null && orderedThreadKeysRef.current.includes(routeRowThreadKey)
         ? routeRowThreadKey
         : null;
-    if (isModClick) {
+    setSelectedShared([]);
+    setSelectedFolders([]);
+    if (isModClick || (selecting && !event.shiftKey)) {
       event.preventDefault();
-      toggleThreadSelection(threadKey, openThreadKey);
+      toggleThreadSelection(threadKey, selecting ? null : openThreadKey);
       return;
     }
     if (event.shiftKey) {
@@ -2631,6 +2649,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           inFolderDrop.activeKey,
           inFolderDrop.targetKey,
           inFolderDrop.edge,
+          useThreadSelectionStore.getState().selectedThreadKeys,
         );
         if (nextKeys) {
           commitInFolderThreadReorder(inFolderDrop.folderKey, nextKeys);
@@ -3468,6 +3487,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         timestampFormat,
         selectedThreads[0]!.environmentId,
       );
+      const destinations = projects.filter(
+        (p) =>
+          !p.archivedAt &&
+          !p.isScratch &&
+          selectedThreads.every(
+            (t) =>
+              t.environmentId === p.environmentId &&
+              t.projectId !== p.id &&
+              threadRuntimeCanArchive(t.runtime) &&
+              canMoveThreadWorkspace(t),
+          ),
+      );
       const groups = joinableGroups(selectedThreads);
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
@@ -3515,6 +3546,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 : []),
             ],
             [
+              ...(destinations.length
+                ? [
+                    {
+                      id: "move",
+                      label: gt`Move to project`,
+                      children: destinations.map((p) => ({ id: "move:" + p.id, label: p.title })),
+                    },
+                  ]
+                : []),
+              {
+                id: "archive",
+                label: gt`Archive`,
+                disabled:
+                  !canOperateThreads(selectedThreads) ||
+                  !selectedThreads.every((t) => threadRuntimeCanArchive(t.runtime)),
+              },
               ...(titleRegenerationMenuItem
                 ? [
                     {
@@ -3566,6 +3613,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         !checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value))
       )
         return;
+      const destination = destinations.find((p) => "move:" + p.id === clicked.value);
+      if (destination || clicked.value === "archive") {
+        for (const thread of selectedThreads) {
+          const result = destination
+            ? await moveWorkspace({
+                environmentId: thread.environmentId,
+                input: {
+                  threadId: thread.id,
+                  target: { type: "project", projectId: destination.id },
+                },
+              })
+            : await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
+          if (result._tag === "Failure") {
+            toastManager.add({
+              type: "error",
+              title: destination
+                ? gt`Could not change the workspace.`
+                : gt`Failed to archive thread`,
+            });
+            return;
+          }
+          removeFromSelection([threadShellKey(thread)]);
+        }
+        clearSelection();
+        return;
+      }
       // Read again: a group can be renamed or removed while the menu is open.
       const joined = joinableGroups(selectedThreads)?.find(
         (g) => clicked.value === `group:${g.id}`,
@@ -4241,6 +4314,120 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       className="size-4 shrink-0"
     />
   ) : null;
+  const toggleFolderSelection = (
+    group: SidebarProjectSnapshot,
+    event?: Pick<ReactMouseEvent, "metaKey" | "ctrlKey" | "shiftKey">,
+  ) => {
+    if (group.isScratch || (!selecting && !event?.shiftKey && !event?.metaKey && !event?.ctrlKey)) {
+      clearSelection();
+      toggleProjectFolder(group);
+      return;
+    }
+    useThreadSelectionStore.getState().clearSelection();
+    setSelectedShared([]);
+    const key = group.projectKey;
+    const keys = (projectFolders ?? [])
+      .filter((f) => !f.group.isScratch && (!sharedOnly || sharedProjectIds.has(f.group.id)))
+      .map((f) => f.group.projectKey);
+    const start = keys.indexOf(folderAnchor.current ?? "");
+    const end = keys.indexOf(key);
+    if (event?.shiftKey && start >= 0 && end >= 0) {
+      setSelectedFolders([
+        ...new Set([
+          ...selectedFolders,
+          ...keys.slice(Math.min(start, end), Math.max(start, end) + 1),
+        ]),
+      ]);
+    } else {
+      folderAnchor.current = key;
+      setSelectedFolders(
+        selectedFolders.includes(key)
+          ? selectedFolders.filter((k) => k !== key)
+          : [...selectedFolders, key],
+      );
+    }
+  };
+  const sharedActions = async (keys: readonly string[], pos: { x: number; y: number }) => {
+    const api = readLocalApi();
+    if (!api || !keys.length) return;
+    const action = await api.contextMenu.show(
+      [
+        ...(keys.length === 1 ? [{ id: "share", label: gt`Share` }] : []),
+        { id: "archive", label: gt`Archive` },
+        { id: "delete", label: gt`Delete for everyone`, destructive: true },
+      ],
+      pos,
+      "mouse",
+    );
+    if (!action) return;
+    if (action === "archive") archiveShared(keys, true);
+    if (action === "share") {
+      const [room, chat] = keys[0]!.split(":");
+      const project = room && useRooms.getState().memberships[room]?.project;
+      if (room && chat && project) openRooms({ page: "share", project, room, chat });
+    }
+    if (action === "delete") {
+      if (
+        !(await api.dialogs.confirm(
+          gt`Delete the selected shared chats for everyone? This keeps the original local chats.`,
+          { variant: "destructive" },
+        ))
+      )
+        return;
+      try {
+        for (const key of keys) {
+          const [room, chat] = key.split(":");
+          if (!room || !chat) continue;
+          await roomRequest({ action: "write", entry: createEntry(room, chat, "delete", "") });
+        }
+      } catch {
+        toastManager.add({ type: "error", title: gt`Shared chat sync failed.` });
+      }
+    }
+    clearSelection();
+  };
+  const selectionActions = async (event: ReactMouseEvent) => {
+    const pos = { x: event.clientX, y: event.clientY };
+    if (selectedShared.length) return sharedActions(selectedShared, pos);
+    if (!selectedFolders.length) return handleMultiSelectContextMenu(pos, "mouse");
+    const groups = (projectFolders ?? [])
+      .map((folder) => folder.group)
+      .filter((group) => selectedFolders.includes(group.projectKey));
+    const api = readLocalApi();
+    if (!api || !groups.length) return;
+    const members = groups.flatMap((group) => group.memberProjects);
+    const action = await api.contextMenu.show(
+      [
+        { id: "top", label: gt`Move to top` },
+        { id: "bottom", label: gt`Move to bottom` },
+        { id: "archive", label: gt`Archive`, disabled: !canOrganizeProjectGroup(members) },
+        {
+          id: "delete",
+          label: gt`Delete`,
+          destructive: true,
+          disabled: !canOrganizeProjectGroup(members),
+        },
+      ],
+      pos,
+      "mouse",
+    );
+    if (!action) return;
+    if (action === "archive")
+      await updateProjectGroup(members, { archived: true }, gt`Failed to archive project`);
+    if (action === "delete")
+      for (const group of groups) {
+        if (!(await removeProject(group))) break;
+      }
+    if (action === "top" || action === "bottom") {
+      const keys = groups.map((g) => g.projectKey);
+      const rest = (projectFolders ?? [])
+        .map((f) => f.group.projectKey)
+        .filter((k) => !keys.includes(k));
+      setFolderOrder(action === "top" ? [...keys, ...rest] : [...rest, ...keys]);
+      setFolderSortMode("manual");
+    }
+    clearSelection();
+  };
   const instantFolderItems = isElectron
     ? [
         <li
@@ -4437,19 +4624,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ) : null
               }
               projectScope={
-                <SidebarProjectScopeMenu
-                  scopeGroups={scopeGroups}
-                  scopedProjectGroups={scopedProjectGroups}
-                  projectScopeKeys={projectScopeKeys}
-                  showProjectEnvironments={showProjectEnvironments}
-                  primaryEnvironmentId={primaryEnvironmentId}
-                  environmentMachineById={environmentMachineById}
-                  keybindings={keybindings}
-                  onSetProjectScopeKeys={setProjectScopeKeys}
-                  onToggleProjectScopeKey={toggleProjectScopeKey}
-                  onOpenProjectSettings={openProjectSettings}
-                  onOpenAddProject={openAddProjectCommandPalette}
-                />
+                <>
+                  <SidebarHeaderIconButton
+                    label={gt`Select`}
+                    aria-pressed={selecting}
+                    onClick={() => (selecting ? clearSelection() : setSelecting(true))}
+                  >
+                    <ListChecksIcon />
+                  </SidebarHeaderIconButton>
+                  <SidebarProjectScopeMenu
+                    scopeGroups={scopeGroups}
+                    scopedProjectGroups={scopedProjectGroups}
+                    projectScopeKeys={projectScopeKeys}
+                    showProjectEnvironments={showProjectEnvironments}
+                    primaryEnvironmentId={primaryEnvironmentId}
+                    environmentMachineById={environmentMachineById}
+                    keybindings={keybindings}
+                    onSetProjectScopeKeys={setProjectScopeKeys}
+                    onToggleProjectScopeKey={toggleProjectScopeKey}
+                    onOpenProjectSettings={openProjectSettings}
+                    onOpenAddProject={openAddProjectCommandPalette}
+                  />
+                </>
               }
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
@@ -4475,6 +4671,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
             />
+            {selecting || selectedCount || selectedShared.length || selectedFolders.length ? (
+              <div className="flex items-center gap-1 py-1">
+                <Button size="xs" variant="ghost" onClick={clearSelection}>{gt`Cancel`}</Button>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={!selectedCount && !selectedShared.length && !selectedFolders.length}
+                  onClick={selectionActions}
+                >
+                  {gt`Actions`} ({selectedCount + selectedShared.length + selectedFolders.length})
+                </Button>
+              </div>
+            ) : null}
             <SharedRooms />
             {!sharedOnly && specialFolderPlacement.instant === "top" && instantFolderItems ? (
               <ul className="mt-1.5 flex flex-col gap-0.5">{instantFolderItems}</ul>
@@ -4940,7 +5149,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   ? renamingFolderTitle
                                   : ""
                               }
-                              onToggle={toggleProjectFolder}
+                              selected={selectedFolders.includes(folder.group.projectKey)}
+                              onToggle={toggleFolderSelection}
                               onNewThread={startThreadInProjectFolder}
                               onPointerDown={handleFolderPointerDown}
                               onContextMenu={handleProjectFolderContextMenu}
@@ -4966,6 +5176,47 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           )
                             items.push(
                               <SharedRows
+                                selected={selectedShared}
+                                onMenu={(key, event) =>
+                                  void sharedActions(
+                                    selectedShared.includes(key) ? selectedShared : [key],
+                                    { x: event.clientX, y: event.clientY },
+                                  )
+                                }
+                                onSelect={(key, event, keys) => {
+                                  if (
+                                    !selecting &&
+                                    !event.metaKey &&
+                                    !event.ctrlKey &&
+                                    !event.shiftKey
+                                  ) {
+                                    clearSelection();
+                                    return false;
+                                  }
+                                  useThreadSelectionStore.getState().clearSelection();
+                                  setSelectedFolders([]);
+                                  const start = keys.indexOf(sharedAnchor.current ?? "");
+                                  const end = keys.indexOf(key);
+                                  if (event.shiftKey && start >= 0)
+                                    setSelectedShared([
+                                      ...new Set([
+                                        ...selectedShared,
+                                        ...keys.slice(
+                                          Math.min(start, end),
+                                          Math.max(start, end) + 1,
+                                        ),
+                                      ]),
+                                    ]);
+                                  else {
+                                    sharedAnchor.current = key;
+                                    setSelectedShared(
+                                      selectedShared.includes(key)
+                                        ? selectedShared.filter((k) => k !== key)
+                                        : [...selectedShared, key],
+                                    );
+                                  }
+                                  return true;
+                                }}
                                 mode={
                                   folderThreadSort[folder.group.projectKey] ??
                                   allFoldersThreadSortMode
@@ -5247,7 +5498,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             );
                           }
                         }
-                        if (specialFolderPlacement.instant === "bottom" && instantFolderItems) {
+                        if (draggingFolderKey)
+                          items.push(
+                            <li
+                              key="folder-end"
+                              data-folder-end
+                              aria-hidden="true"
+                              className="relative h-0 list-none"
+                            />,
+                          );
+                        if (
+                          !sharedOnly &&
+                          specialFolderPlacement.instant === "bottom" &&
+                          instantFolderItems
+                        ) {
                           items.push(...instantFolderItems);
                         }
                         continue;
@@ -5403,6 +5667,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </ul>
               </SidebarSortableContext>
             </DndContext>
+          ) : null}
+          {!isSearchingThreads && !sharedOnly && !scopedProjectGroups.length ? (
+            <button
+              type="button"
+              className="mt-1.5 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm text-sidebar-muted-foreground hover:bg-sidebar-row-hover"
+              onClick={() => void router.navigate({ to: "/settings/archived" })}
+            >
+              <ArchiveIcon className="size-3.5" />
+              {gt`Archived`}
+            </button>
           ) : null}
         </SidebarGroup>
       </SidebarContent>

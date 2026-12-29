@@ -12,7 +12,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Switch } from "../ui/switch";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { ComposerControl } from "./ComposerControl";
+import { ComposerControl, ComposerControlIcon } from "./ComposerControl";
 import { useComposerMenuProps } from "./composerEventScope";
 
 let cachedLaptopResult: boolean | null = null;
@@ -122,21 +122,17 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
               render={
                 <ComposerControl
                   size={size}
-                  aria-label={
-                    anyAwake ? gt`Keep awake: Active` : gt`Keep awake: Off`
-                  }
+                  aria-label={anyAwake ? gt`Keep awake: Active` : gt`Keep awake: Off`}
                   className={cn("px-1.5", anyAwake && "text-amber-600 dark:text-amber-400")}
                 />
               }
             />
           }
         >
-          <CoffeeIcon
-            aria-hidden
-            className={cn(
-              size === "xs" ? "size-3" : "size-3.5",
-              anyAwake ? "opacity-100" : "opacity-65",
-            )}
+          <ComposerControlIcon
+            icon={CoffeeIcon}
+            size={size}
+            className={anyAwake ? "text-current" : undefined}
           />
         </TooltipTrigger>
         <TooltipPopup side="top">

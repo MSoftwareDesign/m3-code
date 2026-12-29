@@ -1,8 +1,9 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { ExternalLinkIcon, LockIcon, PanelTopIcon, PlusIcon, XIcon } from "lucide-react";
+import { LockIcon, PanelTopIcon, PlusIcon, XIcon } from "lucide-react";
 import {
+  use,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -10,6 +11,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { BackgroundThreadContext } from "./backgroundThread";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { useChatTabsStore, type OpenChatTab } from "../../chatTabsStore";
 import { usePrivateThreadsStore } from "../../privateThreadsStore";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -63,13 +66,13 @@ export function ChatTabBar({
   activeThreadRef,
   activeThreadTitle,
   activeProjectTitle,
-  isServerThread,
   hasActiveSideChat,
   onOpenTab,
   onCloseSideChat,
   onNewTab,
 }: ChatTabBarProps) {
   const gt = useGT();
+  const background = use(BackgroundThreadContext);
   const tabs = useChatTabsStore((state) => state.tabs);
   const incomingDockDrag = useChatTabsStore((state) => state.incomingDockDrag);
   const openTab = useChatTabsStore((state) => state.openTab);
@@ -173,12 +176,12 @@ export function ChatTabBar({
 
   // Automatically track any opened server thread in the browser tab bar and keep its title live.
   useEffect(() => {
-    if (!isServerThread || !activeThreadRef) return;
+    if (background || !activeThreadRef) return;
     openTab(activeThreadRef, {
       title: activeThreadTitle ?? undefined,
       projectTitle: activeProjectTitle,
     });
-  }, [activeProjectTitle, activeThreadRef, activeThreadTitle, isServerThread, openTab]);
+  }, [activeProjectTitle, activeThreadRef, activeThreadTitle, background, openTab]);
 
   // Automatically close browser tabs whose threads were deleted (moved to Recently Deleted or purged)
   // so stale ghost tabs never leave the user clicking into an empty screen.
@@ -191,7 +194,13 @@ export function ChatTabBar({
     }
     const currentTabs = useChatTabsStore.getState().tabs;
     for (const tab of currentTabs) {
-      if (liveKeys.has(tab.key)) continue;
+      if (
+        liveKeys.has(tab.key) ||
+        useComposerDraftStore
+          .getState()
+          .getDraftIdByRef(scopeThreadRef(tab.environmentId, tab.threadId))
+      )
+        continue;
       const nextTab = closeTab(tab.key, activeKey);
       if (tab.key === activeKey && nextTab) {
         onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
@@ -256,7 +265,7 @@ export function ChatTabBar({
   }
 
   const handleCloseTab = (tab: OpenChatTab) => {
-    const nextTab = closeTab(tab.key, activeKey);
+    const nextTab = closeTab(tab.key, activeKey, true);
     if (tab.key === activeKey && nextTab) {
       onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
     }
@@ -274,7 +283,7 @@ export function ChatTabBar({
   // Browser-style keyboard shortcuts: ⌘W, ⌘T, ⌘1–⌘9, ⌘⇧[ / ⌘⇧]
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (background || event.defaultPrevented || event.isComposing) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
@@ -284,11 +293,16 @@ export function ChatTabBar({
       if (isTerminalFocused() || isPreviewFocused()) return;
 
       // Ctrl+Tab / Ctrl+Shift+Tab: cycle open chat tabs like a browser.
-      if (event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab") {
+      const arrow =
+        isModKey(event) &&
+        event.altKey &&
+        !event.shiftKey &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight");
+      if (arrow || (event.ctrlKey && !event.metaKey && !event.altKey && event.key === "Tab")) {
         const currentTabs = useChatTabsStore.getState().tabs;
         if (currentTabs.length < 2) return;
         const currentIndex = activeKey ? currentTabs.findIndex((t) => t.key === activeKey) : -1;
-        const delta = event.shiftKey ? -1 : 1;
+        const delta = event.shiftKey || event.key === "ArrowLeft" ? -1 : 1;
         const nextIndex =
           currentIndex < 0 ? 0 : (currentIndex + delta + currentTabs.length) % currentTabs.length;
         const target = currentTabs[nextIndex];
@@ -332,12 +346,21 @@ export function ChatTabBar({
           if (activeTab) {
             event.preventDefault();
             event.stopPropagation();
-            const nextTab = useChatTabsStore.getState().closeTab(activeTab.key, activeKey);
+            const nextTab = useChatTabsStore.getState().closeTab(activeTab.key, activeKey, true);
             if (nextTab) {
               onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
             }
           }
         }
+        return;
+      }
+
+      if (event.shiftKey && lowerKey === "t") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        const tab = useChatTabsStore.getState().reopenTab();
+        if (tab) onOpenTab(scopeThreadRef(tab.environmentId, tab.threadId));
         return;
       }
 
@@ -368,7 +391,7 @@ export function ChatTabBar({
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [activeKey, hasActiveSideChat, onCloseSideChat, onNewTab, onOpenTab]);
+  }, [activeKey, background, hasActiveSideChat, onCloseSideChat, onNewTab, onOpenTab]);
 
   if (tabs.length === 0) return null;
 
@@ -667,17 +690,6 @@ export function ChatTabBar({
                     ) : null}
                     {!hideTitleForShortcut ? (
                       <div className="flex shrink-0 items-center gap-0.5">
-                        {threadPopoutsSupported ? (
-                          <button
-                            type="button"
-                            aria-label={gt`Pop out ${{ title: liveTitle }} to window`}
-                            title={gt`Pop out to window (or drag tab out)`}
-                            onClick={() => handlePopOutTab(tab)}
-                            className="hidden size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground group-hover/tab:inline-flex"
-                          >
-                            <ExternalLinkIcon className="size-2.5" aria-hidden />
-                          </button>
-                        ) : null}
                         {tabs.length > 1 ? (
                           <button
                             type="button"

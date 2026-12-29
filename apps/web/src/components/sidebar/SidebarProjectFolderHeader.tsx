@@ -110,7 +110,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   isRenaming?: boolean | undefined;
   isDragging?: boolean | undefined;
   renamingTitle?: string | undefined;
-  onToggle: (group: SidebarProjectSnapshot) => void;
+  selected?: boolean;
+  onToggle: (
+    group: SidebarProjectSnapshot,
+    event?: Pick<ReactMouseEvent, "shiftKey" | "metaKey" | "ctrlKey">,
+  ) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onPointerDown?: (group: SidebarProjectSnapshot, event: ReactPointerEvent<HTMLElement>) => void;
   onContextMenu: (
@@ -192,12 +196,13 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             if ((event.target as HTMLElement).closest('[data-folder-rename-icon="true"]')) return;
             props.onPointerDown?.(group, event);
           }}
-          onClick={() => props.onToggle(group)}
+          aria-pressed={props.selected || undefined}
+          onClick={(event) => props.onToggle(group, event)}
           onKeyDown={(event) => {
             if (event.target !== event.currentTarget) return;
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
-              props.onToggle(group);
+              props.onToggle(group, event);
             }
           }}
           onContextMenu={(event) => {
@@ -208,7 +213,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               contextMenuSourceOf(event),
             );
           }}
-          className={headerClassName}
+          className={
+            props.selected ? headerClassName + " ring-2 ring-inset ring-primary" : headerClassName
+          }
         >
           {props.onStartRename ? (
             <button

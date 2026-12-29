@@ -978,14 +978,47 @@ export const importChatArchiveWithServices = (deps: {
   Effect.fn("ChatArchiveImporter.importChatArchive")(function* (
     input: ChatArchiveImportInput,
   ): Effect.fn.Return<ChatArchiveImportResult, ChatArchiveImportError> {
-    const bundle = yield* Effect.tryPromise({
-      try: () => loadChatArchiveFromPath(input.path),
-      catch: (cause) =>
-        new ChatArchiveImportError({
-          detail: cause instanceof Error ? cause.message : "Could not read chat export.",
-          cause,
-        }),
-    });
+    if (
+      "snapshot" in input &&
+      input.snapshot.messages.some((m) => !Number.isFinite(Date.parse(m.createdAt)))
+    )
+      return yield* new ChatArchiveImportError({ detail: "Invalid message date." });
+    const sideParent = "snapshot" in input ? input.sideParent : undefined;
+    if (sideParent) {
+      const parent = yield* deps.orchestrator
+        .getThreadRecords(sideParent, [])
+        .pipe(
+          Effect.mapError(
+            (cause) => new ChatArchiveImportError({ detail: "Could not open parent chat.", cause }),
+          ),
+        );
+      if (parent.thread.projectId !== input.projectId || parent.thread.deletedAt)
+        return yield* new ChatArchiveImportError({ detail: "Invalid parent chat." });
+    }
+    const now = DateTime.formatIso(yield* DateTime.now);
+    const bundle =
+      "snapshot" in input
+        ? {
+            detectedSource: "unknown" as const,
+            warnings: [],
+            conversations: [
+              {
+                ...input.snapshot,
+                source: "m3" as const,
+                externalId: NodeCrypto.randomUUID(),
+                createdAt: input.snapshot.messages[0]?.createdAt ?? now,
+                updatedAt: now,
+              },
+            ],
+          }
+        : yield* Effect.tryPromise({
+            try: () => loadChatArchiveFromPath(input.path),
+            catch: (cause) =>
+              new ChatArchiveImportError({
+                detail: cause instanceof Error ? cause.message : "Could not read chat export.",
+                cause,
+              }),
+          });
 
     if (bundle.conversations.length === 0) {
       return yield* new ChatArchiveImportError({
@@ -1007,6 +1040,8 @@ export const importChatArchiveWithServices = (deps: {
             ),
           );
         if (Option.isSome(existing)) return existing.value;
+        if ("snapshot" in input)
+          return yield* new ChatArchiveImportError({ detail: "Project no longer exists." });
       }
       const importDir = NodePath.join(NodeOS.homedir(), ".m3-code", "imported-chats");
       yield* Effect.tryPromise({
@@ -1056,15 +1091,20 @@ export const importChatArchiveWithServices = (deps: {
     };
 
     const toImport =
-      input.maxConversations !== undefined
+      "maxConversations" in input && input.maxConversations !== undefined
         ? bundle.conversations.slice(0, input.maxConversations)
         : bundle.conversations;
 
+    let copiedId: ThreadId | undefined;
     let importedCount = 0;
     let skippedCount = 0;
 
     for (const conv of toImport) {
-      const threadId = deterministicArchiveThreadId(conv.source, conv.externalId);
+      const threadId =
+        conv.source === "m3"
+          ? ThreadId.make(conv.externalId)
+          : deterministicArchiveThreadId(conv.source, conv.externalId);
+      if (conv.source === "m3") copiedId = threadId;
       const existing = yield* Effect.option(deps.orchestrator.getThreadRecords(threadId, []));
       if (Option.isSome(existing)) {
         skippedCount += 1;
@@ -1084,7 +1124,10 @@ export const importChatArchiveWithServices = (deps: {
         id: threadId,
         projectId: project.id,
         title: sanitizedTitle,
-        group: { id: `archive-${conv.source}`, name: SOURCE_GROUP_LABEL[conv.source] },
+        group:
+          conv.source === "m3"
+            ? null
+            : { id: `archive-${conv.source}`, name: SOURCE_GROUP_LABEL[conv.source] },
         providerInstanceId: defaultModelSelection.instanceId,
         modelSelection: defaultModelSelection,
         runtimeMode: DEFAULT_RUNTIME_MODE,
@@ -1095,11 +1138,18 @@ export const importChatArchiveWithServices = (deps: {
         branchPullRequest: null,
         activeProviderThreadId: null,
         historyOrigin: "v1_import",
-        lineage: {
-          parentThreadId: null,
-          relationshipToParent: null,
-          rootThreadId: threadId,
-        },
+        lineage: sideParent
+          ? {
+              parentThreadId: sideParent,
+              relationshipToParent: "fork",
+              rootThreadId: sideParent,
+              sideChat: true,
+            }
+          : {
+              parentThreadId: null,
+              relationshipToParent: null,
+              rootThreadId: threadId,
+            },
         forkedFrom: null,
         createdAt,
         updatedAt,
@@ -1154,6 +1204,7 @@ export const importChatArchiveWithServices = (deps: {
     return {
       projectId: project.id,
       projectTitle: project.title,
+      ...(copiedId ? { threadId: copiedId } : {}),
       detectedSource: bundle.detectedSource,
       importedCount,
       skippedCount,

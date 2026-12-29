@@ -134,6 +134,7 @@ import {
   ChatArchiveImportError,
   ChatArchiveImportInput,
   ChatArchiveImportResult,
+  ChatArchiveSnapshot,
   ChatArchiveInspectInput,
   ChatArchiveInspectResult,
 } from "./chatArchive.ts";
@@ -549,6 +550,8 @@ export const WS_METHODS = {
   filesystemGetMetadata: "filesystem.getMetadata",
   agentSessionsScan: "agentSessions.scan",
   agentSessionsImport: "agentSessions.import",
+  chatArchiveList: "chatArchive.list",
+  chatArchiveExport: "chatArchive.export",
   chatArchiveInspect: "chatArchive.inspect",
   chatArchiveImport: "chatArchive.import",
   assetsCreateUrl: "assets.createUrl",
@@ -1924,6 +1927,18 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   ]),
 });
 
+const WsChatArchiveListRpc = Rpc.make(WS_METHODS.chatArchiveList, {
+  payload: Schema.Struct({ projectId: ProjectId }),
+  success: Schema.Array(ThreadId),
+  error: Schema.Union([ChatArchiveImportError, EnvironmentAuthorizationError]),
+});
+
+const WsChatArchiveExportRpc = Rpc.make(WS_METHODS.chatArchiveExport, {
+  payload: Schema.Struct({ threadId: ThreadId, projectId: ProjectId }),
+  success: ChatArchiveSnapshot,
+  error: Schema.Union([ChatArchiveImportError, EnvironmentAuthorizationError]),
+});
+
 const WsChatArchiveInspectRpc = Rpc.make(WS_METHODS.chatArchiveInspect, {
   payload: ChatArchiveInspectInput,
   success: ChatArchiveInspectResult,
@@ -2907,6 +2922,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
+  WsChatArchiveListRpc,
+  WsChatArchiveExportRpc,
   WsChatArchiveInspectRpc,
   WsChatArchiveImportRpc,
   WsAssetsCreateUrlRpc,

@@ -1,4 +1,5 @@
 import {
+  ChatArchiveImportError,
   DEFAULT_MODEL,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_PROVIDER_INTERACTION_MODE,
@@ -610,7 +611,41 @@ const make = Effect.gen(function* () {
     settingsService,
   });
 
-  return { importRecentAgentThreads, importNativeHistory, inspectChatArchive, importChatArchive };
+  const exportChatArchive = Effect.fn("AgentSessionImporter.exportChatArchive")(function* (input: {
+    threadId: ThreadId;
+    projectId: ProjectId;
+  }) {
+    const { thread, messages } = yield* orchestrator
+      .getThreadRecords(input.threadId, ["messages"], {
+        messageRoles: ["user", "assistant"],
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) => new ChatArchiveImportError({ detail: "Could not load chat history.", cause }),
+        ),
+      );
+    if (thread.deletedAt || thread.projectId !== input.projectId)
+      return yield* new ChatArchiveImportError({ detail: "The chat was moved or deleted." });
+    return {
+      title: thread.title,
+      messages: messages.flatMap((m) =>
+        m.streaming ||
+        m.role === "system" ||
+        m.workflowScript ||
+        m.idleCompaction ||
+        m.delegatedCompletion
+          ? []
+          : [{ role: m.role, text: m.text, createdAt: DateTime.formatIso(m.createdAt) }],
+      ),
+    };
+  });
+  return {
+    importRecentAgentThreads,
+    importNativeHistory,
+    inspectChatArchive,
+    importChatArchive,
+    exportChatArchive,
+  };
 });
 
 type AgentSessionImporterShape = Effect.Success<typeof make>;

@@ -387,7 +387,7 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatTabBar, PopoutChatTabBar } from "./chat/ChatTabBar";
-import { findSharedRouteForThread } from "./rooms/rooms";
+import { findSharedRouteForThread, useRooms } from "./rooms/rooms";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -2086,6 +2086,26 @@ export default function ChatView(props: ChatViewProps) {
   };
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const sharedDestination = useRooms((state) => {
+    if (
+      backgroundThread ||
+      embedded ||
+      poppedOut ||
+      !activeThreadRef ||
+      activeThreadRef.environmentId !== primaryEnvironment?.environmentId
+    )
+      return null;
+    const target = findSharedRouteForThread(activeThreadRef.threadId, state);
+    if (!target) return null;
+    return target.room + "/" + target.chat;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follow the shared route once its first Drive write has completed
+  useEffect(() => {
+    if (!sharedDestination) return;
+    const [room, chat] = sharedDestination.split("/");
+    if (room && chat)
+      void navigate({ to: "/shared/$room/$chat", params: { room, chat }, replace: true });
+  }, [sharedDestination, navigate]);
   const ownerDocument = view.document;
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
@@ -4268,6 +4288,7 @@ export default function ChatView(props: ChatViewProps) {
                             variant="ghost"
                             size="icon"
                             className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
+                            data-header-icon=""
                             aria-label={gt`New side chat`}
                             onClick={openSideChatStable}
                           />
@@ -4293,6 +4314,11 @@ export default function ChatView(props: ChatViewProps) {
               rightPanelOpen && renderedRightPanelSurface?.kind === "thread",
             )}
             onOpenTab={(ref) => {
+              const draftId = useComposerDraftStore.getState().getDraftIdByRef(ref);
+              if (draftId) {
+                void navigate({ to: "/draft/$draftId", params: { draftId } });
+                return;
+              }
               const sharedTarget =
                 ref.environmentId === primaryEnvironment?.environmentId
                   ? findSharedRouteForThread(ref.threadId)
@@ -4311,7 +4337,9 @@ export default function ChatView(props: ChatViewProps) {
                 ? () => closeRightPanelSurfaceStable(renderedRightPanelSurface)
                 : undefined
             }
-            onNewTab={handleNewThreadInActiveProjectStable}
+            onNewTab={() => {
+              if (activeProjectRef) void handleNewThread(activeProjectRef, { newTab: true });
+            }}
           />
         ) : !embedded && poppedOut && returnToMainWindow ? (
           <PopoutChatTabBar

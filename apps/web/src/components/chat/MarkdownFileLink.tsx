@@ -49,6 +49,8 @@ interface MarkdownFileLinkProps {
   theme: "light" | "dark";
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  onOpenDefault?: MarkdownFileLinkProps["onOpen"];
+  onOpenWith?: MarkdownFileLinkProps["onOpen"];
   onOpenInPanel: (panelPath: string, line: number | undefined) => void;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
   resolveOpenInDiff?: (() => (() => void) | null) | undefined;
@@ -81,6 +83,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   theme,
   threadRef,
   onOpen,
+  onOpenDefault,
+  onOpenWith,
   onOpenInPanel,
   resolveOpenInDiff,
   openInEditorMenuLabel,
@@ -96,13 +100,13 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const gt = useGT();
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
   const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
-  const handleOpenInEditor = () => {
-    if (!onOpen) {
+  const handleOpenInEditor = (open = onOpen) => {
+    if (!open) {
       return;
     }
     void (async () => {
       try {
-        const result = await onOpen();
+        const result = await open();
         if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
           return;
         }
@@ -264,6 +268,11 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       const openInDiff = resolveOpenInDiff?.() ?? null;
       const clicked = await api.contextMenu.show(
         [
+          ...(onOpenDefault ? [{ id: "default-app", label: gt`Open in default app` }] : []),
+          ...(onOpenWith ? [{ id: "open-with", label: gt`Open With…` }] : []),
+          ...(onOpenDefault && threadRef && panelPath
+            ? [{ id: "panel", label: gt`Open in panel` }]
+            : []),
           ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
           ...(openInDiff ? ([{ id: "open-in-diff", label: gt`Open diff` }] as const) : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
@@ -288,6 +297,14 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       }
       if (clicked === "open-in-diff") {
         openInDiff?.();
+        return;
+      }
+      if (clicked === "default-app" || clicked === "open-with") {
+        handleOpenInEditor(clicked === "open-with" ? onOpenWith : onOpenDefault);
+        return;
+      }
+      if (clicked === "panel") {
+        handleOpenInFilePreview();
         return;
       }
       if (clicked === "open") {
@@ -356,6 +373,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     event.stopPropagation();
     if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
       handleOpenInEditor();
+      return;
+    }
+    if (onOpenDefault) {
+      handleOpenInEditor(onOpenDefault);
       return;
     }
     if (useBrowserPrimaryAction) {
@@ -475,6 +496,8 @@ function areMarkdownFileLinkPropsEqual(
     previous.theme === next.theme &&
     previous.threadRef === next.threadRef &&
     previous.isAppBundle === next.isAppBundle &&
+    previous.onOpenDefault === next.onOpenDefault &&
+    previous.onOpenWith === next.onOpenWith &&
     previous.onOpen === next.onOpen &&
     previous.onOpenInPanel === next.onOpenInPanel &&
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&

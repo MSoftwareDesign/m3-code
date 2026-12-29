@@ -18,6 +18,16 @@ export const agentSessionImport = createEnvironmentRpcCommand(connectionAtomRunt
   tag: WS_METHODS.agentSessionsImport,
 });
 
+export const chatArchiveList = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:chat-archive:list",
+  tag: WS_METHODS.chatArchiveList,
+});
+
+export const chatArchiveExport = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:chat-archive:export",
+  tag: WS_METHODS.chatArchiveExport,
+});
+
 export const chatArchiveInspect = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:chat-archive:inspect",
   tag: WS_METHODS.chatArchiveInspect,

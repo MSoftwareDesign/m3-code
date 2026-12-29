@@ -35,6 +35,7 @@ export function startFolderPointerDrag(input: {
   readonly startY: number;
   readonly distance: number;
   readonly getFolderKeys: () => readonly string[];
+  readonly selection?: ReadonlySet<string>;
   readonly onDraggingChange: (draggingKey: string | null) => void;
   readonly onReorder: (nextKeys: readonly string[]) => void;
 }): void {
@@ -65,39 +66,44 @@ export function startFolderPointerDrag(input: {
   };
 
   const updateTarget = (clientX: number, clientY: number) => {
-    let hovered = document
-      .elementFromPoint(clientX, clientY)
-      ?.closest<HTMLElement>("[data-project-folder]:not([data-project-scratch='true'])");
-    if (!hovered) {
-      // Allow dropping anywhere along the sidebar list (including over expanded threads inside a folder).
-      const candidates = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          "[data-project-folder]:not([data-project-scratch='true'])",
-        ),
-      );
-      let best: { el: HTMLElement; dist: number } | null = null;
-      for (const el of candidates) {
-        const rect = el.getBoundingClientRect();
-        if (rect.height <= 0 || rect.width <= 0) continue;
-        if (clientX < rect.left - 48 || clientX > rect.right + 48) continue;
-        const centerY = rect.top + rect.height / 2;
-        const dist = Math.abs(clientY - centerY);
-        if (!best || dist < best.dist) best = { el, dist };
+    const headers = document.querySelectorAll<HTMLElement>(
+      "[data-project-folder]:not([data-project-scratch='true'])",
+    );
+    let last: HTMLElement | undefined;
+    let before: HTMLElement | undefined;
+    for (const header of headers) {
+      const rect = header.getBoundingClientRect();
+      if (!rect.height || clientX < rect.left - 20 || clientX > rect.right + 20) continue;
+      if (clientY < rect.top + rect.height / 2) {
+        before = header;
+        break;
       }
-      if (best) hovered = best.el;
+      last = header;
     }
-    const targetKey = hovered?.dataset.projectFolder;
-    if (!hovered || !targetKey || targetKey === input.projectKey) {
+    const target = before ?? last;
+    const targetKey = target?.dataset.projectFolder;
+    const edge = before ? "before" : "after";
+    const marker =
+      before?.parentElement ?? last?.closest("ul")?.querySelector<HTMLElement>("[data-folder-end]");
+    if (
+      !marker ||
+      !targetKey ||
+      !reorderKeysByPlacement(
+        input.getFolderKeys(),
+        input.projectKey,
+        targetKey,
+        edge,
+        input.selection,
+      )
+    ) {
       clearTarget();
       return;
     }
-    const rect = hovered.getBoundingClientRect();
-    const edge: "before" | "after" = clientY < rect.top + rect.height / 2 ? "before" : "after";
-    if (dropTarget && dropTarget.element !== hovered) {
-      dropTarget.element.removeAttribute("data-sidebar-drop-edge");
+    if (dropTarget?.element !== marker) {
+      clearTarget();
+      marker.setAttribute("data-sidebar-drop-edge", "before");
     }
-    hovered.setAttribute("data-sidebar-drop-edge", edge);
-    dropTarget = { element: hovered, targetKey, edge };
+    dropTarget = { element: marker, targetKey, edge };
   };
 
   const onMove = (moveEvent: PointerEvent) => {
@@ -133,6 +139,7 @@ export function startFolderPointerDrag(input: {
           input.projectKey,
           dropTarget.targetKey,
           dropTarget.edge,
+          input.selection,
         );
         if (nextKeys) input.onReorder(nextKeys);
       }
@@ -178,20 +185,26 @@ function threadCreatedMs(thread: Pick<EnvironmentThreadShell, "createdAt">): num
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-/** Moves `activeKey` before or after `targetKey` inside `keys`. Returns null if no change. */
+/** Move selected siblings together in display order, even if selected out of order. */
 export function reorderKeysByPlacement(
   keys: readonly string[],
   activeKey: string,
   targetKey: string,
   placement: "before" | "after",
+  selection?: ReadonlySet<string>,
 ): string[] | null {
   if (activeKey === targetKey) return null;
   if (!keys.includes(activeKey) || !keys.includes(targetKey)) return null;
-  const withoutActive = keys.filter((key) => key !== activeKey);
+  const moving = selection?.has(activeKey) ? selection : new Set([activeKey]);
+  const withoutActive = keys.filter((key) => !moving.has(key));
   const targetIndex = withoutActive.indexOf(targetKey);
   if (targetIndex < 0) return null;
   const insertAt = placement === "after" ? targetIndex + 1 : targetIndex;
-  const next = [...withoutActive.slice(0, insertAt), activeKey, ...withoutActive.slice(insertAt)];
+  const next = [
+    ...withoutActive.slice(0, insertAt),
+    ...keys.filter((key) => moving.has(key)),
+    ...withoutActive.slice(insertAt),
+  ];
   return next.every((key, index) => key === keys[index]) ? null : next;
 }
 
@@ -206,7 +219,7 @@ export const SPECIAL_FOLDER_PLACEMENT_SCHEMA = Schema.Struct({
 export const DEFAULT_SPECIAL_FOLDER_PLACEMENT: {
   readonly instant: SpecialInstantPlacement;
   readonly archive: SpecialArchivePlacement;
-} = { instant: "top", archive: "bottom" };
+} = { instant: "bottom", archive: "bottom" };
 
 const CHATGPT_ARCHIVE_PATH_PATTERN = /(?:^|[\\/])chatgpt[\s_-]*archive(?:$|[\\/])/i;
 

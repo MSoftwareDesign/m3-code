@@ -224,6 +224,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.filesystemGetMetadata]: "workspace",
   [WS_METHODS.agentSessionsScan]: "workspace",
   [WS_METHODS.agentSessionsImport]: "workspace",
+  [WS_METHODS.chatArchiveList]: "workspace",
+  [WS_METHODS.chatArchiveExport]: "workspace",
   [WS_METHODS.chatArchiveInspect]: "workspace",
   [WS_METHODS.chatArchiveImport]: "workspace",
   [WS_METHODS.assetsCreateUrl]: "workspace",

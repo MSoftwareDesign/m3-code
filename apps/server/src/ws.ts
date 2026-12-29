@@ -1,5 +1,6 @@
 import {
   AgentToolsListError,
+  ChatArchiveImportError,
   GitCommandError,
   OrchestrationDispatchCommandError,
 } from "@t3tools/contracts";
@@ -4078,6 +4079,22 @@ export const layerWsRpc = (
         [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
+        [WS_METHODS.chatArchiveList]: ({ projectId }) =>
+          threadManagement.listProjectThreads({ projectId, includeSubagents: false }).pipe(
+            Effect.map((threads) => threads.map((thread) => thread.id)),
+            Effect.mapError(
+              (cause) =>
+                new ChatArchiveImportError({ detail: "Could not list project chats.", cause }),
+            ),
+          ),
+        [WS_METHODS.chatArchiveExport]: (input) =>
+          threadManagement.ensureLegacyTranscript(input.threadId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new ChatArchiveImportError({ detail: "Could not load chat history.", cause }),
+            ),
+            Effect.andThen(agentSessionImporter.exportChatArchive(input)),
+          ),
         [WS_METHODS.chatArchiveInspect]: (input) => agentSessionImporter.inspectChatArchive(input),
         [WS_METHODS.chatArchiveImport]: (input) => agentSessionImporter.importChatArchive(input),
         [WS_METHODS.assetsCreateUrl]:

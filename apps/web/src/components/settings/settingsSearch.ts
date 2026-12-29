@@ -1141,12 +1141,6 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("Confirmations"), "ask before delete stop process shell console history"],
   },
   {
-    id: "side-chat-close-confirmation",
-    title: msg("Side chat close confirmation"),
-    to: "/settings/general",
-    searchTerms: [msg("Confirmations"), msg("warn before closing side chat x button")],
-  },
-  {
     id: "quit-confirmation",
     title: msg("Quit shortcut"),
     to: "/settings/general",

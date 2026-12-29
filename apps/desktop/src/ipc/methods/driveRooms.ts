@@ -5,7 +5,7 @@ import * as NodePath from "node:path";
 import * as Electron from "electron";
 import * as Schema from "effect/Schema";
 import { RoomEntry, type RoomRequest, type RoomResponse } from "@t3tools/contracts";
-import { safeFolder } from "./roomFiles.ts";
+import { safeFolder, outputFolder, sharedOutputs } from "./roomFiles.ts";
 import { DriveError, driveFetch } from "./driveAuth.ts";
 
 const decode = Schema.decodeUnknownSync(RoomEntry);
@@ -22,13 +22,17 @@ type Item = {
   trashedTime?: string;
   ownedByMe?: boolean;
   size?: string;
-  appProperties?: { m3Room?: string; m3Kind?: string; m3Side?: string };
+  appProperties?: { m3Room?: string; m3Kind?: string; m3Side?: string; m3Output?: string };
 };
 const valid = (id: string) => /^[-_a-zA-Z0-9]+$/.test(id);
-async function list(trash = false) {
+async function list(fetchDrive: typeof driveFetch, trash = false, parent?: string) {
   const result: Item[] = [];
   const q = new URLSearchParams({
-    q: "trashed = " + String(trash) + " and appProperties has { key='m3App' and value='rooms1' }",
+    q:
+      "trashed = " +
+      String(trash) +
+      " and appProperties has { key='m3App' and value='rooms1' }" +
+      (parent ? " and '" + parent + "' in parents" : ""),
     fields:
       "nextPageToken,files(id,name,mimeType,parents,version,size,appProperties,ownedByMe,explicitlyTrashed,trashedTime)",
     pageSize: "1000",
@@ -36,7 +40,7 @@ async function list(trash = false) {
     includeItemsFromAllDrives: "true",
   });
   for (;;) {
-    const data = (await (await driveFetch(root + "?" + q)).json()) as {
+    const data = (await (await fetchDrive(root + "?" + q)).json()) as {
       files: Item[];
       nextPageToken?: string;
     };
@@ -45,10 +49,10 @@ async function list(trash = false) {
     q.set("pageToken", data.nextPageToken);
   }
 }
-async function read(file: Item, limit: number) {
+async function read(fetchDrive: typeof driveFetch, file: Item, limit: number) {
   if (!(Number(file.size) <= limit))
     throw DriveError.fromMessage("This file exceeds the transfer limit.");
-  const res = await driveFetch(root + "/" + file.id + "?alt=media");
+  const res = await fetchDrive(root + "/" + file.id + "?alt=media");
   const reader = res.body?.getReader();
   if (!reader) throw new Error();
   const chunks: Uint8Array[] = [];
@@ -68,15 +72,21 @@ function metadata(room: string, kind: string) {
   return { m3App: "rooms1", m3Room: room, m3Kind: kind };
 }
 async function upload(
+  fetchDrive: typeof driveFetch,
   parent: string,
   room: string,
   name: string,
   kind: string,
   bytes: Buffer,
   contentType?: string,
+  output?: string,
 ) {
   const boundary = NodeCrypto.randomUUID();
-  const info = { name, parents: [parent], appProperties: metadata(room, kind) };
+  const info = {
+    name,
+    parents: [parent],
+    appProperties: { ...metadata(room, kind), ...(output ? { m3Output: output } : {}) },
+  };
   const safeType =
     contentType && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(contentType)
       ? contentType
@@ -96,7 +106,7 @@ async function upload(
     new Uint8Array(bytes),
     "\r\n--" + boundary + "--\r\n",
   ]);
-  const result = await driveFetch("/upload" + root + "?uploadType=multipart&fields=id,version", {
+  const result = await fetchDrive("/upload" + root + "?uploadType=multipart&fields=id,version", {
     method: "POST",
     headers: { "Content-Type": "multipart/related; boundary=" + boundary },
     body,
@@ -104,12 +114,63 @@ async function upload(
   return (await result.json()) as { id: string; version: string };
 }
 export class DriveRooms {
+  private readonly fetchDrive: typeof driveFetch;
+  constructor(fetchDrive: typeof driveFetch = driveFetch) {
+    this.fetchDrive = fetchDrive;
+  }
   private cache = new Map<string, RoomEntry>();
   private fingerprint = "";
   private cursor: string = NodeCrypto.randomUUID();
   private items: Item[] = [];
   private next = 0;
   private roots = new Map<string, string>();
+  private readonly linked = new Map<string, string>();
+  private async refresh() {
+    const items = await list(this.fetchDrive);
+    const visible = new Map(items.map((f) => [f.id, f]));
+    for (const [room, id] of this.linked) {
+      if (visible.has(id)) continue;
+      try {
+        const response = await this.fetchDrive(
+          root +
+            "/" +
+            id +
+            "?fields=id,name,mimeType,appProperties,version,trashed,ownedByMe&supportsAllDrives=true",
+        );
+        const folder = (await response.json()) as Item & { trashed?: boolean };
+        if (
+          folder.trashed ||
+          folder.id !== id ||
+          folder.mimeType !== folderType ||
+          folder.appProperties?.m3Kind !== "room" ||
+          folder.appProperties.m3Room !== room
+        )
+          continue;
+        visible.set(folder.id, folder);
+        let parents = [folder.id];
+        for (let depth = 0; depth < 3 && parents.length; depth++) {
+          const next: string[] = [];
+          for (const parent of parents) {
+            for (const file of await list(this.fetchDrive, false, parent)) {
+              if (file.appProperties?.m3Room !== room || file.parents?.[0] !== parent) continue;
+              visible.set(file.id, file);
+              if (
+                file.mimeType === folderType &&
+                file.appProperties.m3Kind === (depth === 0 ? "history" : "side")
+              )
+                next.push(file.id);
+            }
+          }
+          parents = next;
+        }
+      } catch {
+        for (const item of visible.values())
+          if (item.appProperties?.m3Room === room) visible.delete(item.id);
+      }
+    }
+    this.index([...visible.values()]);
+    this.updateHistory();
+  }
   private index(items: Item[]) {
     this.items = items;
     this.roots.clear();
@@ -131,7 +192,7 @@ export class DriveRooms {
         f.appProperties.m3Room === room,
     );
     if (existing) return existing.id;
-    const response = await driveFetch(root + "?fields=id", {
+    const response = await this.fetchDrive(root + "?fields=id", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -157,7 +218,7 @@ export class DriveRooms {
     );
     if (side) return side.id;
     if (entry.kind !== "side" || entry.chat !== entry.id) return history;
-    const result = await driveFetch(root + "?fields=id", {
+    const result = await this.fetchDrive(root + "?fields=id", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -214,10 +275,18 @@ export class DriveRooms {
     const folder = "drive:" + account;
     if ("folder" in input && input.folder !== folder)
       throw DriveError.fromMessage("Drive account changed. Reopen sharing.");
-    if (input.action !== "sync" || performance.now() >= this.next) {
-      this.index(await list());
-      this.updateHistory();
-      this.next = performance.now() + 15000;
+    if (input.action === "sync" && input.restoreLinks?.accountFolder === folder) {
+      for (const { room, folderId } of input.restoreLinks.folders) this.linked.set(room, folderId);
+      this.next = 0;
+    }
+    if (input.action === "prepareOutputs") {
+      if (!this.folder(input.room)) throw DriveError.fromMessage("Shared project unavailable.");
+      const path = await outputFolder(Electron.app.getPath("home"), input.room, input.turn);
+      return { folder, driveEmail: email, path, unchanged: true, entries: [] };
+    }
+    if ((input.action !== "sync" && input.action !== "stage") || performance.now() >= this.next) {
+      await this.refresh();
+      this.next = performance.now() + 4000;
     }
     const base = { folder, driveEmail: email };
     const readPermissions = async (parent: string) => {
@@ -236,7 +305,7 @@ export class DriveRooms {
       });
       for (;;) {
         const result = (await (
-          await driveFetch(root + "/" + parent + "/permissions?" + q)
+          await this.fetchDrive(root + "/" + parent + "/permissions?" + q)
         ).json()) as {
           nextPageToken?: string;
           permissions: {
@@ -292,7 +361,7 @@ export class DriveRooms {
         supportsAllDrives: "true",
         sendNotificationEmail: "true",
       });
-      await driveFetch(root + "/" + parent + "/permissions?" + q, {
+      await this.fetchDrive(root + "/" + parent + "/permissions?" + q, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -315,10 +384,18 @@ export class DriveRooms {
       const parent = this.folder(input.room);
       if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
       if (!valid(input.permissionId)) throw DriveError.fromMessage("Invalid permission.");
-      await driveFetch(
+      const leaving = (await readPermissions(parent)).permissions.some(
+        (p) => p.id === input.permissionId && p.email?.toLowerCase() === email.toLowerCase(),
+      );
+      await this.fetchDrive(
         root + "/" + parent + "/permissions/" + input.permissionId + "?supportsAllDrives=true",
         { method: "DELETE" },
       );
+      if (leaving) {
+        this.linked.delete(input.room);
+        this.next = 0;
+        return { ...base, unchanged: true, entries: [] };
+      }
       const { permissions, anyoneWithLink } = await readPermissions(parent);
       return {
         ...base,
@@ -338,11 +415,11 @@ export class DriveRooms {
         supportsAllDrives: "true",
       });
       const existing = (await (
-        await driveFetch(root + "/" + parent + "/permissions?" + q)
+        await this.fetchDrive(root + "/" + parent + "/permissions?" + q)
       ).json()) as { permissions: { id?: string; type: string; deleted?: boolean }[] };
       const anyonePerms = existing.permissions.filter((p) => !p.deleted && p.type === "anyone");
       if (input.anyone && anyonePerms.length === 0) {
-        await driveFetch(root + "/" + parent + "/permissions?supportsAllDrives=true", {
+        await this.fetchDrive(root + "/" + parent + "/permissions?supportsAllDrives=true", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ type: "anyone", role: "writer" }),
@@ -350,7 +427,7 @@ export class DriveRooms {
       } else if (!input.anyone) {
         for (const perm of anyonePerms) {
           if (!perm.id || !valid(perm.id)) continue;
-          await driveFetch(
+          await this.fetchDrive(
             root + "/" + parent + "/permissions/" + perm.id + "?supportsAllDrives=true",
             { method: "DELETE" },
           );
@@ -371,33 +448,15 @@ export class DriveRooms {
       const uuidMatch = raw.match(
         /([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})(?:\/([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}))?/i,
       );
-      const driveFolderMatch = raw.match(/\/folders\/([-_a-zA-Z0-9]+)/);
-      this.fingerprint = "";
-      this.index(await list());
-      this.updateHistory();
-      let resolvedRoom = uuidMatch?.[1]?.toLowerCase();
+      const folderId = raw.match(/\/folders\/([-_a-zA-Z0-9]{1,200})$/)?.[1];
+      const resolvedRoom = uuidMatch?.[1]?.toLowerCase();
       const resolvedChat = uuidMatch?.[2]?.toLowerCase();
-      if (!resolvedRoom && driveFolderMatch?.[1]) {
-        const matchedFolder = this.items.find(
-          (f) => f.id === driveFolderMatch[1] && f.appProperties?.m3Room,
-        );
-        resolvedRoom = matchedFolder?.appProperties?.m3Room;
-        if (!resolvedRoom && valid(driveFolderMatch[1])) {
-          const metaRes = await driveFetch(
-            root +
-              "/" +
-              driveFolderMatch[1] +
-              "?fields=id,name,mimeType,appProperties&supportsAllDrives=true",
-          );
-          const meta = (await metaRes.json()) as Item;
-          if (meta.appProperties?.m3Room) {
-            resolvedRoom = meta.appProperties.m3Room;
-            this.index(await list());
-            this.updateHistory();
-          }
-        }
+      if (resolvedRoom && folderId && !this.folder(resolvedRoom)) {
+        this.linked.set(resolvedRoom, folderId);
+        await this.refresh();
       }
-      if (!resolvedRoom) {
+      this.fingerprint = "";
+      if (!resolvedRoom || !this.folder(resolvedRoom)) {
         throw DriveError.fromMessage(
           "Could not find that shared chat in Google Drive. Ask the owner to share it with your email or turn on 'Anyone with the link'.",
         );
@@ -409,7 +468,7 @@ export class DriveRooms {
       };
     }
     if (input.action === "trash" || input.action === "restore") {
-      const deleted = (await list(true)).flatMap((f) => {
+      const deleted = (await list(this.fetchDrive, true)).flatMap((f) => {
         const room = f.appProperties?.m3Room,
           kind = f.appProperties?.m3Kind;
         if (
@@ -444,14 +503,13 @@ export class DriveRooms {
       if (!("file" in input)) throw DriveError.fromMessage("Missing file to restore.");
       if (!deleted.some((f) => f.file === input.file && f.room === input.room))
         throw DriveError.fromMessage("This record cannot be restored here. Check Drive Trash.");
-      await driveFetch(root + "/" + input.file, {
+      await this.fetchDrive(root + "/" + input.file, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ trashed: false }),
       });
       this.fingerprint = "";
-      this.index(await list());
-      this.updateHistory();
+      await this.refresh();
     }
     if (input.action === "organize") {
       const parent = this.folder(input.room);
@@ -466,19 +524,24 @@ export class DriveRooms {
           !f.ownedByMe
         )
           continue;
-        await driveFetch(root + "/" + f.id + "?addParents=" + target + "&removeParents=" + parent, {
-          method: "PATCH",
-        });
+        await this.fetchDrive(
+          root + "/" + f.id + "?addParents=" + target + "&removeParents=" + parent,
+          {
+            method: "PATCH",
+          },
+        );
       }
       this.fingerprint = "";
-      this.index(await list());
-      this.updateHistory();
+      await this.refresh();
     }
     if (input.action === "write") {
       const entry = input.entry;
+      const encoded = Buffer.from(JSON.stringify(entry));
+      if (encoded.byteLength > maxFile)
+        throw DriveError.fromMessage("This history exceeds 25 MB. Share a smaller conversation.");
       let parent = this.folder(entry.room);
       if (entry.kind === "invite" && entry.room === entry.id && !parent) {
-        const created = await driveFetch(root + "?fields=id", {
+        const created = await this.fetchDrive(root + "?fields=id", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -497,21 +560,65 @@ export class DriveRooms {
         )
       ) {
         await upload(
+          this.fetchDrive,
           await this.destination(parent, entry),
           entry.room,
           name,
           "entry",
-          Buffer.from(JSON.stringify(entry)),
+          encoded,
         );
       }
       this.next = 0;
-      this.index(await list());
-      this.updateHistory();
+      await this.refresh();
     }
     let uploaded: { room: string; id: string; name: string } | undefined;
     if ("room" in input && input.action !== "restore") {
       const parent = this.folder(input.room);
       if (!parent) throw DriveError.fromMessage("This shared project is no longer available.");
+      if (input.action === "deleteRoom") {
+        if (!this.items.some((f) => f.id === parent && f.ownedByMe))
+          throw DriveError.fromMessage("Only the owner can delete this shared folder.");
+        await this.fetchDrive(root + "/" + parent + "?supportsAllDrives=true", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ trashed: true }),
+        });
+        this.next = 0;
+        this.linked.delete(input.room);
+        this.index(this.items.filter((f) => f.appProperties?.m3Room !== input.room));
+        this.updateHistory();
+      }
+      if (input.action === "publishOutputs") {
+        const dir = await outputFolder(Electron.app.getPath("home"), input.room, input.turn);
+        const attachments = [];
+        for await (const { name, bytes } of sharedOutputs(dir)) {
+          const tag =
+            input.turn +
+            "-" +
+            NodeCrypto.createHash("sha256").update(name).update(bytes).digest("hex").slice(0, 32);
+          const prior = this.items.find(
+            (f) =>
+              f.parents?.[0] === parent &&
+              f.appProperties?.m3Kind === "attachment" &&
+              f.appProperties.m3Output === tag,
+          );
+          const created =
+            prior ??
+            (await upload(
+              this.fetchDrive,
+              parent,
+              input.room,
+              name,
+              "attachment",
+              bytes,
+              undefined,
+              tag,
+            ));
+          attachments.push({ id: created.id, name, room: input.room });
+        }
+        if (attachments.length) this.next = 0;
+        return { ...base, entries: [], unchanged: true, attachments };
+      }
       if (input.action === "files")
         await Electron.shell.openExternal(
           "https://drive.google.com/drive/folders/" +
@@ -534,9 +641,15 @@ export class DriveRooms {
             throw DriveError.fromMessage("Choose a regular file up to 25 MB.");
           const bytes = await NodeFSP.readFile(path);
           if (bytes.length > maxFile) throw DriveError.fromMessage("File too large.");
-          await upload(parent, input.room, NodePath.basename(path), "attachment", bytes);
-          this.index(await list());
-          this.updateHistory();
+          await upload(
+            this.fetchDrive,
+            parent,
+            input.room,
+            NodePath.basename(path),
+            "attachment",
+            bytes,
+          );
+          await this.refresh();
         }
       }
       if (input.action === "uploadBytes") {
@@ -547,6 +660,7 @@ export class DriveRooms {
             .replace(/^[.]+|[\x00-\x1f:/\\]/g, "_")
             .slice(0, 180) || "file";
         const created = await upload(
+          this.fetchDrive,
           parent,
           input.room,
           safeName,
@@ -557,8 +671,7 @@ export class DriveRooms {
         if (!valid(created.id)) throw new Error();
         uploaded = { room: input.room, id: created.id, name: safeName };
         this.fingerprint = "";
-        this.index(await list());
-        this.updateHistory();
+        await this.refresh();
       }
       if (input.action === "download" || input.action === "stage") {
         const file = this.items.find(
@@ -584,7 +697,10 @@ export class DriveRooms {
             () => false,
           );
           if (!exists) {
-            await NodeFSP.writeFile(path, await read(file, maxFile), { flag: "wx", mode: 0o600 });
+            await NodeFSP.writeFile(path, await read(this.fetchDrive, file, maxFile), {
+              flag: "wx",
+              mode: 0o600,
+            });
           }
           return { ...base, entries: [], unchanged: true, path };
         }
@@ -593,7 +709,7 @@ export class DriveRooms {
           defaultPath: NodePath.basename(file.name).replace(/^[.]+|[\x00-\x1f:/\\]/g, "_"),
         });
         if (choice.filePath)
-          await NodeFSP.writeFile(choice.filePath, await read(file, maxFile), {
+          await NodeFSP.writeFile(choice.filePath, await read(this.fetchDrive, file, maxFile), {
             flag: "wx",
             mode: 0o600,
           });
@@ -617,13 +733,13 @@ export class DriveRooms {
       if (
         file.appProperties?.m3Kind !== "entry" ||
         !file.name.endsWith(".json") ||
-        !(Number(file.size) <= 3500000)
+        !(Number(file.size) <= maxFile)
       )
         continue;
       const key = file.id + ":" + file.version;
       let entry = this.cache.get(key);
       if (!entry) {
-        const bytes = await read(file, 3500000);
+        const bytes = await read(this.fetchDrive, file, maxFile);
         try {
           entry = decode(JSON.parse(bytes.toString()));
         } catch {

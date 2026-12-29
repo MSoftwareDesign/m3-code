@@ -97,6 +97,25 @@ describe("ChatTabBar browser interactions", () => {
       }),
     );
     expect(newTab).toHaveBeenCalledTimes(1);
+    const press = (key: string, options: KeyboardEventInit) =>
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          metaKey: isMac,
+          ctrlKey: !isMac,
+          cancelable: true,
+          ...options,
+        }),
+      );
+    press("T", { shiftKey: true });
+    expect(useChatTabsStore.getState().tabs.map((tab) => tab.threadId)).toEqual([
+      "thread-a",
+      "thread-b",
+    ]);
+    expect(opened.at(-1)).toBe("thread-b");
+    press("ArrowRight", { altKey: true });
+    press("ArrowLeft", { altKey: true });
+    expect(opened.slice(-2)).toEqual(["thread-a", "thread-a"]);
   });
 
   it("shows a live preview tab at the exact insertion slot while dragging a popped-out chat back into the top bar", async () => {

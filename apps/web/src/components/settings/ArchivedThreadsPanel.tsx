@@ -17,6 +17,10 @@ import { useSettingsScope } from "./SettingsScopeContext";
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
+import { useRooms, archiveShared, invites, roomSideChats } from "../rooms/rooms";
+import { useProjectRemoval } from "./useProjectRemoval";
+import { useProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
+import { Input } from "../ui/input";
 import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -318,10 +322,122 @@ export function ArchivedThreadsPanel() {
     );
   };
 
-  const empty = archivedGroups.length === 0 && !isLoadingArchive && !archiveError;
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLocaleLowerCase();
+  const matches = (title: string) => title.toLocaleLowerCase().includes(search);
+  const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
+  const remove = useProjectRemoval();
+  const projects = projectGroups.filter(
+    (group) =>
+      group.archived &&
+      matches(group.displayName) &&
+      group.memberProjects.some((member) => scope.environmentIds.includes(member.environmentId)) &&
+      ((scope.kind !== "project" && scope.kind !== "checkout") ||
+        scope.members.some((member) =>
+          group.memberProjects.some(
+            (p) => p.environmentId === member.environmentId && p.id === member.id,
+          ),
+        )),
+  );
+  const results = search
+    ? archivedGroups
+        .map((group) =>
+          matches(group.title)
+            ? group
+            : { ...group, threads: group.threads.filter((thread) => matches(thread.title)) },
+        )
+        .filter((group) => group.threads.length)
+    : archivedGroups;
+  const rooms = useRooms();
+  const archivedShares = invites(rooms).flatMap((room) => {
+    const project = rooms.memberships[room.id]?.project;
+    if (
+      !project ||
+      ((scope.kind === "project" || scope.kind === "checkout") &&
+        !scope.members.some((m) => m.id === project))
+    )
+      return [];
+    return [
+      ...(room.chats ?? []),
+      ...roomSideChats(rooms, room.id).map((e) => ({ id: e.id, title: e.text })),
+    ].flatMap((chat) => {
+      const key = room.id + ":" + chat.id;
+      return rooms.archived.includes(key) && (matches(room.text) || matches(chat.title))
+        ? [{ key, title: chat.title, project: room.text }]
+        : [];
+    });
+  });
+  const empty =
+    !archivedShares.length &&
+    !results.length &&
+    !projects.length &&
+    !isLoadingArchive &&
+    !archiveError;
   return (
     <SettingsPageContainer className={empty ? "min-h-full" : ""}>
-      {empty ? (
+      <Input
+        type="search"
+        aria-label={gt`Search archive`}
+        placeholder={gt`Search archive`}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {archivedShares.length ? (
+        <SettingsSection title={gt`Shared`}>
+          {archivedShares.map((item) => (
+            <SettingsRow
+              key={item.key}
+              title={item.title}
+              description={item.project}
+              control={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => archiveShared([item.key], false)}
+                >{gt`Unarchive`}</Button>
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
+      {projects.length ? (
+        <SettingsSection title={gt`Projects`}>
+          {projects.map((group) => (
+            <SettingsRow
+              key={group.projectKey}
+              title={group.displayName}
+              control={
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!canOrganizeProjectGroup(group.memberProjects)}
+                    onClick={() =>
+                      void updateProjectGroup(
+                        group.memberProjects,
+                        { archived: false },
+                        gt`Failed to unarchive project`,
+                      )
+                    }
+                  >{gt`Unarchive`}</Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={gt`Delete ${{ title: group.displayName }}`}
+                    disabled={!canOrganizeProjectGroup(group.memberProjects)}
+                    onClick={() => void remove(group)}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </div>
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
+      {empty && search ? (
+        <p className="text-sm text-muted-foreground">{gt`No results`}</p>
+      ) : empty ? (
         <SettingsSection
           id={searchableSetting("archive").id}
           title={searchableSetting("archive").title}
@@ -348,7 +464,7 @@ export function ArchivedThreadsPanel() {
             </PageEmptyTiles>
           </PageEmptyState>
         </SettingsSection>
-      ) : archivedGroups.length === 0 ? (
+      ) : !results.length && !isLoadingArchive && !archiveError ? null : results.length === 0 ? (
         <SettingsSection
           id={isLoadingArchive ? undefined : searchableSetting("archive").id}
           title={searchableSetting("archive").title}
@@ -370,7 +486,7 @@ export function ArchivedThreadsPanel() {
           />
         </SettingsSection>
       ) : (
-        archivedGroups.map(({ key, project, title, firstRow, threads: projectThreads }, index) => (
+        results.map(({ key, project, title, firstRow, threads: projectThreads }, index) => (
           <SettingsSection
             key={key}
             id={index === 0 ? searchableSetting("archive").id : undefined}

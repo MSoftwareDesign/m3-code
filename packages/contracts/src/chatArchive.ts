@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProjectId, ThreadId, IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const ChatArchiveSource = Schema.Literals([
   "chatgpt",
@@ -34,16 +34,35 @@ export const ChatArchiveInspectResult = Schema.Struct({
 });
 export type ChatArchiveInspectResult = typeof ChatArchiveInspectResult.Type;
 
-export const ChatArchiveImportInput = Schema.Struct({
-  path: TrimmedNonEmptyString,
-  projectId: Schema.optionalKey(ProjectId),
-  maxConversations: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+export const ChatArchiveSnapshot = Schema.Struct({
+  title: TrimmedNonEmptyString,
+  messages: Schema.Array(
+    Schema.Struct({
+      role: Schema.Literals(["user", "assistant"]),
+      text: Schema.String,
+      createdAt: IsoDateTime,
+    }),
+  ),
 });
+export type ChatArchiveSnapshot = typeof ChatArchiveSnapshot.Type;
+export const ChatArchiveImportInput = Schema.Union([
+  Schema.Struct({
+    path: TrimmedNonEmptyString,
+    projectId: Schema.optionalKey(ProjectId),
+    maxConversations: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  }),
+  Schema.Struct({
+    projectId: ProjectId,
+    snapshot: ChatArchiveSnapshot,
+    sideParent: Schema.optionalKey(ThreadId),
+  }),
+]);
 export type ChatArchiveImportInput = typeof ChatArchiveImportInput.Type;
 
 export const ChatArchiveImportResult = Schema.Struct({
   projectId: ProjectId,
   projectTitle: Schema.String,
+  threadId: Schema.optionalKey(ThreadId),
   detectedSource: ChatArchiveSource,
   importedCount: Schema.Number,
   skippedCount: Schema.Number,

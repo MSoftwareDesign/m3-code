@@ -1,9 +1,11 @@
+import * as Schema from "effect/Schema";
+import { ChatArchiveSnapshot } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { randomUUID } from "~/lib/utils";
 import { create } from "zustand";
 import type { RoomEntry, RoomRequest, ProjectId, ThreadId } from "@t3tools/contracts";
 
-export const GROUP_COLORS = [
+const GROUP_COLORS = [
   { id: 0, label: msg("Sky"), hex: "#0284c7" },
   { id: 1, label: msg("Emerald"), hex: "#059669" },
   { id: 2, label: msg("Amber"), hex: "#d97706" },
@@ -15,6 +17,9 @@ export const GROUP_COLORS = [
 ] as const;
 
 type Membership = {
+  projectScope?: boolean;
+  linkFolder?: string;
+  privateSides?: Record<string, { parent: string; title: string; thread: ThreadId }>;
   groupThreads?: Record<string, ThreadId>;
   pending?: Record<string, import("./groupChat").Transfer[]>;
   own?: Record<string, string[]>;
@@ -22,13 +27,14 @@ type Membership = {
   threads: Record<string, ThreadId>;
   sources: Record<string, ThreadId>;
 };
-type View = { page: "inbox" } | { page: "share"; project: ProjectId; thread?: ThreadId };
+type View = { page: "share"; project: ProjectId; room?: string; chat?: string };
 export type SharedSidebarFilter = "all" | "personal" | "shared";
 interface Rooms {
   folder: string | null;
   entries: readonly RoomEntry[];
   memberships: Record<string, Membership>;
   ignored: string[];
+  archived: string[];
   name: string;
   colors: Record<string, Record<string, number>>;
   participantId: string;
@@ -73,15 +79,16 @@ function localState(folder: string | null) {
     if (folder && stored?.folder === folder)
       return {
         memberships: stored.memberships ?? {},
-        ignored: stored.ignored ?? [],
+        ignored: stored.leftRooms ?? [],
+        archived: stored.archived ?? [],
         name: stored.name || loadDefaultName(),
         colors: stored.colors ?? {},
       };
   } catch {}
-  return { memberships: {}, ignored: [], name: loadDefaultName(), colors: {} };
+  return { memberships: {}, ignored: [], archived: [], name: loadDefaultName(), colors: {} };
 }
 
-export function formatEmailDisplayName(email: string): string {
+function formatEmailDisplayName(email: string): string {
   const local = email.split("@")[0]?.trim() ?? "";
   if (!local) return "";
   return local
@@ -138,28 +145,28 @@ export function resolveParticipantHex(
   return GROUP_COLORS[idx]?.hex ?? GROUP_COLORS[0].hex;
 }
 
-export function setParticipantColor(roomId: string, keyValue: string, colorIndex: number) {
-  const clamped = Math.max(0, Math.min(GROUP_COLORS.length - 1, Math.trunc(colorIndex)));
-  const current = useRooms.getState().colors;
-  saveRooms({
-    colors: {
-      ...current,
-      [roomId]: { ...current[roomId], [keyValue]: clamped },
-    },
-  });
-}
-
-export function formatSideChatFolderName(author: string, number: number, title: string): string {
-  const cleanAuthor = author.trim().slice(0, 24) || "Member";
-  const cleanTitle = title.trim().slice(0, 60) || "Side chat";
-  return `${cleanAuthor}'s side chat (${number}): ${cleanTitle}`;
-}
+const decodeSnapshot = Schema.decodeUnknownSync(ChatArchiveSnapshot);
 
 export function parseRoomHistory(history: string, base: RoomEntry): RoomEntry[] {
   const trimmed = history.trim();
   if (!trimmed) return [];
+  if (trimmed.startsWith("{")) {
+    try {
+      const snapshot = decodeSnapshot(JSON.parse(trimmed));
+      return snapshot.messages.map((m, index) => ({
+        ...base,
+        id: base.id + "-h" + index,
+        kind: m.role === "assistant" ? ("reply" as const) : ("message" as const),
+        at: Date.parse(m.createdAt) || base.at,
+        text: m.text,
+        model: "",
+      }));
+    } catch {
+      /* Older histories were plain text. */
+    }
+  }
   const parsed: Array<{ role: "user" | "assistant"; text: string }> = [];
-  const linePattern = /^(user|assistant) · (.*)$/;
+  const linePattern = /^(user|assistant)(?: · |: )(.*)$/;
   for (const line of trimmed.split("\n")) {
     const match = linePattern.exec(line);
     if (match) {
@@ -208,10 +215,6 @@ export function setSharedFilter(sharedFilter: SharedSidebarFilter) {
   useRooms.setState({ sharedFilter, sharedOnly: sharedFilter === "shared" });
 }
 
-export function setSharedOnlyFilter(sharedOnly: boolean) {
-  setSharedFilter(sharedOnly ? "shared" : "all");
-}
-
 export interface SharedChatSearchHit {
   readonly room: string;
   readonly chat: string;
@@ -226,7 +229,7 @@ export interface SharedChatSearchHit {
  * or message content so sidebar Search finds shared chats alongside local threads.
  */
 export function searchSharedChats(
-  state: Pick<Rooms, "entries" | "memberships" | "ignored">,
+  state: Pick<Rooms, "entries" | "memberships" | "ignored"> & Partial<Pick<Rooms, "archived">>,
   rawQuery: string,
 ): SharedChatSearchHit[] {
   const query = rawQuery.trim().toLowerCase();
@@ -240,7 +243,12 @@ export function searchSharedChats(
     const key = `${entry.room}:${entry.chat}`;
     const prev = latestAtByKey.get(key) ?? 0;
     if (entry.at > prev) latestAtByKey.set(key, entry.at);
-    if (entry.kind === "message" || entry.kind === "reply" || entry.kind === "side") {
+    if (
+      entry.kind === "message" ||
+      entry.kind === "question" ||
+      entry.kind === "reply" ||
+      entry.kind === "side"
+    ) {
       const list = textByKey.get(key);
       if (list) list.push(entry.text);
       else textByKey.set(key, [entry.text]);
@@ -251,12 +259,13 @@ export function searchSharedChats(
   for (const invite of state.entries) {
     if (invite.kind !== "invite") continue;
     if (state.ignored.includes(invite.id)) continue;
-    if (!state.memberships[invite.id]) continue;
+
     const roomTitle = invite.text || "Shared project";
 
     for (const chat of invite.chats ?? []) {
       const key = `${invite.id}:${chat.id}`;
-      const haystack = [chat.title, roomTitle, ...(textByKey.get(key) ?? [])]
+      if (state.archived?.includes(key)) continue;
+      const haystack = [chat.title, roomTitle, chat.history, ...(textByKey.get(key) ?? [])]
         .join(" ")
         .toLowerCase();
       if (terms.every((term) => haystack.includes(term))) {
@@ -274,6 +283,7 @@ export function searchSharedChats(
     for (const entry of state.entries) {
       if (entry.room !== invite.id || entry.kind !== "side" || entry.chat !== entry.id) continue;
       const key = `${invite.id}:${entry.id}`;
+      if (state.archived?.includes(key)) continue;
       const haystack = [entry.text, roomTitle, ...(textByKey.get(key) ?? [])]
         .join(" ")
         .toLowerCase();
@@ -295,18 +305,21 @@ export function searchSharedChats(
 }
 
 export function saveRooms(
-  delta: Partial<Pick<Rooms, "memberships" | "ignored" | "name" | "colors">>,
+  delta: Partial<Pick<Rooms, "memberships" | "ignored" | "archived" | "name" | "colors">>,
 ) {
   if (delta.name !== undefined) {
     try {
       localStorage.setItem(defaultNameStorage, delta.name.trim());
     } catch {}
   }
-  const { folder, memberships, ignored, name, colors } = { ...useRooms.getState(), ...delta };
+  const { folder, memberships, ignored, archived, name, colors } = {
+    ...useRooms.getState(),
+    ...delta,
+  };
   try {
     localStorage.setItem(
       key + ":" + folder,
-      JSON.stringify({ folder, memberships, ignored, name, colors }),
+      JSON.stringify({ folder, memberships, leftRooms: ignored, archived, name, colors }),
     );
   } catch {}
   useRooms.setState(delta);
@@ -316,21 +329,76 @@ export function bindRoom(room: string, member: Membership) {
   saveRooms({ memberships: { ...useRooms.getState().memberships, [room]: member } });
 }
 
-export function leaveRoom(room: string) {
-  const { ignored } = useRooms.getState();
-  saveRooms({ ignored: [...ignored, room] });
-  openRooms({ page: "inbox" });
+export function archiveShared(keys: readonly string[], archived: boolean) {
+  const next = new Set(useRooms.getState().archived);
+  for (const key of keys)
+    if (archived) next.add(key);
+    else next.delete(key);
+  saveRooms({ archived: [...next] });
 }
 
-export function invites(state: Rooms) {
+export function leaveRoom(room: string) {
+  const { ignored, memberships } = useRooms.getState();
+  const next = { ...memberships };
+  delete next[room];
+  saveRooms({ memberships: next, ignored: [...ignored, room] });
+  openRooms(null);
+}
+
+export function invites(state: Pick<Rooms, "entries" | "ignored">) {
   return state.entries.filter(
     (e) =>
-      e.kind === "invite" && e.room === e.id && e.chats?.length && !state.ignored.includes(e.room),
+      e.kind === "invite" &&
+      e.room === e.id &&
+      (e.scope === "project" || e.chats?.length || roomSideChats(state, e.id).length) &&
+      !state.ignored.includes(e.room),
   );
 }
 
 export function roomSideChats(state: Pick<Rooms, "entries">, roomId: string): RoomEntry[] {
   return state.entries.filter((e) => e.room === roomId && e.kind === "side" && e.chat === e.id);
+}
+
+export function materializeRooms(entries: readonly RoomEntry[]) {
+  const ordered = [...entries].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  const deleted = new Set(
+    ordered.filter((e) => e.kind === "delete").map((e) => e.room + ":" + e.chat),
+  );
+  const rooms = new Map<string, Map<string, NonNullable<RoomEntry["chats"]>[number]>>();
+  for (const entry of ordered) {
+    if (entry.kind !== "invite" || entry.id !== entry.room) continue;
+    rooms.set(entry.id, new Map(entry.chats?.map((c) => [c.id, c])));
+  }
+  for (const entry of ordered) {
+    if ((entry.kind !== "chat" && entry.kind !== "question") || entry.id !== entry.chat) continue;
+    const chat = entry.chats?.find((c) => c.id === entry.chat);
+    if (chat) rooms.get(entry.room)?.set(chat.id, chat);
+  }
+  return ordered
+    .filter(
+      (e) =>
+        e.kind !== "delete" &&
+        e.kind !== "chat" &&
+        (e.kind === "invite" || !deleted.has(e.room + ":" + e.chat)),
+    )
+    .map((e) => {
+      if (e.kind !== "invite") return e;
+      const chats = [...(rooms.get(e.id)?.values() ?? [])].filter(
+        (c) => !deleted.has(e.id + ":" + c.id),
+      );
+      return { ...e, chats, chat: chats[0]?.id ?? e.chat };
+    });
+}
+
+export function snapshotOf(title: string, rows: readonly RoomEntry[]): ChatArchiveSnapshot {
+  return {
+    title,
+    messages: rows.map((row) => ({
+      role: row.kind === "reply" ? "assistant" : "user",
+      text: row.text,
+      createdAt: new Date(Math.abs(row.at) <= 8640000000000000 ? row.at : 0).toISOString(),
+    })),
+  };
 }
 
 let queue = Promise.resolve();
@@ -342,8 +410,20 @@ export async function roomRequest(input: LocalRequest<RoomRequest>) {
       ? { ...input, folder: expected ?? "" }
       : input;
   const task = queue.then(async () => {
+    const current = useRooms.getState();
+    const restoreLinks =
+      input.action === "sync" && current.folder && !current.cursor
+        ? {
+            accountFolder: current.folder,
+            folders: Object.entries(current.memberships).flatMap(([room, m]) =>
+              m.linkFolder && !current.ignored.includes(room)
+                ? [{ room, folderId: m.linkFolder }]
+                : [],
+            ),
+          }
+        : undefined;
     const res = await window.desktopBridge?.sharedRooms?.(
-      input.action === "sync" ? { ...input, cursor: useRooms.getState().cursor } : request,
+      input.action === "sync" ? { ...input, cursor: current.cursor, restoreLinks } : request,
     );
     if (res?.error && res.driveEmail && res.folder && !useRooms.getState().driveEmail)
       useRooms.setState({
@@ -374,7 +454,11 @@ export async function roomRequest(input: LocalRequest<RoomRequest>) {
         driveEmail: res.driveEmail ?? "",
         attachments: res.attachments ?? [],
         detail: "",
-        entries: [...res.entries].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id)),
+        entries: materializeRooms(res.entries),
+        ...(folder !== res.folder &&
+        Object.values(useRooms.getState().memberships).some((m) => m.linkFolder)
+          ? { cursor: undefined }
+          : {}),
         issue: false,
       });
     } else if (useRooms.getState().issue) useRooms.setState({ issue: false });
@@ -433,32 +517,49 @@ export function useGroupThreadIds() {
 export function useSharedSourceThreadIds() {
   const members = useRooms((s) => s.memberships);
   const ignored = useRooms((s) => s.ignored);
-  return new Set(
-    Object.entries(members).flatMap(([roomId, m]) =>
-      ignored.includes(roomId) ? [] : Object.values(m.sources ?? {}),
-    ),
+  const entries = useRooms((s) => s.entries);
+  const ids = new Set<ThreadId>();
+  for (const room of invites({ entries, ignored })) {
+    const member = members[room.id];
+    for (const chat of room.chats ?? []) {
+      const source = member?.sources[chat.id];
+      if (source) ids.add(source);
+    }
+  }
+  return ids;
+}
+
+export function sharedProjectRoom(project: ProjectId, state = useRooms.getState()) {
+  return invites(state).find(
+    (e) =>
+      e.scope === "project" &&
+      state.memberships[e.id]?.projectScope &&
+      state.memberships[e.id]?.project === project,
   );
 }
 
 export function useSharedProjectIds() {
   const members = useRooms((s) => s.memberships);
   const ignored = useRooms((s) => s.ignored);
+  const entries = useRooms((s) => s.entries);
   return new Set(
-    Object.entries(members).flatMap(([roomId, m]) => (ignored.includes(roomId) ? [] : [m.project])),
+    invites({ entries, ignored }).flatMap((room) => {
+      const member = members[room.id];
+      return member ? [member.project] : [];
+    }),
   );
 }
 
 export function findSharedRouteForThread(
   threadId: ThreadId,
+  state = useRooms.getState(),
 ): { room: string; chat: string } | null {
-  const { memberships, ignored } = useRooms.getState();
-  for (const [room, member] of Object.entries(memberships)) {
-    if (ignored.includes(room)) continue;
-    for (const [chat, groupThreadId] of Object.entries(member.groupThreads ?? {})) {
-      if (groupThreadId === threadId) return { room, chat };
-    }
-    for (const [chat, sourceThreadId] of Object.entries(member.sources ?? {})) {
-      if (sourceThreadId === threadId) return { room, chat };
+  for (const room of invites(state)) {
+    const member = state.memberships[room.id];
+    if (!member) continue;
+    for (const { id } of [...(room.chats ?? []), ...roomSideChats(state, room.id)]) {
+      if (member.groupThreads?.[id] === threadId || member.sources[id] === threadId)
+        return { room: room.id, chat: id };
     }
   }
   return null;

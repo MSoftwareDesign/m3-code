@@ -13,16 +13,17 @@ export const RoomEntry = Schema.Struct({
   color: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 7 }))),
   parentChat: Schema.optional(id),
   model: Schema.String.check(Schema.isMaxLength(200)),
-  kind: Schema.Literals(["invite", "question", "reply", "message", "side"]),
+  scope: Schema.optional(Schema.Literals(["project", "chat"])),
+  kind: Schema.Literals(["invite", "question", "reply", "message", "side", "chat", "delete"]),
   text: Schema.String.check(Schema.isMaxLength(200000)),
   chats: Schema.optional(
     Schema.Array(
       Schema.Struct({
         id,
         title: label,
-        history: Schema.String.check(Schema.isMaxLength(2000000)),
+        history: Schema.String.check(Schema.isMaxLength(25000000)),
       }),
-    ).check(Schema.isMaxLength(20)),
+    ),
   ),
   attachments: Schema.optional(
     Schema.Array(
@@ -36,9 +37,29 @@ export const RoomEntry = Schema.Struct({
 export type RoomEntry = typeof RoomEntry.Type;
 export const RoomRequest = Schema.Union([
   Schema.Struct({ action: Schema.Literals(["connect", "drive", "disconnect", "trash"]) }),
-  Schema.Struct({ action: Schema.Literal("sync"), cursor: Schema.optional(Schema.String) }),
   Schema.Struct({
-    action: Schema.Literals(["files", "workspace", "upload", "access", "organize"]),
+    action: Schema.Literals(["prepareOutputs", "publishOutputs"]),
+    folder: Schema.String,
+    room: id,
+    turn: id,
+  }),
+  Schema.Struct({
+    action: Schema.Literal("sync"),
+    cursor: Schema.optional(Schema.String),
+    restoreLinks: Schema.optional(
+      Schema.Struct({
+        accountFolder: Schema.String,
+        folders: Schema.Array(
+          Schema.Struct({
+            room: id,
+            folderId: Schema.String.check(Schema.isPattern(/^[-_a-zA-Z0-9]{1,200}$/)),
+          }),
+        ),
+      }),
+    ),
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["files", "workspace", "upload", "access", "organize", "deleteRoom"]),
     folder: Schema.String,
     room: id,
   }),

@@ -1,4 +1,6 @@
 import "../../index.css";
+import { DriveAccess } from "../rooms/DriveAccess";
+import { useRooms } from "../rooms/rooms";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -548,4 +550,54 @@ describe("End-to-end click-through audit of M3 features", () => {
       clipboardSpy.mockRestore();
     }
   });
+});
+
+it("shares with one email, keeps links restricted by default and never creates a share for invalid input", async () => {
+  const previous = window.desktopBridge;
+  const initial = useRooms.getState();
+  const send = vi.fn(async () => ({
+    entries: [],
+    folder: "drive:test",
+    unchanged: true,
+    permissions: [{ label: "Other member", role: "writer" }],
+  }));
+  const ensure = vi.fn(async () => ({ room: "room", chat: "chat" }));
+  try {
+    Object.defineProperty(window, "desktopBridge", {
+      configurable: true,
+      value: { sharedRooms: send },
+    });
+    useRooms.setState({ folder: null, driveEmail: "" });
+    await using screen = await render(
+      <div style={{ width: "380px" }}>
+        <DriveAccess sharedRoomId={null} ensureDriveSharedRoom={ensure} />
+      </div>,
+    );
+    await expect
+      .element(screen.getByRole("link", { name: "Privacy policy" }))
+      .toHaveAttribute("href", "https://msoftwaredesign.github.io/m3-code/privacy.html");
+    expect(send).not.toHaveBeenCalled();
+    useRooms.setState({ folder: "drive:test", driveEmail: "owner@example.com" });
+    const input = screen.getByTestId("share-email-input");
+    const share = screen.getByTestId("share-email-submit-btn");
+    await input.fill("invalid");
+    await share.click();
+    expect(ensure).not.toHaveBeenCalled();
+    await input.fill("member@example.com");
+    await share.click();
+    await expect.element(screen.getByText("Other member")).toBeVisible();
+    expect(send).toHaveBeenCalledExactlyOnceWith({
+      action: "shareEmail",
+      email: "member@example.com",
+      role: "writer",
+      folder: "drive:test",
+      room: "room",
+    });
+    await expect
+      .element(screen.getByRole("combobox", { name: "Access" }))
+      .toHaveValue("restricted");
+  } finally {
+    useRooms.setState(initial, true);
+    Object.defineProperty(window, "desktopBridge", { configurable: true, value: previous });
+  }
 });

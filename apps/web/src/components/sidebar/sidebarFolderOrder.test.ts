@@ -33,6 +33,23 @@ function makeThread(
 }
 
 describe("reorderKeysByPlacement", () => {
+  it("moves selected siblings together without pulling in other projects", () => {
+    const keys = ["a", "b", "c", "d"];
+    const selection = new Set(["d", "other", "b"]);
+    expect(reorderKeysByPlacement(keys, "d", "a", "before", selection)).toEqual([
+      "b",
+      "d",
+      "a",
+      "c",
+    ]);
+    expect(reorderKeysByPlacement(keys, "b", "d", "after", selection)).toBeNull();
+    expect(reorderKeysByPlacement(keys, "a", "c", "after", selection)).toEqual([
+      "b",
+      "c",
+      "a",
+      "d",
+    ]);
+  });
   it("moves a key before or after another key", () => {
     expect(reorderKeysByPlacement(["a", "b", "c"], "c", "a", "before")).toEqual(["c", "a", "b"]);
     expect(reorderKeysByPlacement(["a", "b", "c"], "a", "b", "after")).toEqual(["b", "a", "c"]);

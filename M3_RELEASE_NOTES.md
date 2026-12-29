@@ -1,6 +1,9 @@
-## What's New
+## What's new
 
-- **Google Docs–Style Share Dialog**: Revamped the **Share chat** modal — type someone's email and press **Share** directly in M3 Code (no browser trip to Google Drive), manage **People with access**, toggle **Restricted / Anyone with the link**, and click **Copy link** (`t3code://app/#/shared/...`). Secondary options (Export, Handoff, Live browser link) are neatly tucked under **More ways to share**.
-- **Full Chat History & One-Click Shared Links**: Sharing a chat now syncs the complete conversation from message #1 (removing the 24k character cutoff). Clicking a shared link on macOS opens **M3 Code** straight into that exact chat, automatically syncing and binding it in the background.
-- **Cleaner Sidebar (No Stuck Invitations Banner)**: Removed the persistent **Shared invitations** orange banner and the cluttered **Shared with me** popup modal. Google Drive settings now open cleanly in **Settings → Connections**, and pending shared chats appear quietly inside the **Shared** filter tab with one-click open or dismiss.
-- **Consistent Drag-to-Reorder for All Projects & Chats**: Dragging project folders (shared or personal) now snaps smoothly even when dragging over expanded thread lists, and shared chats inside projects support the same drag-to-reorder behavior as personal chats.
+- **Share a project or a chat.** Invite someone by email or copy a link. Sharing a project includes existing and new chats. Existing single-chat shares stay separate until you choose Share project.
+- **Work together with your own agents.** Drop a file into a shared chat or attach it with the paperclip. Google Drive syncs attachments and files your agent places in the shared output folder. Each person runs their own agent.
+- **Keep side chats private or share them.** Side chats start private. Turn on Share with group to include everyone. Make a copy with the conversation history and choose whether to share it with the same people.
+- **Organize the sidebar.** Use Select, Command-click or Shift-click for bulk actions. Drag projects and chats into order, find Shared in the project picker, and search Archived to restore older work.
+- **Navigate faster.** ⌘T opens a new main tab, ⇧⌘T reopens a closed tab, and ⌥⌘← or ⌥⌘→ switches tabs. Close side chats without a prompt. File links on Mac open in the default app, with Open With available from the context menu.
+
+Update both Macs before testing collaboration. Google’s verification of Drive access is still pending, so you may see a warning when connecting. Use test files while trying the new sharing flow.

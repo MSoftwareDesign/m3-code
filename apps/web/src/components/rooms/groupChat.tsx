@@ -28,6 +28,7 @@ export type Transfer = {
   author: string;
   model: string;
   at: number;
+  newChatTitle?: string;
   posted?: boolean;
   attachments?: readonly SharedAttachmentRef[];
 };
@@ -54,10 +55,13 @@ export const GroupContext = createContext<Group | null>(null);
 const pendingFiles = new Map<string, readonly File[]>();
 const completedUploads = new Map<string, readonly SharedAttachmentRef[]>();
 
-async function uploadTurnFiles(room: string, files: readonly File[]): Promise<SharedAttachmentRef[]> {
+async function uploadTurnFiles(
+  room: string,
+  files: readonly File[],
+): Promise<SharedAttachmentRef[]> {
   const uploaded: SharedAttachmentRef[] = [];
   for (const file of files) {
-    if (file.size > 25 * 1024 * 1024) continue;
+    if (file.size > 25 * 1024 * 1024) throw new Error("File exceeds 25 MB");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const res = await roomRequest({
       action: "uploadBytes",
@@ -66,7 +70,8 @@ async function uploadTurnFiles(room: string, files: readonly File[]): Promise<Sh
       ...(file.type ? { mimeType: file.type.slice(0, 150) } : {}),
       bytes,
     });
-    if (res.uploaded) uploaded.push({ id: res.uploaded.id, name: res.uploaded.name });
+    if (!res.uploaded) throw new Error("File upload failed");
+    uploaded.push({ id: res.uploaded.id, name: res.uploaded.name });
   }
   return uploaded;
 }
@@ -290,10 +295,16 @@ function Publish({
       return;
     }
     if (!text) return;
-    if (text.length > 80000) return;
+    if (text.length > 200000) return;
     sending.add(turn.question);
     const sendTurn = async () => {
-      let attachments = turn.attachments ?? completedUploads.get(turn.question);
+      let attachments = turn.posted
+        ? undefined
+        : (turn.attachments ?? completedUploads.get(turn.question));
+      if (turn.posted && useRooms.getState().driveEmail) {
+        const results = await roomRequest({ action: "publishOutputs", room, turn: turn.question });
+        attachments = results.attachments;
+      }
       if (!turn.posted && !attachments) {
         const queuedFiles = pendingFiles.get(turn.question);
         if (queuedFiles?.length) {
@@ -309,13 +320,16 @@ function Publish({
         chat,
         id: turn.posted ? turn.reply : turn.question,
         kind: turn.posted ? "reply" : "question",
+        ...(!turn.posted && turn.newChatTitle
+          ? { chats: [{ id: chat, title: turn.newChatTitle, history: "" }] }
+          : {}),
         author: turn.author,
         participant: rs.participantId,
         color,
         at: turn.posted ? Date.now() : turn.at,
         model: turn.posted ? (run?.modelSelection.model ?? turn.model) : turn.model,
         text,
-        ...(!turn.posted && attachments?.length ? { attachments: attachments.slice(0, 20) } : {}),
+        ...(attachments?.length ? { attachments: attachments.slice(0, 20) } : {}),
       };
       await roomRequest({ action: "write", entry });
       if (turn.posted) completedUploads.delete(turn.question);
@@ -342,9 +356,9 @@ function Publish({
       },
     );
   }, [turn, text, room, chat, failed, done, state.status, run, final]);
-  return failed || (text && text.length > 80000) ? (
+  return failed || (text && text.length > 200000) ? (
     <div role="alert" className="p-2 text-xs">
-      {text && text.length > 80000
+      {text && text.length > 200000
         ? gt`Too long to share automatically.`
         : gt`Shared chat sync failed.`}
       <Button size="xs" variant="ghost" onClick={() => setFailed(false)}>{gt`Retry sync`}</Button>
@@ -365,10 +379,11 @@ export function queueGroupTurn(
   prompt: string,
   model: string,
   files: readonly File[] = [],
+  newChatTitle?: string,
 ) {
   const { memberships, name, driveEmail, ignored } = useRooms.getState();
   const m = memberships[room];
-  if (!m || m.groupThreads?.[chat] !== thread || ignored.includes(room)) return;
+  if (!m || (!newChatTitle && m.groupThreads?.[chat] !== thread) || ignored.includes(room)) return;
   if (files.length > 0) {
     pendingFiles.set(question, files);
   }
@@ -379,6 +394,7 @@ export function queueGroupTurn(
     author: resolveDisplayName(name, driveEmail) || "Member",
     model,
     prompt,
+    ...(newChatTitle ? { newChatTitle } : {}),
     at: Date.now(),
   };
   saveRooms({
@@ -386,6 +402,7 @@ export function queueGroupTurn(
       ...memberships,
       [room]: {
         ...m,
+        ...(newChatTitle ? { groupThreads: { ...m.groupThreads, [chat]: thread } } : {}),
         own: { ...m.own, [chat]: [...(m.own?.[chat] ?? []), question, reply] },
         pending: { ...m.pending, [chat]: [...(m.pending?.[chat] ?? []), turn] },
       },

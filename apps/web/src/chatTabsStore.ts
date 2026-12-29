@@ -71,6 +71,8 @@ export interface IncomingDockDrag {
 
 interface ChatTabsState {
   readonly tabs: readonly OpenChatTab[];
+  readonly closed: readonly { tab: OpenChatTab; index: number }[];
+  readonly reopenTab: () => OpenChatTab | null;
   readonly incomingDockDrag: IncomingDockDrag | null;
   readonly openTab: (
     ref: ScopedThreadRef,
@@ -81,7 +83,11 @@ interface ChatTabsState {
     },
   ) => void;
   readonly updateTabTitle: (ref: ScopedThreadRef, title: string, projectTitle?: string) => void;
-  readonly closeTab: (key: string, activeKey?: string | null) => OpenChatTab | null;
+  readonly closeTab: (
+    key: string,
+    activeKey?: string | null,
+    remember?: boolean,
+  ) => OpenChatTab | null;
   readonly closeOtherTabs: (keepKey: string) => void;
   readonly reorderTab: (fromKey: string, toKey: string) => void;
   readonly setIncomingDockDrag: (drag: IncomingDockDrag | null) => void;
@@ -90,6 +96,17 @@ interface ChatTabsState {
 
 export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
   tabs: readInitialTabs(),
+  closed: [],
+  reopenTab() {
+    const [last, ...closed] = get().closed;
+    if (!last) return null;
+    set({ closed });
+    get().openTab(scopeThreadRef(last.tab.environmentId, last.tab.threadId), {
+      ...last.tab,
+      insertIndex: last.index,
+    });
+    return last.tab;
+  },
   incomingDockDrag: null,
 
   openTab(ref, meta) {
@@ -98,6 +115,9 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
     const projectTitle = meta?.projectTitle?.trim() || undefined;
     const rawInsertIndex = meta?.insertIndex;
     const current = get().tabs;
+    if (get().closed.some(({ tab }) => tab.key === key)) {
+      set({ closed: get().closed.filter(({ tab }) => tab.key !== key) });
+    }
     const existingIndex = current.findIndex((tab) => tab.key === key);
     if (existingIndex >= 0) {
       const existing = current[existingIndex]!;
@@ -138,7 +158,7 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
       next = [...current];
       next.splice(clamped, 0, appended);
       if (next.length > MAX_OPEN_TABS) {
-        next = next.slice(-MAX_OPEN_TABS);
+        next.splice(clamped === 0 ? MAX_OPEN_TABS : 0, 1);
       }
     } else {
       next = [...current, appended].slice(-MAX_OPEN_TABS);
@@ -164,13 +184,18 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
     set({ tabs: next });
   },
 
-  closeTab(key, activeKey) {
+  closeTab(key, activeKey, remember = false) {
     const current = get().tabs;
     const index = current.findIndex((tab) => tab.key === key);
     if (index < 0) return null;
     const next = current.filter((tab) => tab.key !== key);
     persistTabs(next);
-    set({ tabs: next });
+    set({
+      tabs: next,
+      ...(remember
+        ? { closed: [{ tab: current[index]!, index }, ...get().closed].slice(0, MAX_OPEN_TABS) }
+        : {}),
+    });
     if (activeKey && activeKey !== key) {
       return next.find((tab) => tab.key === activeKey) ?? null;
     }
@@ -183,7 +208,8 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
     const next = current.filter((tab) => tab.key === keepKey);
     if (next.length === current.length) return;
     persistTabs(next);
-    set({ tabs: next });
+    const removed = current.flatMap((tab, index) => (tab.key === keepKey ? [] : [{ tab, index }]));
+    set({ tabs: next, closed: [...removed, ...get().closed].slice(0, MAX_OPEN_TABS) });
   },
 
   reorderTab(fromKey, toKey) {
@@ -218,6 +244,6 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
 
   resetTabsForTests() {
     persistTabs([]);
-    set({ tabs: [], incomingDockDrag: null });
+    set({ tabs: [], closed: [], incomingDockDrag: null });
   },
 }));

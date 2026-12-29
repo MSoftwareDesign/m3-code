@@ -1382,6 +1382,7 @@ export interface DesktopBridge {
   writeClipboardPng: (png: Uint8Array) => Promise<void>;
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
+  openFileWith?: (path: string) => Promise<boolean>;
   sharedRooms?: (
     input: import("./m3Rooms.ts").RoomRequest,
   ) => Promise<import("./m3Rooms.ts").RoomResponse>;

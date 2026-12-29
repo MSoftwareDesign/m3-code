@@ -708,9 +708,6 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose
       ? [gt`Terminal close confirmation`]
       : []),
-    ...(settings.confirmSideChatClose !== DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose
-      ? [gt`Side chat close confirmation`]
-      : []),
     ...(settings.confirmThreadDelete !== DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete
       ? [gt`Delete confirmation`]
       : []),
@@ -829,7 +826,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       ghqCloneLayout: DEFAULT_UNIFIED_SETTINGS.ghqCloneLayout,
       confirmThreadArchive: DEFAULT_UNIFIED_SETTINGS.confirmThreadArchive,
       confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
-      confirmSideChatClose: DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose,
       confirmThreadDelete: DEFAULT_UNIFIED_SETTINGS.confirmThreadDelete,
       confirmThreadUnpin: DEFAULT_UNIFIED_SETTINGS.confirmThreadUnpin,
       confirmQuit: DEFAULT_UNIFIED_SETTINGS.confirmQuit,
@@ -1171,35 +1167,6 @@ export function GeneralSettingsPanel() {
                 updateSettings({ confirmTerminalClose: Boolean(checked) })
               }
               aria-label={gt`Confirm terminal closing`}
-            />
-          }
-        />
-        <SettingsRow
-          {...setting("side-chat-close-confirmation")}
-          description={
-            <T>
-              Warn before closing a side chat tab or panel when the close (X) button is pressed.
-            </T>
-          }
-          resetAction={
-            settings.confirmSideChatClose !== DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset side chat close confirmation to default`}
-                onClick={() =>
-                  updateSettings({
-                    confirmSideChatClose: DEFAULT_UNIFIED_SETTINGS.confirmSideChatClose,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Switch
-              checked={settings.confirmSideChatClose}
-              onCheckedChange={(checked) =>
-                updateSettings({ confirmSideChatClose: Boolean(checked) })
-              }
-              aria-label={gt`Warn before closing side chat`}
             />
           }
         />

@@ -4,7 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import { it, expect } from "vite-plus/test";
-import { RoomFiles, safeFolder } from "./roomFiles.ts";
+import { RoomFiles, safeFolder, outputFolder, sharedOutputs } from "./roomFiles.ts";
 
 it("syncs concurrent posts across clients, rejects replacements and ignores links", async () => {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-room-"));
@@ -45,5 +45,24 @@ it("syncs concurrent posts across clients, rejects replacements and ignores link
     expect(b.snapshot()).toEqual([other]);
   } finally {
     await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("shares only regular deliverables isolated to one room and turn", async () => {
+  const home = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "m3-out-"));
+  try {
+    const dir = await outputFolder(home, "room", "turn");
+    const other = await outputFolder(home, "room", "other");
+    const outside = NodePath.join(other, "other.csv");
+    await NodeFSP.writeFile(outside, "private");
+    await NodeFSP.symlink(outside, NodePath.join(dir, "linked.csv"));
+    await NodeFSP.link(outside, NodePath.join(dir, "hard.csv"));
+    for (const name of ["report.csv", ".env", "secret.txt", "identity.pem", "credentials.json"])
+      await NodeFSP.writeFile(NodePath.join(dir, name), "data");
+    const files = [];
+    for await (const file of sharedOutputs(dir)) files.push([file.name, file.bytes.toString()]);
+    expect(files).toEqual([["report.csv", "data"]]);
+  } finally {
+    await NodeFSP.rm(home, { recursive: true, force: true });
   }
 });

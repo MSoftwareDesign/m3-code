@@ -227,7 +227,9 @@ export const make = Effect.gen(function* () {
         const roomId = match[1]!.toLowerCase();
         const chatId = (match[2] ?? roomId).toLowerCase();
         const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
-        const destination = `${expectedOrigin}/#/shared/${roomId}/${chatId}`;
+        const folder = value.match(/[?&]folder=([-_a-zA-Z0-9]{1,200})(?:&|$)/)?.[1];
+        const destination =
+          `${expectedOrigin}/#/shared/${roomId}/${chatId}` + (folder ? "?folder=" + folder : "");
         void runPromise(
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;

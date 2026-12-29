@@ -6,6 +6,8 @@ import {
   useRooms,
 } from "../rooms/rooms";
 import { randomUUID } from "~/lib/utils";
+import { DriveAccess } from "../rooms/DriveAccess";
+import { chatArchiveExport } from "~/state/agentSessions";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { ProjectSharePanel } from "./ProjectSharePanel";
 import { useAtomValue } from "@effect/atom-react";
@@ -32,18 +34,16 @@ import {
   DownloadIcon,
   EyeIcon,
   FileTextIcon,
-  GlobeIcon,
   Link2Icon,
   LockIcon,
   SettingsIcon,
-  Share2Icon,
+  ShareIcon,
   SlidersHorizontalIcon,
   UploadIcon,
   UserIcon,
   UsersIcon,
-  XIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
@@ -110,14 +110,15 @@ export function ShareChatHeaderButton({ threadRef }: { readonly threadRef: Scope
           variant="ghost"
           size="icon"
           data-testid="chat-header-share-btn"
-          className="relative size-[var(--workspace-titlebar-control-size)] shrink-0"
+          data-header-icon=""
+          className="relative size-(--workspace-titlebar-control-size) shrink-0"
           aria-label={hasLiveShare ? gt`Share chat (live guest link active)` : gt`Share chat`}
           onClick={() => openGuestShareDialog(threadRef)}
         />
       }
       label={hasLiveShare ? gt`Share chat (live link active)` : gt`Share chat`}
     >
-      <Share2Icon aria-hidden className="size-4" />
+      <ShareIcon aria-hidden className="size-4" />
       {hasLiveShare ? (
         <span
           aria-hidden
@@ -225,7 +226,7 @@ export function GuestShareDialog({
   const shareBlockedByPrivacy = isPrivateThread && !privateConfirmed;
 
   // Google Drive direct sharing state (Google Docs–style email + link sharing)
-  const roomsState = useRooms();
+  useRooms((s) => s.memberships);
   const hasDesktopDriveSharing =
     Boolean(window.desktopBridge?.sharedRooms) &&
     threadRef.environmentId === localEnvironment &&
@@ -239,54 +240,30 @@ export function GuestShareDialog({
   const [activeRoomChatId, setActiveRoomChatId] = useState<string | null>(
     () => existingSharedRoute?.chat ?? null,
   );
-  const [shareEmailInput, setShareEmailInput] = useState("");
-  const [driveBusy, setDriveBusy] = useState(false);
-  const [driveError, setDriveError] = useState<string | null>(null);
-  const [drivePermissions, setDrivePermissions] = useState<
-    ReadonlyArray<{
-      readonly id?: string | undefined;
-      readonly label: string;
-      readonly email?: string | undefined;
-      readonly role: string;
-    }>
-  >([]);
-  const [anyoneWithLink, setAnyoneWithLink] = useState(false);
-  const [sharedLinkCopied, setSharedLinkCopied] = useState(false);
-  const [showMoreOptions, setShowMoreOptions] = useState(() => !hasDesktopDriveSharing);
+  const showMoreOptions = !hasDesktopDriveSharing;
+  const canExport = useAtomValue(chatArchiveExport.permissionAtom(threadRef.environmentId));
 
   const sharedRoomId = activeRoomId ?? existingSharedRoute?.room ?? null;
   const sharedChatId = activeRoomChatId ?? existingSharedRoute?.chat ?? sharedRoomId;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch live Drive collaborator list when Share dialog opens for an already-shared chat
-  useEffect(() => {
-    if (!hasDesktopDriveSharing || !roomsState.driveEmail || !sharedRoomId) return;
-    let cancelled = false;
-    void roomRequest({ action: "access", room: sharedRoomId })
-      .then((res) => {
-        if (cancelled) return;
-        if (res.permissions) setDrivePermissions(res.permissions);
-        if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [hasDesktopDriveSharing, roomsState.driveEmail, sharedRoomId]);
-
+  const exportHistory = useAtomCommand(chatArchiveExport, { reportFailure: false });
   const ensureDriveSharedRoom = async (): Promise<{ room: string; chat: string }> => {
     if (sharedRoomId && sharedChatId) return { room: sharedRoomId, chat: sharedChatId };
     if (!threadProject) throw new Error("Project unavailable");
     const room = randomUUID();
     const chat = randomUUID();
-    const fullHistory = rawMessages
-      .map((entry) => `${entry.role === "assistant" ? "assistant" : "user"}: ${entry.text}`)
-      .join("\n\n")
-      .slice(0, 1_900_000);
+    const result = await exportHistory({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, projectId: threadProject.id },
+    });
+    if (result._tag === "Failure") throw new Error(gt`Could not load chat history.`);
+    const fullHistory = JSON.stringify(result.value);
     await roomRequest({
       action: "write",
       entry: {
         ...createEntry(room, chat, "invite", threadTitle.slice(0, 200) || "Shared chat", ""),
         id: room,
+        scope: "chat",
         chats: [
           { id: chat, title: threadTitle.slice(0, 200) || "Shared chat", history: fullHistory },
         ],
@@ -300,103 +277,6 @@ export function GuestShareDialog({
     setActiveRoomId(room);
     setActiveRoomChatId(chat);
     return { room, chat };
-  };
-
-  const handleConnectDrive = async () => {
-    if (driveBusy) return;
-    setDriveBusy(true);
-    setDriveError(null);
-    try {
-      await roomRequest({ action: "drive" });
-    } catch (error) {
-      setDriveError(error instanceof Error ? error.message : gt`Could not connect Google Drive.`);
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-
-  const handleShareByEmail = async () => {
-    const email = shareEmailInput.trim();
-    if (!email || driveBusy || shareBlockedByPrivacy) return;
-    setDriveBusy(true);
-    setDriveError(null);
-    try {
-      const target = await ensureDriveSharedRoom();
-      const res = await roomRequest({
-        action: "shareEmail",
-        room: target.room,
-        email,
-        role: "writer",
-      });
-      if (res.permissions) setDrivePermissions(res.permissions);
-      if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
-      setShareEmailInput("");
-      toastManager.add({
-        type: "success",
-        title: gt`Shared with ${email}`,
-        description: gt`They can now open this full chat in M3 Code.`,
-      });
-    } catch (error) {
-      setDriveError(error instanceof Error ? error.message : gt`Could not share with that email.`);
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-
-  const handleRemoveCollaborator = async (permissionId: string) => {
-    if (!sharedRoomId || driveBusy) return;
-    setDriveBusy(true);
-    setDriveError(null);
-    try {
-      const res = await roomRequest({
-        action: "removeAccess",
-        room: sharedRoomId,
-        permissionId,
-      });
-      if (res.permissions) setDrivePermissions(res.permissions);
-      if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
-    } catch (error) {
-      setDriveError(error instanceof Error ? error.message : gt`Could not update access.`);
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-
-  const handleToggleAnyoneWithLink = async (nextAnyone: boolean) => {
-    if (driveBusy || shareBlockedByPrivacy) return;
-    setDriveBusy(true);
-    setDriveError(null);
-    try {
-      const target = await ensureDriveSharedRoom();
-      const res = await roomRequest({
-        action: "setLinkAccess",
-        room: target.room,
-        anyone: nextAnyone,
-      });
-      if (res.permissions) setDrivePermissions(res.permissions);
-      if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
-    } catch (error) {
-      setDriveError(error instanceof Error ? error.message : gt`Could not update link access.`);
-    } finally {
-      setDriveBusy(false);
-    }
-  };
-
-  const handleCopySharedChatLink = async () => {
-    if (driveBusy || shareBlockedByPrivacy) return;
-    setDriveBusy(true);
-    setDriveError(null);
-    try {
-      const target = await ensureDriveSharedRoom();
-      const deepLink = `t3code://app/#/shared/${target.room}/${target.chat}`;
-      copyLink(deepLink);
-      setSharedLinkCopied(true);
-      window.setTimeout(() => setSharedLinkCopied(false), 2000);
-    } catch (error) {
-      setDriveError(error instanceof Error ? error.message : gt`Could not create share link.`);
-    } finally {
-      setDriveBusy(false);
-    }
   };
 
   const bundle = buildSharedThreadBundle(
@@ -533,7 +413,7 @@ export function GuestShareDialog({
         <DialogHeader>
           <DialogTitle>
             <span className="flex items-center gap-2">
-              <Share2Icon className="size-4 text-primary" aria-hidden />
+              <ShareIcon className="size-4 text-primary" aria-hidden />
               <T>Share chat</T>
             </span>
           </DialogTitle>
@@ -570,169 +450,13 @@ export function GuestShareDialog({
               </div>
             ) : null}
 
-            {/* Primary Google Docs–style Share section (email + link synced via Google Drive) */}
             {hasDesktopDriveSharing ? (
-              <div className="space-y-3 rounded-xl border border-border/80 bg-muted/15 p-3.5 text-xs">
-                {!roomsState.driveEmail ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="font-medium text-foreground">
-                        {gt`Share directly by email or link`}
-                      </div>
-                      <p className="text-muted-foreground">
-                        {gt`Connect Google Drive once — M3 syncs the full chat automatically behind the scenes.`}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      disabled={driveBusy || shareBlockedByPrivacy}
-                      onClick={() => void handleConnectDrive()}
-                    >
-                      {driveBusy ? gt`Connecting…` : gt`Connect Google Drive`}
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        type="email"
-                        aria-label={gt`Add people by email`}
-                        placeholder={gt`Add people by email (e.g. name@gmail.com)`}
-                        value={shareEmailInput}
-                        disabled={driveBusy || shareBlockedByPrivacy}
-                        data-testid="share-email-input"
-                        onChange={(event) => setShareEmailInput(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" && shareEmailInput.trim()) {
-                            event.preventDefault();
-                            void handleShareByEmail();
-                          }
-                        }}
-                      />
-                      <Button
-                        size="sm"
-                        disabled={driveBusy || shareBlockedByPrivacy || !shareEmailInput.trim()}
-                        data-testid="share-email-submit-btn"
-                        onClick={() => void handleShareByEmail()}
-                      >
-                        {driveBusy ? gt`Sharing…` : gt`Share`}
-                      </Button>
-                    </div>
-
-                    {drivePermissions.length > 0 ? (
-                      <div className="space-y-1.5">
-                        <div className="text-2xs font-medium text-muted-foreground">
-                          {gt`People with access`}
-                        </div>
-                        <ul className="divide-y rounded-lg border bg-background/60">
-                          {drivePermissions.map((person) => {
-                            const isOwner = person.role === "owner";
-                            return (
-                              <li
-                                key={person.id ?? `${person.label}:${person.role}`}
-                                className="flex items-center justify-between gap-2 px-2.5 py-1.5"
-                              >
-                                <div className="min-w-0">
-                                  <div className="truncate font-medium text-foreground">
-                                    {person.label}
-                                  </div>
-                                  {person.email && person.email !== person.label ? (
-                                    <div className="truncate text-2xs text-muted-foreground">
-                                      {person.email}
-                                    </div>
-                                  ) : null}
-                                </div>
-                                <div className="flex shrink-0 items-center gap-1.5">
-                                  <span className="rounded-full border bg-muted/40 px-2 py-0.5 text-2xs capitalize text-muted-foreground">
-                                    {person.role === "writer" ? gt`Editor` : person.role}
-                                  </span>
-                                  {!isOwner && person.id ? (
-                                    <button
-                                      type="button"
-                                      aria-label={gt`Remove ${person.label}`}
-                                      disabled={driveBusy}
-                                      onClick={() => void handleRemoveCollaborator(person.id!)}
-                                      className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                    >
-                                      <XIcon className="size-3" />
-                                    </button>
-                                  ) : null}
-                                </div>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      </div>
-                    ) : null}
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-                      <button
-                        type="button"
-                        disabled={driveBusy || shareBlockedByPrivacy}
-                        onClick={() => void handleToggleAnyoneWithLink(!anyoneWithLink)}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/50"
-                      >
-                        {anyoneWithLink ? (
-                          <GlobeIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
-                        ) : (
-                          <LockIcon
-                            className="size-3.5 shrink-0 text-muted-foreground"
-                            aria-hidden
-                          />
-                        )}
-                        <span>
-                          <span className="block font-medium text-foreground">
-                            {anyoneWithLink ? gt`Anyone with the link` : gt`Restricted`}
-                          </span>
-                          <span className="block text-2xs text-muted-foreground">
-                            {anyoneWithLink
-                              ? gt`Anyone with the link can open & continue in M3`
-                              : gt`Only people added above can open`}
-                          </span>
-                        </span>
-                      </button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={driveBusy || shareBlockedByPrivacy}
-                        data-testid="share-copy-m3-link-btn"
-                        onClick={() => void handleCopySharedChatLink()}
-                      >
-                        {sharedLinkCopied ? (
-                          <CheckIcon className="mr-1.5 size-3.5" aria-hidden />
-                        ) : (
-                          <Link2Icon className="mr-1.5 size-3.5" aria-hidden />
-                        )}
-                        {sharedLinkCopied ? gt`Link copied` : gt`Copy link`}
-                      </Button>
-                    </div>
-                  </>
-                )}
-
-                {driveError ? (
-                  <p role="alert" className="text-2xs text-destructive">
-                    {driveError}
-                  </p>
-                ) : null}
-              </div>
+              <DriveAccess
+                sharedRoomId={sharedRoomId}
+                ensureDriveSharedRoom={ensureDriveSharedRoom}
+                shareBlockedByPrivacy={shareBlockedByPrivacy || !canExport}
+              />
             ) : null}
-
-            {/* Collapsible secondary sharing/export tools (keeps the main Share dialog clean & focused) */}
-            {hasDesktopDriveSharing ? (
-              <button
-                type="button"
-                onClick={() => setShowMoreOptions((prev) => !prev)}
-                className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-              >
-                <span>{gt`More ways to share (Export, Handoff, Live browser link)`}</span>
-                {showMoreOptions ? (
-                  <ChevronDownIcon className="size-3.5" aria-hidden />
-                ) : (
-                  <ChevronRightIcon className="size-3.5" aria-hidden />
-                )}
-              </button>
-            ) : null}
-
             {showMoreOptions ? (
               <>
                 <fieldset

@@ -81,3 +81,37 @@ export class RoomFiles {
     return [...this.seen.values()];
   }
 }
+
+export async function outputFolder(home: string, room: string, turn: string) {
+  const workspace = await safeFolder(await safeFolder(home, "M3 Shared Workspaces"), room);
+  return safeFolder(await safeFolder(workspace, "Shared outputs"), turn);
+}
+
+export async function* sharedOutputs(directory: string) {
+  let count = 0;
+  for (const item of await NodeFSP.readdir(directory, { withFileTypes: true })) {
+    if (
+      !item.isFile() ||
+      !/^[^._~][^/:\\\x00-\x1f]{0,179}$/.test(item.name) ||
+      /(?:credentials|secrets?|password|token|id_rsa|id_ed25519|\.(pem|key|p12|pfx|env|kdbx))($|[._-])/i.test(
+        item.name,
+      )
+    )
+      continue;
+    const handle = await NodeFSP.open(
+      NodePath.join(directory, item.name),
+      NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW | NodeFS.constants.O_NONBLOCK,
+    );
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.nlink !== 1) continue;
+      if (++count > 20 || stat.size > 25 * 1024 * 1024)
+        throw new Error("Shared output limit exceeded");
+      const bytes = await handle.readFile();
+      if (bytes.length !== stat.size) throw new Error("Output is still being written");
+      yield { name: item.name, bytes };
+    } finally {
+      await handle.close();
+    }
+  }
+}

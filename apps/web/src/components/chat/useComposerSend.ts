@@ -1,4 +1,7 @@
-import { GroupContext } from "../rooms/groupChat";
+import { roomRequest, useRooms, sharedProjectRoom } from "../rooms/rooms";
+import { readPrimaryEnvironmentId } from "~/state/environments";
+import { usePrivateThreadsStore } from "~/privateThreadsStore";
+import { GroupContext, queueGroupTurn } from "../rooms/groupChat";
 import { useContext } from "react";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
@@ -210,6 +213,19 @@ function liveAttachmentCapabilities(
       ),
     }),
   };
+}
+
+async function prepareSharedOutputs(room: string, turn: string) {
+  const result = await roomRequest({
+    action: "prepareOutputs",
+    room,
+    turn,
+  });
+  if (!result.path) throw new Error("workspace");
+  return (
+    "Save only deliverables for the group directly in this folder. M3 automatically shares those files when your reply finishes. Keep private data and credentials outside it. " +
+    JSON.stringify(result.path)
+  );
 }
 
 // The reply leads the message, so its card sits above the text it is about. Text that
@@ -1228,6 +1244,39 @@ export function useComposerSend(input: ComposerSendInput) {
       setThreadError(threadIdForSend, attachmentCapabilitiesBeforeUpload.fileBlockReason);
       return;
     }
+    const shared = group?.thread === threadIdForSend && group.env === environmentId ? group : null;
+    const projectShare =
+      isLocalDraftThread &&
+      !shared &&
+      environmentId === readPrimaryEnvironmentId() &&
+      !usePrivateThreadsStore.getState().privateThreadIds.has(threadIdForSend)
+        ? sharedProjectRoom(activeProject.id)
+        : undefined;
+    const targetRoom = shared?.room ?? projectShare?.id;
+    let outputs = "";
+    if (targetRoom && useRooms.getState().driveEmail) {
+      const invalid =
+        composerAttachmentsSnapshot.length > 20 ||
+        composerAttachmentsSnapshot.some((a) => !a.file || a.file.size > 25 * 1024 * 1024);
+      if (invalid) {
+        sendInFlightRef.current = false;
+        setThreadError(
+          threadIdForSend,
+          m(msg("Attach up to 20 files of 25 MB each. Reattach any missing files.")),
+        );
+        return;
+      }
+      try {
+        outputs = await prepareSharedOutputs(targetRoom, messageIdForSend);
+      } catch {
+        sendInFlightRef.current = false;
+        setThreadError(
+          threadIdForSend,
+          m(msg("Could not prepare shared files. Check Google Drive and retry.")),
+        );
+        return;
+      }
+    }
     const turnUsesAttachmentUploads =
       composerFilesSnapshot.length > 0
         ? attachmentCapabilitiesBeforeUpload.supportsAttachmentUploads
@@ -1668,16 +1717,15 @@ export function useComposerSend(input: ComposerSendInput) {
       const pendingSideChatSync = !isLocalDraftThread
         ? readPendingSideChatContextByKey(routeThreadKey)
         : null;
-      const shared =
-        group?.thread === threadIdForSend && group.env === environmentId ? group : null;
-      const wireMessageText = shared
-        ? wrapSideChatContextSync(outgoingMessageText, {
-            parentTitle: shared.title,
-            contextText: shared.context,
-          })
-        : pendingSideChatSync
-          ? wrapSideChatContextSync(outgoingMessageText, pendingSideChatSync)
-          : outgoingMessageText;
+      const wireMessageText =
+        shared || outputs
+          ? wrapSideChatContextSync(outgoingMessageText, {
+              parentTitle: shared?.title ?? activeProject.title,
+              contextText: [shared?.context, outputs].filter(Boolean).join("\n"),
+            })
+          : pendingSideChatSync
+            ? wrapSideChatContextSync(outgoingMessageText, pendingSideChatSync)
+            : outgoingMessageText;
       const startPromise = startThreadTurn({
         environmentId,
         input: {
@@ -1727,15 +1775,24 @@ export function useComposerSend(input: ComposerSendInput) {
         }
       }
       const startResult = await startPromise;
-      if (startResult._tag !== "Failure" && shared)
-        shared.sent(
-          messageIdForSend,
-          draftPrompt || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
-          ctxSelectedModelSelection.model,
-          composerAttachmentsSnapshot.flatMap((attachment) =>
-            attachment.file instanceof File ? [attachment.file] : [],
-          ),
+      if (startResult._tag !== "Failure" && (shared || projectShare)) {
+        const prompt = draftPrompt || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT;
+        const files = composerAttachmentsSnapshot.flatMap((a) =>
+          a.file instanceof File ? [a.file] : [],
         );
+        if (shared) shared.sent(messageIdForSend, prompt, ctxSelectedModelSelection.model, files);
+        else if (projectShare)
+          queueGroupTurn(
+            projectShare.id,
+            messageIdForSend,
+            threadIdForSend,
+            messageIdForSend,
+            prompt,
+            ctxSelectedModelSelection.model,
+            files,
+            prompt.trim().split("\n")[0]?.slice(0, 100) || "New chat",
+          );
+      }
       if (startResult._tag === "Failure") {
         failure = startResult;
       } else {
