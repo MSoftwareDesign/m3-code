@@ -97,7 +97,7 @@ export function GroupMessageAttribution({
     : meta.author;
   return (
     <div
-      className={`inline-flex max-w-full items-center gap-1.5 text-2xs leading-none ${className}`}
+      className={`inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 text-2xs leading-none ${className}`}
       data-group-message-attribution={meta.isAssistant ? "agent" : "user"}
     >
       <span
@@ -107,7 +107,7 @@ export function GroupMessageAttribution({
       >
         {initial}
       </span>
-      <span className="truncate font-medium" style={{ color: meta.colorHex }}>
+      <span className="min-w-0 truncate font-medium" style={{ color: meta.colorHex }}>
         {label}
       </span>
     </div>

@@ -1,5 +1,5 @@
 import { SharedRooms, SharedRows } from "./rooms/SharedRooms";
-import { openRooms, useRooms, useGroupThreadIds } from "./rooms/rooms";
+import { openRooms, useRooms, useGroupThreadIds, useSharedSourceThreadIds } from "./rooms/rooms";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
@@ -1558,10 +1558,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const trashedThreadKeys = useAllTrashedThreadKeys();
   const shells = useQuietThreadShells(isSearchingThreads);
   const groupThreads = useGroupThreadIds();
+  const sharedSourceThreads = useSharedSourceThreadIds();
   const rawThreads =
-    groupThreads.size === 0
+    groupThreads.size === 0 && sharedSourceThreads.size === 0
       ? shells
-      : shells.filter((t) => t.environmentId !== primaryEnvironmentId || !groupThreads.has(t.id));
+      : shells.filter(
+          (t) =>
+            t.environmentId !== primaryEnvironmentId ||
+            (!groupThreads.has(t.id) && !sharedSourceThreads.has(t.id)),
+        );
   const threads =
     trashedThreadKeys.size === 0
       ? rawThreads

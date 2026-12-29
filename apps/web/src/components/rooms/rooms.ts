@@ -147,9 +147,40 @@ export function setParticipantColor(roomId: string, keyValue: string, colorIndex
 }
 
 export function formatSideChatFolderName(author: string, number: number, title: string): string {
-  const cleanAuthor = author.trim().slice(0, 40) || "Member";
-  const cleanTitle = title.trim().slice(0, 120) || "Side chat";
+  const cleanAuthor = author.trim().slice(0, 24) || "Member";
+  const cleanTitle = title.trim().slice(0, 60) || "Side chat";
   return `${cleanAuthor}'s side chat (${number}): ${cleanTitle}`;
+}
+
+export function parseRoomHistory(history: string, base: RoomEntry): RoomEntry[] {
+  const trimmed = history.trim();
+  if (!trimmed) return [];
+  const parsed: Array<{ role: "user" | "assistant"; text: string }> = [];
+  const linePattern = /^(user|assistant) · (.*)$/;
+  for (const line of trimmed.split("\n")) {
+    const match = linePattern.exec(line);
+    if (match) {
+      parsed.push({
+        role: match[1] as "user" | "assistant",
+        text: match[2] ?? "",
+      });
+    } else if (parsed.length > 0) {
+      parsed[parsed.length - 1]!.text += "\n" + line;
+    } else {
+      parsed.push({ role: "user", text: line });
+    }
+  }
+  const baseTime = Math.min(base.at, Date.now()) - parsed.length * 1000;
+  return parsed
+    .filter((item) => item.text.trim().length > 0)
+    .map((item, index) => ({
+      ...base,
+      id: `${base.id}-h${index}`,
+      kind: item.role === "assistant" ? ("reply" as const) : ("message" as const),
+      text: item.text.trimEnd(),
+      model: "",
+      at: baseTime + index * 1000,
+    }));
 }
 
 export const useRooms = create<Rooms>(() => ({
@@ -300,4 +331,14 @@ export function createEntry(
 export function useGroupThreadIds() {
   const members = useRooms((s) => s.memberships);
   return new Set(Object.values(members).flatMap((m) => Object.values(m.groupThreads ?? {})));
+}
+
+export function useSharedSourceThreadIds() {
+  const members = useRooms((s) => s.memberships);
+  const ignored = useRooms((s) => s.ignored);
+  return new Set(
+    Object.entries(members).flatMap(([roomId, m]) =>
+      ignored.includes(roomId) ? [] : Object.values(m.sources ?? {}),
+    ),
+  );
 }

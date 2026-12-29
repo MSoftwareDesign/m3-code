@@ -18,7 +18,6 @@ import {
   FolderIcon,
   FolderTreeIcon,
   MessageSquarePlusIcon,
-  PaperclipIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SettingsIcon,
@@ -69,6 +68,7 @@ import {
   createEntry,
   formatSideChatFolderName,
   participantKey,
+  parseRoomHistory,
   resolveDisplayName,
   resolveParticipantColorIndex,
   resolveParticipantHex,
@@ -645,7 +645,6 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
   const hash = useLocation({ select: (l) => l.hash });
   const openChat = useOpenSharedChat();
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [filesMenuOpen, setFilesMenuOpen] = useState(false);
   const [sideMenuOpen, setSideMenuOpen] = useState(false);
   const [sideTitle, setSideTitle] = useState("");
   const [draftName, setDraftName] = useState(s.name);
@@ -736,9 +735,8 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
   const context = () => sharedContext(row.history, list);
   const draft = useNewThreadHandler();
   const owned = new Set(member.own?.[chat] ?? []);
-  const rows = list.filter((e) => !owned.has(e.id));
-  if (row.history)
-    rows.unshift({ ...room, kind: "message", text: row.history, model: gt`Initial chat history` });
+  const rows = [...parseRoomHistory(row.history, room), ...list.filter((e) => !owned.has(e.id))];
+  const sourceThreadId = member.sources?.[chat];
   const attachedLines = [
     ...stagedFiles.map((f) => f.name + ": " + f.path),
     ...(localFolderPath ? [localFolderPath] : []),
@@ -777,10 +775,15 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
     <>
       <WorkspacePageHeader electron={isElectron} className="border-b">
         <UsersIcon className="size-4 shrink-0 text-primary" />
-        <span className="max-w-40 truncate text-sm text-muted-foreground">{room.text}</span>
-        <span className="text-muted-foreground">/</span>
+        <SharedTooltipTrigger
+          render={<span className="max-w-36 shrink-0 truncate text-sm text-muted-foreground" />}
+          label={room.text}
+        >
+          {room.text}
+        </SharedTooltipTrigger>
+        <span className="shrink-0 text-muted-foreground">/</span>
         <select
-          className="min-w-0 max-w-56 truncate bg-transparent text-sm font-medium"
+          className="min-w-0 max-w-44 truncate bg-transparent text-sm font-medium"
           aria-label={gt`Shared chat`}
           value={chat}
           onChange={(e) => openChat(room.id, e.target.value)}
@@ -859,130 +862,16 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                 >
                   {initial}
                 </span>
-                <span className="max-w-24 truncate font-medium" style={{ color: hex }}>
+                <span className="max-w-20 truncate font-medium" style={{ color: hex }}>
                   {person.isSelf ? gt`You` : person.author}
                 </span>
                 {person.model ? (
-                  <span className="max-w-32 truncate text-muted-foreground">{person.model}</span>
+                  <span className="max-w-24 truncate text-muted-foreground">{person.model}</span>
                 ) : null}
               </span>
             );
           })}
         </div>
-        <Popover open={filesMenuOpen} onOpenChange={setFilesMenuOpen}>
-          <PopoverTrigger
-            render={
-              <Button type="button" size="icon-sm" variant="ghost" aria-label={gt`Shared files`} />
-            }
-          >
-            <PaperclipIcon className="size-4" />
-          </PopoverTrigger>
-          <PopoverPopup align="start" className="w-80">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <span className="font-medium text-foreground">
-                  {s.driveEmail ? gt`Shared Drive files` : gt`Shared folder files`}
-                </span>
-                <div className="flex items-center gap-1">
-                  {s.driveEmail ? (
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      onClick={() =>
-                        run(async () => {
-                          await roomRequest({ action: "upload", room: room.id });
-                        })
-                      }
-                    >
-                      <UploadIcon className="size-3" />
-                      {gt`Upload`}
-                    </Button>
-                  ) : null}
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() =>
-                      run(async () => {
-                        const result = await roomRequest({ action: "files", room: room.id });
-                        if (result.path) setLocalFolderPath(result.path);
-                        setFilesMenuOpen(false);
-                      })
-                    }
-                  >
-                    {s.driveEmail ? (
-                      <ExternalLinkIcon className="size-3" />
-                    ) : (
-                      <FolderIcon className="size-3" />
-                    )}
-                    {s.driveEmail ? gt`Drive` : gt`Open`}
-                  </Button>
-                </div>
-              </div>
-              {s.driveEmail ? (
-                roomAttachments.length === 0 ? (
-                  <p className="px-1 py-2 text-muted-foreground">
-                    {gt`No files uploaded yet. Upload a copy or add files in Drive.`}
-                  </p>
-                ) : (
-                  <ul className="max-h-56 divide-y overflow-y-auto rounded-lg border bg-muted/20">
-                    {roomAttachments.map((file) => (
-                      <li
-                        key={file.id}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5"
-                      >
-                        <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            onClick={() =>
-                              run(async () => {
-                                const res = await roomRequest({
-                                  action: "stage",
-                                  room: room.id,
-                                  file: file.id,
-                                });
-                                if (res.path) {
-                                  setStagedFiles((prev) => [
-                                    ...prev.filter((item) => item.id !== file.id),
-                                    { id: file.id, name: file.name, path: res.path! },
-                                  ]);
-                                }
-                                setFilesMenuOpen(false);
-                              })
-                            }
-                          >
-                            {gt`Attach`}
-                          </Button>
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            aria-label={gt`Download ${{ name: file.name }}`}
-                            onClick={() =>
-                              run(async () => {
-                                await roomRequest({
-                                  action: "download",
-                                  room: room.id,
-                                  file: file.id,
-                                });
-                              })
-                            }
-                          >
-                            <DownloadIcon className="size-3" />
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              ) : (
-                <p className="px-1 text-muted-foreground">
-                  {gt`Open the shared folder to view or add files.`}
-                </p>
-              )}
-            </div>
-          </PopoverPopup>
-        </Popover>
         <Button
           size="icon"
           variant={showingSettings ? "secondary" : "ghost"}
@@ -1256,7 +1145,129 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             </div>
           ) : null}
 
+          <div className="space-y-2 border-t pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-medium text-foreground">
+                {s.driveEmail ? gt`Shared Drive files` : gt`Shared folder files`}
+              </div>
+              <div className="flex items-center gap-1">
+                {s.driveEmail ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      run(async () => {
+                        await roomRequest({ action: "upload", room: room.id });
+                      })
+                    }
+                  >
+                    <UploadIcon className="size-3" />
+                    {gt`Upload`}
+                  </Button>
+                ) : null}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() =>
+                    run(async () => {
+                      const result = await roomRequest({ action: "files", room: room.id });
+                      if (result.path) setLocalFolderPath(result.path);
+                    })
+                  }
+                >
+                  {s.driveEmail ? (
+                    <ExternalLinkIcon className="size-3" />
+                  ) : (
+                    <FolderIcon className="size-3" />
+                  )}
+                  {s.driveEmail ? gt`Open folder` : gt`Open`}
+                </Button>
+              </div>
+            </div>
+            {s.driveEmail ? (
+              roomAttachments.length === 0 ? (
+                <p className="text-muted-foreground">
+                  {gt`No files uploaded yet. Upload a copy or add files in Drive.`}
+                </p>
+              ) : (
+                <ul className="max-h-48 divide-y overflow-y-auto rounded-xl border bg-muted/20">
+                  {roomAttachments.map((file) => (
+                    <li
+                      key={file.id}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5"
+                    >
+                      <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() =>
+                            run(async () => {
+                              const res = await roomRequest({
+                                action: "stage",
+                                room: room.id,
+                                file: file.id,
+                              });
+                              if (res.path) {
+                                setStagedFiles((prev) => [
+                                  ...prev.filter((item) => item.id !== file.id),
+                                  { id: file.id, name: file.name, path: res.path! },
+                                ]);
+                              }
+                            })
+                          }
+                        >
+                          {gt`Attach`}
+                        </Button>
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={gt`Download ${{ name: file.name }}`}
+                          onClick={() =>
+                            run(async () => {
+                              await roomRequest({
+                                action: "download",
+                                room: room.id,
+                                file: file.id,
+                              });
+                            })
+                          }
+                        >
+                          <DownloadIcon className="size-3" />
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
+            ) : (
+              <p className="text-muted-foreground">
+                {gt`Open the shared folder to view or add files.`}
+              </p>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+            {sourceThreadId ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      openRooms(null);
+                      void router.navigate({
+                        to: "/$environmentId/$threadId",
+                        params: buildThreadRouteParams(scopeThreadRef(env, sourceThreadId)),
+                      });
+                    }}
+                  />
+                }
+                label={gt`Open the untouched private local chat this shared room was created from`}
+              >
+                {gt`View original local chat`}
+              </SharedTooltipTrigger>
+            ) : null}
             <SharedTooltipTrigger
               render={
                 <Button size="xs" variant="outline" onClick={() => run(branch)} />
@@ -1300,33 +1311,29 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
         </div>
       ) : null}
 
-      <div className="mx-auto flex max-w-full flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
-        <UsersIcon className="size-3.5" />
-        {gt`Everyone in this chat sees your messages and final answers. Only your agent runs when you send.`}
-        {stagedFiles.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {stagedFiles.map((file) => (
-              <span
-                key={file.path}
-                className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-0.5 text-xs text-foreground"
+      {stagedFiles.length > 0 ? (
+        <div className="mx-auto flex max-w-full flex-wrap items-center gap-1.5 px-3 py-1">
+          {stagedFiles.map((file) => (
+            <span
+              key={file.path}
+              className="inline-flex items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-0.5 text-xs text-foreground"
+            >
+              <FolderIcon className="size-3 text-muted-foreground" />
+              <span className="max-w-48 truncate">{file.name}</span>
+              <button
+                type="button"
+                aria-label={gt`Remove ${{ name: file.name }}`}
+                className="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                onClick={() =>
+                  setStagedFiles((prev) => prev.filter((item) => item.path !== file.path))
+                }
               >
-                <PaperclipIcon className="size-3 text-muted-foreground" />
-                <span className="max-w-48 truncate">{file.name}</span>
-                <button
-                  type="button"
-                  aria-label={gt`Remove ${{ name: file.name }}`}
-                  className="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  onClick={() =>
-                    setStagedFiles((prev) => prev.filter((item) => item.path !== file.path))
-                  }
-                >
-                  <XIcon className="size-3" />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
-      </div>
+                <XIcon className="size-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {local && ref && shell ? (
         <GroupContext
           value={{
