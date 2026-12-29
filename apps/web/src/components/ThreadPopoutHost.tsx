@@ -27,6 +27,7 @@ import {
 import {
   closeAllThreadPopouts,
   closeThreadPopout,
+  restorePersistedThreadPopouts,
   revealThreadPopout,
   useThreadPopoutStore,
   type ThreadPopout,
@@ -175,8 +176,11 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
 /** Draws each popped-out thread into its window. */
 export function ThreadPopoutHost() {
   const popouts = useThreadPopoutStore((state) => state.popouts);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the native windows when a route without the app shell, such as /connect, unmounts this host
-  useEffect(() => closeAllThreadPopouts, []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores saved detached thread windows after restart/update and closes native windows on shell unmount
+  useEffect(() => {
+    void restorePersistedThreadPopouts();
+    return closeAllThreadPopouts;
+  }, []);
   return popouts.map((popout) => <ThreadPopoutWindow key={popout.key} popout={popout} />);
 }
 

@@ -14,10 +14,12 @@ import type { SidebarManualSortMode } from "../sidebar/sidebarFolderOrder";
 import { useEffect, useRef, useState } from "react";
 import { useGT, useMessages } from "gt-react";
 import {
+  CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
   FolderIcon,
   FolderTreeIcon,
+  LockIcon,
   MessageSquarePlusIcon,
   RefreshCwIcon,
   RotateCcwIcon,
@@ -45,6 +47,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { usePrivateThreadsStore, useSyncPrivateThreads } from "~/privateThreadsStore";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { randomUUID, newProjectId, newThreadId } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { SidebarInset } from "../ui/sidebar";
@@ -833,6 +836,10 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
   const hash = useLocation({ select: (l) => l.hash });
   const openChat = useOpenSharedChat();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [copyModalMode, setCopyModalMode] = useState<"lock" | "copy" | null>(null);
+  const [copyTitle, setCopyTitle] = useState("");
+  const [shareCopyWithSamePeople, setShareCopyWithSamePeople] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [sideMenuOpen, setSideMenuOpen] = useState(false);
   const [sideTitle, setSideTitle] = useState("");
   const [draftName, setDraftName] = useState(s.name);
@@ -974,6 +981,71 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
     if (!result) throw new Error("draft");
     openRooms(null);
   }
+  const openCopyModal = (mode: "lock" | "copy") => {
+    setCopyTitle(mode === "lock" ? `${row.title} (Private)` : gt`Copy of ${row.title}`);
+    setShareCopyWithSamePeople(false);
+    setCopyModalMode(mode);
+  };
+  async function executeCopyModal() {
+    const mode = copyModalMode;
+    if (!mode || copying) return;
+    setCopying(true);
+    try {
+      const title =
+        copyTitle.trim() || (mode === "lock" ? `${row.title} (Private)` : gt`Copy of ${row.title}`);
+      const historyContext = context();
+      if (mode === "copy" && shareCopyWithSamePeople) {
+        const copyId = randomUUID();
+        const entry = {
+          ...createEntry(room.id, copyId, "side", title, "", activeSideChat?.parentChat ?? chat),
+          id: copyId,
+        };
+        await roomRequest({ action: "write", entry });
+        if (historyContext.trim().length > 0) {
+          const seed = createEntry(room.id, copyId, "question", historyContext, "");
+          await roomRequest({ action: "write", entry: seed });
+        }
+        setCopyModalMode(null);
+        openChat(room.id, copyId);
+        return;
+      }
+      if (!defaultModel) {
+        await branch();
+        setCopyModalMode(null);
+        return;
+      }
+      const threadId = newThreadId();
+      const created = await create({
+        environmentId: env,
+        input: {
+          threadId,
+          projectId: member.project,
+          title,
+          modelSelection: defaultModel,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        },
+      });
+      if (created._tag === "Failure") throw new Error("create-copy");
+      if (mode === "lock") {
+        await usePrivateThreadsStore.getState().setThreadPrivateMode(threadId, true);
+      }
+      const threadRef = scopeThreadRef(env, threadId);
+      if (historyContext.trim().length > 0) {
+        useComposerDraftStore.getState().setPrompt(threadRef, historyContext);
+      }
+      setCopyModalMode(null);
+      openRooms(null);
+      await router.navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      });
+    } finally {
+      setCopying(false);
+    }
+  }
   const navigate = async () => {
     if (!local) return;
     await router.navigate({
@@ -1093,6 +1165,34 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             );
           })}
         </div>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Make a private local copy`}
+              data-testid="shared-chat-lock-copy-button"
+              onClick={() => openCopyModal("lock")}
+            />
+          }
+          label={gt`Switch to Private Mode by making an unshared local copy on this Mac`}
+        >
+          <LockIcon className="size-3.5" />
+        </SharedTooltipTrigger>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={gt`Make a copy`}
+              data-testid="shared-chat-make-copy-button"
+              onClick={() => openCopyModal("copy")}
+            />
+          }
+          label={gt`Make a local or shared copy of this chat`}
+        >
+          <CopyIcon className="size-3.5" />
+        </SharedTooltipTrigger>
         <Button
           size="icon"
           variant={showingSettings ? "secondary" : "ghost"}
@@ -1102,6 +1202,73 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           <SettingsIcon />
         </Button>
       </WorkspacePageHeader>
+      <Dialog
+        open={copyModalMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setCopyModalMode(null);
+        }}
+      >
+        <DialogPopup className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {copyModalMode === "lock" ? gt`Make a private local copy?` : gt`Make a copy`}
+            </DialogTitle>
+          </DialogHeader>
+          <DialogPanel className="space-y-3 text-xs">
+            <p className="text-muted-foreground">
+              {copyModalMode === "lock"
+                ? gt`Shared chats sync to Google Drive for everyone in this project. To switch to Private Mode (local LM Studio models only, never synced), M3 will create an unshared private copy on this Mac.`
+                : gt`Create a copy of this conversation. By default it stays private on this Mac.`}
+            </p>
+            <div className="space-y-1">
+              <label
+                htmlFor="shared-copy-title-input"
+                className="text-2xs font-medium text-foreground"
+              >
+                {gt`Name`}
+              </label>
+              <Input
+                id="shared-copy-title-input"
+                value={copyTitle}
+                onChange={(e) => setCopyTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && copyTitle.trim()) {
+                    e.preventDefault();
+                    run(executeCopyModal);
+                  }
+                }}
+              />
+            </div>
+            {copyModalMode === "copy" ? (
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border bg-muted/20 px-2.5 py-2 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={shareCopyWithSamePeople}
+                  onChange={(e) => setShareCopyWithSamePeople(e.target.checked)}
+                />
+                <span>{gt`Share with the same people`}</span>
+              </label>
+            ) : null}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button size="xs" variant="ghost" onClick={() => setCopyModalMode(null)}>
+                {gt`Cancel`}
+              </Button>
+              <Button
+                size="xs"
+                disabled={copying}
+                data-testid="shared-chat-confirm-copy-button"
+                onClick={() => run(executeCopyModal)}
+              >
+                {copyModalMode === "lock"
+                  ? gt`Create private local copy`
+                  : shareCopyWithSamePeople
+                    ? gt`Make shared copy`
+                    : gt`Make local copy`}
+              </Button>
+            </div>
+          </DialogPanel>
+        </DialogPopup>
+      </Dialog>
       {ref ? (
         <ChatTabBar
           activeThreadRef={ref}

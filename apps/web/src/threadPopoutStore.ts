@@ -1,10 +1,125 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { AssistantCitation, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  AssistantCitation,
+  EnvironmentId,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { create } from "zustand";
 
 import { isElectron } from "./env";
 import { readAppliedThemeCss, subscribeThemeCss } from "./themeCss";
+
+export interface PersistedThreadPopoutBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface PersistedThreadPopout {
+  readonly key: string;
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly bounds?: PersistedThreadPopoutBounds;
+}
+
+const PERSISTED_THREAD_POPOUTS_STORAGE_KEY = "m3:persisted-thread-popouts:v1";
+let mainWindowUnloading = false;
+let hasRestoredPersistedPopouts = false;
+
+function isValidBounds(value: unknown): value is PersistedThreadPopoutBounds {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.x === "number" &&
+    Number.isFinite(candidate.x) &&
+    typeof candidate.y === "number" &&
+    Number.isFinite(candidate.y) &&
+    typeof candidate.width === "number" &&
+    Number.isFinite(candidate.width) &&
+    candidate.width >= 240 &&
+    typeof candidate.height === "number" &&
+    Number.isFinite(candidate.height) &&
+    candidate.height >= 180
+  );
+}
+
+export function readPersistedThreadPopouts(): ReadonlyArray<PersistedThreadPopout> {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(PERSISTED_THREAD_POPOUTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const result: PersistedThreadPopout[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      if (typeof record.environmentId !== "string" || typeof record.threadId !== "string") continue;
+      const threadRef = {
+        environmentId: record.environmentId as EnvironmentId,
+        threadId: record.threadId as ThreadId,
+      };
+      result.push({
+        key: scopedThreadKey(threadRef),
+        environmentId: threadRef.environmentId,
+        threadId: threadRef.threadId,
+        ...(isValidBounds(record.bounds) ? { bounds: record.bounds } : {}),
+      });
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+function writePersistedThreadPopouts(entries: ReadonlyArray<PersistedThreadPopout>): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (entries.length === 0) {
+      window.localStorage.removeItem(PERSISTED_THREAD_POPOUTS_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PERSISTED_THREAD_POPOUTS_STORAGE_KEY, JSON.stringify(entries));
+    }
+  } catch {
+    // Ignore storage quota or restricted-origin errors.
+  }
+}
+
+function captureWindowBounds(win: Window): PersistedThreadPopoutBounds | undefined {
+  try {
+    if (win.closed) return undefined;
+    const x = Math.round(win.screenX);
+    const y = Math.round(win.screenY);
+    const width = Math.round(win.outerWidth);
+    const height = Math.round(win.outerHeight);
+    const bounds = { x, y, width, height };
+    return isValidBounds(bounds) ? bounds : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function persistOpenPopoutsSnapshot(): void {
+  if (!threadPopoutsSupported) return;
+  const entries: PersistedThreadPopout[] = useThreadPopoutStore.getState().popouts.map((popout) => {
+    const bounds = captureWindowBounds(popout.window);
+    return {
+      key: popout.key,
+      environmentId: popout.threadRef.environmentId,
+      threadId: popout.threadRef.threadId,
+      ...(bounds ? { bounds } : {}),
+    };
+  });
+  writePersistedThreadPopouts(entries);
+}
+
+function formatPopoutWindowFeatures(bounds?: PersistedThreadPopoutBounds): string {
+  if (!bounds || !isValidBounds(bounds)) return "popup";
+  return `popup,left=${Math.round(bounds.x)},top=${Math.round(bounds.y)},width=${Math.round(bounds.width)},height=${Math.round(bounds.height)}`;
+}
 
 export interface ThreadPopout {
   readonly key: string;
@@ -76,6 +191,11 @@ function watchMainWindowFocus(): void {
   if (watchingMainWindowFocus) return;
   watchingMainWindowFocus = true;
   window.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: null }));
+  // Preserve open detached thread windows and their screen coordinates across restarts & updates.
+  window.addEventListener("beforeunload", () => {
+    mainWindowUnloading = true;
+    persistOpenPopoutsSnapshot();
+  });
 }
 
 export function isThreadPoppedOut(threadRef: ScopedThreadRef): boolean {
@@ -288,7 +408,10 @@ const cancelPendingOpens = new Set<() => void>();
  * could not be made; a request that another one overtakes is not a failure. `popOutThread`
  * reports a failure to the user.
  */
-export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<boolean> {
+export async function openThreadPopout(
+  threadRef: ScopedThreadRef,
+  restoredBounds?: PersistedThreadPopoutBounds,
+): Promise<boolean> {
   if (revealThreadPopout(threadRef)) return true;
   const key = scopedThreadKey(threadRef);
   // A second request for the same thread can arrive while the first one waits.
@@ -308,7 +431,9 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<bool
     const name = `t3-thread-popout:${openedPopouts}`;
     await window.desktopBridge?.allowThreadPopout(name);
     if (cancelled) return true;
-    const child = window.open("about:blank", name, "popup");
+    const initialBounds =
+      restoredBounds ?? readPersistedThreadPopouts().find((entry) => entry.key === key)?.bounds;
+    const child = window.open("about:blank", name, formatPopoutWindowFeatures(initialBounds));
     if (child === null) return false;
     makeNodesWithThisDocument(child.document);
     const stopMirroringDocument = mirrorDocumentStyles(child.document);
@@ -348,14 +473,25 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<bool
       stopMirroringStyles,
     };
     // The user closing the window returns the thread to the main window.
-    child.addEventListener("pagehide", () => closeThreadPopout(threadRef));
+    child.addEventListener("pagehide", () => {
+      if (!mainWindowUnloading) closeThreadPopout(threadRef);
+    });
     watchMainWindowFocus();
-    child.addEventListener("focus", () => useThreadPopoutStore.setState({ workingKey: key }));
+    const saveBounds = () => {
+      if (!mainWindowUnloading) persistOpenPopoutsSnapshot();
+    };
+    child.addEventListener("resize", saveBounds);
+    child.addEventListener("blur", saveBounds);
+    child.addEventListener("focus", () => {
+      useThreadPopoutStore.setState({ workingKey: key });
+      saveBounds();
+    });
     // A new window opens in front, but the user can leave it while the chat loads.
     useThreadPopoutStore.setState((state) => ({
       popouts: [...state.popouts, popout],
       workingKey: child.document.hasFocus() ? key : state.workingKey,
     }));
+    persistOpenPopoutsSnapshot();
     pending = null;
     return true;
   } finally {
@@ -367,8 +503,23 @@ export async function openThreadPopout(threadRef: ScopedThreadRef): Promise<bool
   }
 }
 
+/** Reopens any detached thread windows saved before the previous app restart or update. */
+export async function restorePersistedThreadPopouts(): Promise<void> {
+  if (!threadPopoutsSupported || hasRestoredPersistedPopouts) return;
+  hasRestoredPersistedPopouts = true;
+  const saved = readPersistedThreadPopouts();
+  if (saved.length === 0) return;
+  for (const entry of saved) {
+    await openThreadPopout(
+      { environmentId: entry.environmentId, threadId: entry.threadId },
+      entry.bounds,
+    );
+  }
+}
+
 /** Closes every pop-out. Nothing draws into them once the part of the app that does is gone. */
 export function closeAllThreadPopouts(): void {
+  if (mainWindowUnloading) persistOpenPopoutsSnapshot();
   for (const cancel of cancelPendingOpens) cancel();
   for (const popout of useThreadPopoutStore.getState().popouts) closeThreadPopout(popout.threadRef);
 }
@@ -385,6 +536,7 @@ export function closeThreadPopout(threadRef: ScopedThreadRef): void {
       workingKey: state.workingKey === popout.key ? null : state.workingKey,
     };
   });
+  if (!mainWindowUnloading) persistOpenPopoutsSnapshot();
   popout.stopMirroringStyles();
   popout.window.close();
 }

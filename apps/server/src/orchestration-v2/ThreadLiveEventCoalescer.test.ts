@@ -375,13 +375,13 @@ describe("ThreadLiveEventCoalescer", () => {
         const serializedBytes = (events: ReadonlyArray<ThreadEvent>) =>
           events.reduce((sum, event) => sum + Buffer.byteLength(encodeEvent(event)), 0);
         yield* coalescer.offerAll(first);
-        yield* TestClock.adjust("40 millis");
+        yield* TestClock.adjust("10 millis");
         yield* coalescer.offerAll(latest);
         expect(yield* coalescer.usage).toEqual({
           retainedItems: 2,
           retainedSerializedBytes: serializedBytes(latest),
         });
-        yield* TestClock.adjust("10 millis");
+        yield* TestClock.adjust("6 millis");
         const expectedUsage = {
           retainedItems: 2,
           retainedSerializedBytes: serializedBytes(latest),
@@ -393,7 +393,7 @@ describe("ThreadLiveEventCoalescer", () => {
 
         const next = [makeStreamingMessage(5), makeTextItem(6)];
         yield* coalescer.offerAll(next);
-        yield* TestClock.adjust("50 millis");
+        yield* TestClock.adjust("16 millis");
         expect(yield* pull).toEqual(next);
         yield* coalescer.end;
         yield* pull.pipe(Effect.result);

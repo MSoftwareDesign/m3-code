@@ -1,5 +1,5 @@
 import { ProjectId } from "@t3tools/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { searchSharedChats, setSharedFilter, useRooms } from "./rooms";
 
 describe("shared rooms filter and search", () => {
@@ -33,12 +33,13 @@ describe("shared rooms filter and search", () => {
           room: "room-1",
           chat: "main",
           kind: "invite" as const,
-          from: "dad@example.com",
+          author: "Dad",
+          model: "",
           at: 100,
           text: "Trading Desk",
           chats: [
-            { id: "main", title: "Options Scanner" },
-            { id: "chat-2", title: "Earnings Calendar" },
+            { id: "main", title: "Options Scanner", history: "" },
+            { id: "chat-2", title: "Earnings Calendar", history: "" },
           ],
         },
         {
@@ -46,7 +47,8 @@ describe("shared rooms filter and search", () => {
           room: "room-1",
           chat: "main",
           kind: "message" as const,
-          from: "me@example.com",
+          author: "Meer",
+          model: "",
           at: 120,
           text: "Let us check the NVDA iron condor spread",
         },
@@ -55,7 +57,8 @@ describe("shared rooms filter and search", () => {
           room: "room-1",
           chat: "side-1",
           kind: "side" as const,
-          from: "dad@example.com",
+          author: "Dad",
+          model: "",
           at: 130,
           text: "Risk limits side chat",
         },
@@ -64,10 +67,11 @@ describe("shared rooms filter and search", () => {
           room: "room-ignored",
           chat: "main",
           kind: "invite" as const,
-          from: "other@example.com",
+          author: "Other",
+          model: "",
           at: 90,
           text: "Ignored Project",
-          chats: [{ id: "main", title: "NVDA Secret" }],
+          chats: [{ id: "main", title: "NVDA Secret", history: "" }],
         },
       ],
     };
