@@ -68,6 +68,18 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
 
+      # The macOS 15 image defaults to Xcode 16. Apple Speech needs the macOS 26 SDK.
+      - name: Select Xcode 26 for Apple Speech
+        if: inputs.runner == 'macos-15'
+        run: |
+          XCODE26=$(ls -d /Applications/Xcode_26*.app/Contents/Developer 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$XCODE26" ]; then
+            echo "Xcode 26 not found under /Applications" >&2
+            exit 1
+          fi
+          echo "Using $XCODE26"
+          echo "DEVELOPER_DIR=$XCODE26" >> "$GITHUB_ENV"
+
       - name: Validate release inputs
         env:
           MANUAL_VERSION: ${{ inputs.version }}
