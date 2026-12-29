@@ -387,6 +387,7 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { ChatTabBar, PopoutChatTabBar } from "./chat/ChatTabBar";
+import { findSharedRouteForThread } from "./rooms/rooms";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -4292,6 +4293,14 @@ export default function ChatView(props: ChatViewProps) {
               rightPanelOpen && renderedRightPanelSurface?.kind === "thread",
             )}
             onOpenTab={(ref) => {
+              const sharedTarget =
+                ref.environmentId === primaryEnvironment?.environmentId
+                  ? findSharedRouteForThread(ref.threadId)
+                  : null;
+              if (sharedTarget) {
+                void navigate({ to: "/shared/$room/$chat", params: sharedTarget });
+                return;
+              }
               void navigate({
                 to: "/$environmentId/$threadId",
                 params: buildThreadRouteParams(ref),

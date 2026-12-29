@@ -342,3 +342,16 @@ export function useSharedSourceThreadIds() {
     ),
   );
 }
+
+export function findSharedRouteForThread(
+  threadId: ThreadId,
+): { room: string; chat: string } | null {
+  const { memberships, ignored } = useRooms.getState();
+  for (const [room, member] of Object.entries(memberships)) {
+    if (ignored.includes(room)) continue;
+    for (const [chat, groupThreadId] of Object.entries(member.groupThreads ?? {})) {
+      if (groupThreadId === threadId) return { room, chat };
+    }
+  }
+  return null;
+}

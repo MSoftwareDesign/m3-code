@@ -4,6 +4,7 @@ import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances
 import { serverEnvironment } from "~/state/server";
 import { useMergedSettings } from "~/hooks/useSettings";
 import ChatView from "../ChatView";
+import { ChatTabBar } from "../chat/ChatTabBar";
 import { GroupContext, GroupTransfers, queueGroupTurn } from "./groupChat";
 import { useQuietThreadShell } from "~/state/entities";
 import { ComposerHandleContext } from "~/composerHandleContext";
@@ -66,6 +67,7 @@ import {
   roomRequest,
   sharedContext,
   createEntry,
+  findSharedRouteForThread,
   formatSideChatFolderName,
   participantKey,
   parseRoomHistory,
@@ -908,6 +910,31 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           <SettingsIcon />
         </Button>
       </WorkspacePageHeader>
+      {ref ? (
+        <ChatTabBar
+          activeThreadRef={ref}
+          activeThreadTitle={row.title}
+          activeProjectTitle={room.text}
+          isServerThread
+          hasActiveSideChat={false}
+          onOpenTab={(tabRef) => {
+            const sharedTarget =
+              tabRef.environmentId === env ? findSharedRouteForThread(tabRef.threadId) : null;
+            if (sharedTarget) {
+              openChat(sharedTarget.room, sharedTarget.chat);
+              return;
+            }
+            openRooms(null);
+            void router.navigate({
+              to: "/$environmentId/$threadId",
+              params: buildThreadRouteParams(tabRef),
+            });
+          }}
+          onNewTab={() => {
+            void draft(scopeProjectRef(env, member.project));
+          }}
+        />
+      ) : null}
       {showingSettings ? (
         <div className="mx-auto my-2 w-full max-w-3xl space-y-4 rounded-2xl border bg-card/95 p-4 text-xs shadow-sm">
           <div className="flex items-start justify-between gap-2">
