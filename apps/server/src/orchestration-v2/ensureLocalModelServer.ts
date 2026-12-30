@@ -9,6 +9,8 @@ const runLocalCommand = NodeUtil.promisify(NodeChildProcess.execFile);
 
 export const DEFAULT_LOCAL_IDLE_TTL_SECONDS = 1800;
 const LM_STUDIO_BASE_URL = "http://127.0.0.1:1234";
+const WARM_MODEL_CACHE_TTL_MS = 15_000;
+let lastConfirmedWarmModel: { readonly key: string; readonly confirmedAt: number } | null = null;
 
 function isExecutable(filePath: string): boolean {
   try {
@@ -195,11 +197,23 @@ export const ensureLocalModelServer = Effect.tryPromise(async () => {
  */
 export function ensureLocalModelReady(modelSlug?: string | null) {
   return Effect.tryPromise(async () => {
-    const models = await ensureLmStudioListening();
-    if (!models || !modelSlug) return;
+    if (!modelSlug) {
+      await ensureLmStudioListening();
+      return;
+    }
     const trimmed = modelSlug.trim();
     const modelKey = trimmed.startsWith("lmstudio/") ? trimmed.slice("lmstudio/".length) : trimmed;
     if (!modelKey) return;
+    if (
+      lastConfirmedWarmModel &&
+      lastConfirmedWarmModel.key === modelKey.toLowerCase() &&
+      Date.now() - lastConfirmedWarmModel.confirmedAt < WARM_MODEL_CACHE_TTL_MS
+    ) {
+      return;
+    }
+
+    const models = await ensureLmStudioListening();
+    if (!models) return;
 
     const match = models.find(
       (entry) =>
@@ -214,7 +228,10 @@ export function ensureLocalModelReady(modelSlug?: string | null) {
       await unloadLmStudioInstances(otherInstanceIds);
     }
 
-    if ((match.loaded_instances?.length ?? 0) > 0) return;
+    if ((match.loaded_instances?.length ?? 0) > 0) {
+      lastConfirmedWarmModel = { key: modelKey.toLowerCase(), confirmedAt: Date.now() };
+      return;
+    }
 
     const contextLength = recommendedContextForLocalModel({
       ramBytes: NodeOS.totalmem(),

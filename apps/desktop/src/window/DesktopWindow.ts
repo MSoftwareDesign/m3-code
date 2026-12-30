@@ -1131,6 +1131,7 @@ export const make = Effect.gen(function* () {
     };
     try {
       Electron.app?.on?.("before-quit", markPopoutsQuittingAndSnapshot);
+      Electron.autoUpdater?.on?.("before-quit-for-update", markPopoutsQuittingAndSnapshot);
     } catch {
       // Ignore in test environments without Electron.app.
     }

@@ -28,6 +28,7 @@ export interface PersistedThreadPopout {
 const PERSISTED_THREAD_POPOUTS_STORAGE_KEY = "m3:persisted-thread-popouts:v1";
 let mainWindowUnloading = false;
 let hasRestoredPersistedPopouts = false;
+let restoringPersistedPopouts = false;
 
 function isAppQuitting(): boolean {
   return (
@@ -503,7 +504,7 @@ export async function openThreadPopout(
       popouts: [...state.popouts, popout],
       workingKey: child.document.hasFocus() ? key : state.workingKey,
     }));
-    persistOpenPopoutsSnapshot();
+    if (!restoringPersistedPopouts) persistOpenPopoutsSnapshot();
     pending = null;
     return true;
   } finally {
@@ -521,23 +522,37 @@ export async function restorePersistedThreadPopouts(): Promise<void> {
   hasRestoredPersistedPopouts = true;
   const saved = readPersistedThreadPopouts();
   if (saved.length === 0) return;
-  for (const entry of saved) {
-    await openThreadPopout(
-      { environmentId: entry.environmentId, threadId: entry.threadId },
-      entry.bounds,
-    );
+  restoringPersistedPopouts = true;
+  try {
+    for (const entry of saved) {
+      await openThreadPopout(
+        { environmentId: entry.environmentId, threadId: entry.threadId },
+        entry.bounds,
+      );
+    }
+  } finally {
+    restoringPersistedPopouts = false;
+    if (!isAppQuitting()) persistOpenPopoutsSnapshot();
   }
 }
 
 /** Closes every pop-out. Nothing draws into them once the part of the app that does is gone. */
 export function closeAllThreadPopouts(): void {
-  if (isAppQuitting()) persistOpenPopoutsSnapshot();
+  // Never wipe persisted pop-out state on shell unmount, reload, or auto-update quit.
+  if (useThreadPopoutStore.getState().popouts.length > 0) {
+    persistOpenPopoutsSnapshot();
+  }
   for (const cancel of cancelPendingOpens) cancel();
-  for (const popout of useThreadPopoutStore.getState().popouts) closeThreadPopout(popout.threadRef);
+  for (const popout of useThreadPopoutStore.getState().popouts) {
+    closeThreadPopout(popout.threadRef, { preservePersisted: true });
+  }
 }
 
 /** Closes the thread's window, which returns the thread to the main window. */
-export function closeThreadPopout(threadRef: ScopedThreadRef): void {
+export function closeThreadPopout(
+  threadRef: ScopedThreadRef,
+  options?: { readonly preservePersisted?: boolean },
+): void {
   const popout = findThreadPopout(threadRef);
   if (!popout) return;
   useThreadPopoutStore.setState((state) => {
@@ -548,7 +563,9 @@ export function closeThreadPopout(threadRef: ScopedThreadRef): void {
       workingKey: state.workingKey === popout.key ? null : state.workingKey,
     };
   });
-  if (!isAppQuitting()) persistOpenPopoutsSnapshot();
+  if (!options?.preservePersisted && !isAppQuitting() && !restoringPersistedPopouts) {
+    persistOpenPopoutsSnapshot();
+  }
   popout.stopMirroringStyles();
   popout.window.close();
 }

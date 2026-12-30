@@ -1143,12 +1143,14 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
       <WorkspacePageHeader electron={isElectron} className="@container border-b">
         <UsersIcon className="size-4 shrink-0 text-primary" />
         <SharedTooltipTrigger
-          render={<span className="max-w-36 shrink-0 truncate text-sm text-muted-foreground" />}
+          render={
+            <span className="hidden min-w-0 max-w-32 shrink truncate text-sm text-muted-foreground @[34rem]:inline" />
+          }
           label={room.text}
         >
           {room.text}
         </SharedTooltipTrigger>
-        <span className="shrink-0 text-muted-foreground">/</span>
+        <span className="hidden shrink-0 text-muted-foreground @[34rem]:inline">/</span>
         <Menu>
           <MenuTrigger
             render={
@@ -1158,7 +1160,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                 variant="ghost"
                 aria-label={gt`Shared chat`}
                 data-testid="shared-chat-switcher-trigger"
-                className="min-w-0 max-w-48 gap-1 px-1.5 text-sm font-medium text-foreground"
+                className="min-w-0 max-w-48 shrink gap-1 px-1.5 text-sm font-medium text-foreground"
               />
             }
           >
@@ -1280,7 +1282,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                 key={person.key}
                 render={
                   <span
-                    className="flex shrink-0 items-center gap-1.5 rounded-full border bg-muted/40 p-0.5 text-xs @[30rem]:px-2 @[30rem]:py-0.5"
+                    className="flex shrink-0 items-center gap-1.5 rounded-full border bg-muted/40 p-0.5 text-xs transition-all duration-150 @[30rem]:px-2 @[30rem]:py-0.5"
                     style={{ borderColor: `color-mix(in srgb, ${hex} 35%, var(--border))` }}
                   />
                 }
@@ -1407,7 +1409,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
               variant="ghost"
               aria-label={gt`Make a copy`}
               data-testid="shared-chat-make-copy-button"
-              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
+              className="no-drag hidden size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground @[24rem]:inline-flex"
               onClick={() => openCopyModal("copy")}
             />
           }
