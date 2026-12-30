@@ -983,13 +983,17 @@ export function ThreadRelationshipsPanel(props: {
         (entry) => entry.kind === "thread" && entry.threadId === sideChatId,
       );
       if (surface) panelStore.closeSurface(ref, surface.id);
-      toastManager.add({
+      const toastId = toastManager.add({
         type: "info",
         title: gt`Moved to Recently deleted`,
         description: gt`"${{ title }}" will be kept for 30 days.`,
         actionProps: {
           children: gt`Undo`,
-          onClick: () => restoreSideChatFromTrash(props.environmentId, sideChatId),
+          onClick: () => {
+            restoreSideChatFromTrash(props.environmentId, sideChatId);
+            useRightPanelStore.getState().openThread(ref, sideChatId);
+            toastManager.close(toastId);
+          },
         },
       });
       return;
@@ -1018,10 +1022,7 @@ export function ThreadRelationshipsPanel(props: {
     if (!canOperate || deletingSideChatId !== null || deletingAllSideChats) return;
     if (confirmThreadDelete) {
       const confirmed = await requestConfirmDialog(
-        [
-          gt`Permanently delete side chat "${{ title }}"?`,
-          gt`This cannot be undone.`,
-        ].join("\n"),
+        [gt`Permanently delete side chat "${{ title }}"?`, gt`This cannot be undone.`].join("\n"),
         { variant: "destructive" },
         view,
       );
@@ -1081,7 +1082,12 @@ export function ThreadRelationshipsPanel(props: {
   };
 
   const deleteAllSideChatsFromParent = async () => {
-    if (!canOperate || sideChats.length === 0 || deletingSideChatId !== null || deletingAllSideChats)
+    if (
+      !canOperate ||
+      sideChats.length === 0 ||
+      deletingSideChatId !== null ||
+      deletingAllSideChats
+    )
       return;
     for (const { threadId } of sideChats) {
       const node = graph.nodes.get(threadId)?.thread;
@@ -1101,7 +1107,7 @@ export function ThreadRelationshipsPanel(props: {
       if (surface) panelStore.closeSurface(ref, surface.id);
     }
     const ids = sideChats.map((entry) => entry.threadId);
-    toastManager.add({
+    const toastId = toastManager.add({
       type: "info",
       title:
         ids.length === 1
@@ -1112,6 +1118,8 @@ export function ThreadRelationshipsPanel(props: {
         children: gt`Undo`,
         onClick: () => {
           for (const id of ids) restoreSideChatFromTrash(props.environmentId, id);
+          if (ids[0]) useRightPanelStore.getState().openThread(ref, ids[0]);
+          toastManager.close(toastId);
         },
       },
     });
@@ -1254,13 +1262,43 @@ export function ThreadRelationshipsPanel(props: {
     );
     const relationshipContent = (
       <>
-        <ThreadRelationshipIcon
-          driver={isSubagent && !isParent ? providerDriver : undefined}
-          provider={provider}
-          providerEntries={providerEntries}
-          fallbackIcon={RelationshipIcon}
-          status={rowStatus}
-        />
+        {isSideChat && canOperate ? (
+          <span
+            role="button"
+            tabIndex={-1}
+            aria-label={gt`Rename side chat`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              event.preventDefault();
+              renameSideChatCommittedRef.current = false;
+              setRenamingSideChat({ threadId, title: threadTitle });
+            }}
+            className="group/side-rename relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-primary/15 hover:text-primary"
+          >
+            <span className="transition-all duration-150 group-hover/side-rename:scale-75 group-hover/side-rename:opacity-0">
+              <ThreadRelationshipIcon
+                driver={undefined}
+                provider={provider}
+                providerEntries={providerEntries}
+                fallbackIcon={RelationshipIcon}
+                status={rowStatus}
+              />
+            </span>
+            <PencilIcon
+              aria-hidden
+              className="absolute size-3 scale-75 opacity-0 transition-all duration-150 group-hover/side-rename:scale-100 group-hover/side-rename:opacity-100"
+            />
+          </span>
+        ) : (
+          <ThreadRelationshipIcon
+            driver={isSubagent && !isParent ? providerDriver : undefined}
+            provider={provider}
+            providerEntries={providerEntries}
+            fallbackIcon={RelationshipIcon}
+            status={rowStatus}
+          />
+        )}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
             {threadTitle}
@@ -1477,39 +1515,29 @@ export function ThreadRelationshipsPanel(props: {
                 )}
               </MenuTrigger>
               <MenuPopup align="end" className="min-w-48 max-w-(--available-width)">
-                <MenuItem onClick={() => openSideThreadRow(threadId, "panel")}>
-                  <PanelRightIcon className="size-3.5" />
-                  <T>Open in panel</T>
-                </MenuItem>
-                <MenuItem onClick={() => openSideThreadRow(threadId, "main")}>
-                  <ArrowUpRightIcon className="size-3.5" />
-                  <T>Open in main view</T>
-                </MenuItem>
-                <MenuItem onClick={() => popOutThread(scopeThreadRef(props.environmentId, threadId))}>
+                <MenuItem
+                  onClick={() => popOutThread(scopeThreadRef(props.environmentId, threadId))}
+                >
                   <ExternalLinkIcon className="size-3.5" />
                   <T>Open in new window</T>
                 </MenuItem>
                 <MenuSeparator />
-                {canOperate ? (
-                  <MenuItem
-                    onClick={() => {
-                      renameSideChatCommittedRef.current = false;
-                      setRenamingSideChat({ threadId, title: threadTitle });
-                    }}
-                  >
-                    <PencilIcon className="size-3.5" />
-                    <T>Rename</T>
-                  </MenuItem>
-                ) : null}
                 <MenuItem
                   disabled={childThread?.latestUserMessageAt === null}
                   onClick={() => {
                     if (!childThread || childThread.latestUserMessageAt === null) return;
-                    useComposerDraftStore.getState().addThreadContexts(
-                      ref,
-                      [threadContextRecord(scopeThreadRef(props.environmentId, threadId), threadTitle)],
-                      { insertAtCaret: false },
-                    );
+                    useComposerDraftStore
+                      .getState()
+                      .addThreadContexts(
+                        ref,
+                        [
+                          threadContextRecord(
+                            scopeThreadRef(props.environmentId, threadId),
+                            threadTitle,
+                          ),
+                        ],
+                        { insertAtCaret: false },
+                      );
                   }}
                 >
                   <MessageSquarePlusIcon className="size-3.5" />

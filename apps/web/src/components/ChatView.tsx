@@ -4349,13 +4349,23 @@ export default function ChatView(props: ChatViewProps) {
             onNewTab={() => {
               if (activeProjectRef) void handleNewThread(activeProjectRef, { newTab: true });
             }}
+            onNewSideChat={
+              sideChat.available && !sideChatDisabledReason ? openSideChatStable : undefined
+            }
+            onCloseActiveSideChat={() => {
+              if (!activeThreadRef || !storedRightPanelState?.activeSurfaceId) return;
+              useRightPanelStore
+                .getState()
+                .closeSurface(activeThreadRef, storedRightPanelState.activeSurfaceId);
+            }}
           />
         ) : !embedded && poppedOut && returnToMainWindow ? (
           <PopoutChatTabBar
             threadKey={activeThreadKey ?? activeThread?.id ?? "popout"}
             title={sharedTitle ?? activeThread?.title ?? gt`Chat`}
+            isSideChat={sideChatParentRef !== null}
             onDockBack={(insertIndex) =>
-              returnToMainWindow(sharedTitle ?? activeThread?.title, insertIndex)
+              returnToMainWindow(sharedTitle ?? activeThread?.title, insertIndex, sideChatParentRef)
             }
           />
         ) : null}

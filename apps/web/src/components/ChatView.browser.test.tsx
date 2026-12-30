@@ -633,7 +633,7 @@ it("/side in a thread pop-out opens a split-pane side chat inside the pop-out wi
     expect(popout.body.textContent).toContain(`From ${thread.title}`);
     expect(popout.body.textContent).toContain("Synced");
     expect(popout.body.textContent).toContain("Refresh context");
-    expect(popout.querySelector('button[aria-label="Pop out"]')).not.toBeNull();
+    expect(popout.querySelector('button[aria-label="Open in new window"]')).not.toBeNull();
     expect(popout.body.textContent).not.toContain("New from latest");
     expect(popout.body.textContent).not.toContain("New chat with latest context");
   });

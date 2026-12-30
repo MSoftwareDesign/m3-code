@@ -1,6 +1,7 @@
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
+import { useChatTabsStore } from "~/chatTabsStore";
 
 const STORAGE_KEY = "m3.sideChatTrash.v1";
 export const SIDE_CHAT_TRASH_RETENTION_DAYS = 30;
@@ -118,12 +119,11 @@ export function moveThreadToTrash(input: {
   };
   const current = readEntries().filter(
     (existing) =>
-      !(
-        existing.environmentId === input.environmentId &&
-        existing.threadId === input.threadId
-      ),
+      !(existing.environmentId === input.environmentId && existing.threadId === input.threadId),
   );
   writeEntries([entry, ...current]);
+  const key = scopedThreadKey(scopeThreadRef(input.environmentId, input.threadId));
+  useChatTabsStore.getState().closeTab(key, null);
   return entry;
 }
 
@@ -137,10 +137,7 @@ export function moveSideChatToTrash(input: {
   return moveThreadToTrash(input);
 }
 
-export function restoreThreadFromTrash(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-): void {
+export function restoreThreadFromTrash(environmentId: EnvironmentId, threadId: ThreadId): void {
   const current = readEntries();
   const next = current.filter(
     (entry) => !(entry.environmentId === environmentId && entry.threadId === threadId),
@@ -150,10 +147,7 @@ export function restoreThreadFromTrash(
 
 export const restoreSideChatFromTrash = restoreThreadFromTrash;
 
-export function removeThreadFromTrash(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-): void {
+export function removeThreadFromTrash(environmentId: EnvironmentId, threadId: ThreadId): void {
   restoreThreadFromTrash(environmentId, threadId);
 }
 
@@ -212,9 +206,7 @@ export function useTrashedSideChats(
   return value;
 }
 
-export function useTrashedSideChatIds(
-  environmentId: EnvironmentId,
-): ReadonlySet<ThreadId> {
+export function useTrashedSideChatIds(environmentId: EnvironmentId): ReadonlySet<ThreadId> {
   const all = useSyncExternalStore(subscribe, readEntries, () => EMPTY_ENTRIES);
   const cached = idSetCache.get(environmentId);
   if (cached && cached.source === all) return cached.value;

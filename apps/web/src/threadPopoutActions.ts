@@ -5,6 +5,7 @@ import { msg } from "gt-react";
 import { findSharedRouteForThread } from "./components/rooms/rooms";
 import { readPrimaryEnvironmentId } from "./state/environments";
 import { useChatTabsStore } from "./chatTabsStore";
+import { useRightPanelStore } from "./rightPanelStore";
 import { toastManager } from "./components/ui/toast";
 import { m } from "./i18n/messages";
 import { useOwnerWindow } from "./lib/ownerWindow";
@@ -35,7 +36,11 @@ export function popOutThread(
  * which comes to the front. Null in the main window, which has nowhere to return to.
  */
 export function useReturnToMainWindow():
-  | ((title?: string | null, insertIndex?: number) => void)
+  | ((
+      title?: string | null,
+      insertIndex?: number,
+      sideChatParentRef?: ScopedThreadRef | null,
+    ) => void)
   | null {
   const view = useOwnerWindow();
   // In a pop-out this is the pop-out's router, which brings the main window forward.
@@ -44,8 +49,29 @@ export function useReturnToMainWindow():
     (state) => state.popouts.find((popout) => popout.window === view)?.threadRef,
   );
   if (threadRef === undefined) return null;
-  return (title?: string | null, insertIndex?: number) => {
+  return (
+    title?: string | null,
+    insertIndex?: number,
+    sideChatParentRef?: ScopedThreadRef | null,
+  ) => {
     useChatTabsStore.getState().setIncomingDockDrag(null);
+    if (sideChatParentRef) {
+      // Side chats dock back into their parent conversation's right panel, never the main tab strip.
+      useRightPanelStore.getState().openThread(sideChatParentRef, threadRef.threadId);
+      closeThreadPopout(threadRef);
+      void window.desktopBridge?.revealWindow();
+      const sharedParent =
+        sideChatParentRef.environmentId === readPrimaryEnvironmentId()
+          ? findSharedRouteForThread(sideChatParentRef.threadId)
+          : null;
+      if (sharedParent) void navigate({ to: "/shared/$room/$chat", params: sharedParent });
+      else
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(sideChatParentRef),
+        });
+      return;
+    }
     useChatTabsStore.getState().openTab(threadRef, {
       title: title?.trim() || undefined,
       insertIndex,

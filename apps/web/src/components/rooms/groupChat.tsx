@@ -163,7 +163,32 @@ function findQuoteRangesInTimeline(
   return { ranges, element: firstElement };
 }
 
-export function jumpToCommentQuote(quote: string, excludeEntryId?: string): boolean {
+const COMMENT_HIGHLIGHT_BUCKETS = ["primary", "0", "1", "2", "3", "4", "5", "6", "7"] as const;
+
+function resolveCommentBucket(
+  entry: RoomEntry,
+  roomId: string,
+  colors: Record<string, Record<string, number>>,
+  selfId: string,
+  name: string,
+  driveEmail: string,
+): (typeof COMMENT_HIGHLIGHT_BUCKETS)[number] {
+  const pKey = participantKey(entry);
+  const isSelf = entry.participant
+    ? entry.participant === selfId
+    : entry.author.trim().toLowerCase() ===
+      resolveDisplayName(name, driveEmail).trim().toLowerCase();
+  if (isSelf && colors[roomId]?.[pKey] === undefined) return "primary";
+  const idx = resolveParticipantColorIndex(colors, roomId, pKey, entry.color);
+  return String(idx) as (typeof COMMENT_HIGHLIGHT_BUCKETS)[number];
+}
+
+export function jumpToCommentQuote(
+  quote: string,
+  excludeEntryId?: string,
+  bucket: string = "primary",
+  colorHex: string = "var(--primary)",
+): boolean {
   const { ranges, element } = findQuoteRangesInTimeline(quote, excludeEntryId);
   const firstRange = ranges[0];
   if (firstRange) {
@@ -174,11 +199,12 @@ export function jumpToCommentQuote(quote: string, excludeEntryId?: string): bool
     anchorEl?.scrollIntoView({ behavior: "smooth", block: "center" });
     if (typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined") {
       try {
+        const focusName = `m3-comment-focus-${bucket}`;
         const focus = new Highlight(firstRange);
-        CSS.highlights.set("m3-comment-focus", focus);
+        CSS.highlights.set(focusName, focus);
         window.setTimeout(() => {
-          if (CSS.highlights.get("m3-comment-focus") === focus) {
-            CSS.highlights.delete("m3-comment-focus");
+          if (CSS.highlights.get(focusName) === focus) {
+            CSS.highlights.delete(focusName);
           }
         }, 1600);
       } catch {
@@ -191,6 +217,7 @@ export function jumpToCommentQuote(quote: string, excludeEntryId?: string): bool
     return false;
   }
   if (element) {
+    element.style.setProperty("--m3-jump-color", colorHex);
     element.classList.remove("m3-comment-jump-flash");
     void element.offsetWidth;
     element.classList.add("m3-comment-jump-flash");
@@ -199,32 +226,60 @@ export function jumpToCommentQuote(quote: string, excludeEntryId?: string): bool
   return true;
 }
 
-export function SharedCommentHighlighter({ rows }: { readonly rows: readonly RoomEntry[] }) {
+export function SharedCommentHighlighter({
+  roomId,
+  rows,
+}: {
+  readonly roomId: string;
+  readonly rows: readonly RoomEntry[];
+}) {
+  const colors = useRooms((s) => s.colors);
+  const selfId = useRooms((s) => s.participantId);
+  const name = useRooms((s) => s.name);
+  const driveEmail = useRooms((s) => s.driveEmail);
+
   useEffect(() => {
     if (typeof CSS === "undefined" || !("highlights" in CSS) || typeof Highlight === "undefined") {
       return;
     }
     const quotedComments = rows
       .filter((r) => r.kind === "message" && r.text)
-      .map((r) => ({ id: r.id, parsed: parseQuotedComment(r.text) }))
-      .filter((item): item is { id: string; parsed: { quote: string; body: string } } =>
+      .map((r) => ({
+        entry: r,
+        parsed: parseQuotedComment(r.text),
+      }))
+      .filter((item): item is { entry: RoomEntry; parsed: { quote: string; body: string } } =>
         Boolean(item.parsed),
       );
 
+    const clearAll = () => {
+      for (const bucket of COMMENT_HIGHLIGHT_BUCKETS) {
+        CSS.highlights.delete(`m3-comment-${bucket}`);
+      }
+    };
+
     const applyHighlights = () => {
       if (quotedComments.length === 0) {
-        CSS.highlights.delete("m3-comment");
+        clearAll();
         return;
       }
-      const allRanges: Range[] = [];
+      const byBucket = new Map<string, Range[]>();
       for (const item of quotedComments) {
-        const { ranges } = findQuoteRangesInTimeline(item.parsed.quote, item.id);
-        allRanges.push(...ranges);
+        const bucket = resolveCommentBucket(item.entry, roomId, colors, selfId, name, driveEmail);
+        const { ranges } = findQuoteRangesInTimeline(item.parsed.quote, item.entry.id);
+        if (ranges.length > 0) {
+          const list = byBucket.get(bucket) ?? [];
+          list.push(...ranges);
+          byBucket.set(bucket, list);
+        }
       }
-      if (allRanges.length > 0) {
-        CSS.highlights.set("m3-comment", new Highlight(...allRanges));
-      } else {
-        CSS.highlights.delete("m3-comment");
+      for (const bucket of COMMENT_HIGHLIGHT_BUCKETS) {
+        const ranges = byBucket.get(bucket);
+        if (ranges && ranges.length > 0) {
+          CSS.highlights.set(`m3-comment-${bucket}`, new Highlight(...ranges));
+        } else {
+          CSS.highlights.delete(`m3-comment-${bucket}`);
+        }
       }
     };
 
@@ -236,9 +291,9 @@ export function SharedCommentHighlighter({ rows }: { readonly rows: readonly Roo
     return () => {
       window.clearTimeout(timer);
       observer.disconnect();
-      CSS.highlights.delete("m3-comment");
+      clearAll();
     };
-  }, [rows]);
+  }, [colors, driveEmail, name, roomId, rows, selfId]);
 
   return null;
 }
@@ -475,12 +530,21 @@ export function GroupMessageAttribution({
               }
               const snippet =
                 quoted.quote.length > 42 ? `${quoted.quote.slice(0, 41)}…` : quoted.quote;
+              const bucket =
+                meta.colorHex === "var(--primary)" ? "primary" : String(meta.colorIndex);
               return (
                 <button
                   type="button"
                   data-testid="shared-comment-jump-button"
-                  onClick={() => void jumpToCommentQuote(quoted.quote, meta.entry?.id)}
-                  className="inline-flex max-w-52 cursor-pointer items-center gap-1 rounded-full border border-teal-400/35 bg-teal-400/12 px-2 py-0.5 text-3xs leading-none font-medium text-teal-700 transition-colors hover:bg-teal-400/22 dark:text-teal-300"
+                  onClick={() =>
+                    void jumpToCommentQuote(quoted.quote, meta.entry?.id, bucket, meta.colorHex)
+                  }
+                  style={{
+                    borderColor: `color-mix(in srgb, ${meta.colorHex} 42%, transparent)`,
+                    backgroundColor: `color-mix(in srgb, ${meta.colorHex} 14%, transparent)`,
+                    color: `color-mix(in srgb, ${meta.colorHex} 72%, var(--foreground))`,
+                  }}
+                  className="inline-flex max-w-52 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-3xs leading-none font-medium transition-opacity hover:opacity-85"
                   title={gt`Jump to highlighted passage`}
                 >
                   <span className="truncate">“{snippet}”</span>

@@ -12,11 +12,13 @@ import {
 } from "react";
 
 import { BackgroundThreadContext } from "./backgroundThread";
+import { useAllTrashedThreadKeys } from "./sideChatTrashStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useChatTabsStore, type OpenChatTab } from "../../chatTabsStore";
 import { usePrivateThreadsStore } from "../../privateThreadsStore";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { isPreviewFocused } from "../../lib/previewFocus";
+import { isInSideChatPane } from "../../lib/sideChatPane";
 import { isTerminalFocused } from "../../lib/terminalFocus";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
@@ -36,6 +38,8 @@ interface ChatTabBarProps {
   readonly isServerThread: boolean;
   readonly onOpenTab: (ref: ScopedThreadRef) => void;
   readonly onNewTab?: (() => void) | undefined;
+  readonly onNewSideChat?: (() => void) | undefined;
+  readonly onCloseActiveSideChat?: (() => void) | undefined;
 }
 
 const POPOUT_DRAG_VERTICAL_THRESHOLD_PX = 54;
@@ -69,6 +73,8 @@ export function ChatTabBar({
   activeProjectTitle,
   onOpenTab,
   onNewTab,
+  onNewSideChat,
+  onCloseActiveSideChat,
 }: ChatTabBarProps) {
   const gt = useGT();
   const background = use(BackgroundThreadContext);
@@ -80,6 +86,7 @@ export function ChatTabBar({
   const reorderTab = useChatTabsStore((state) => state.reorderTab);
   const privateThreadIds = usePrivateThreadsStore((state) => state.privateThreadIds);
   const threadShells = useThreadShells();
+  const trashedThreadKeys = useAllTrashedThreadKeys();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const roomsEntries = useRooms((state) => state.entries);
   const roomsMemberships = useRooms((state) => state.memberships);
@@ -188,21 +195,39 @@ export function ChatTabBar({
         shell.environmentId === activeThreadRef.environmentId &&
         shell.id === activeThreadRef.threadId,
     );
-    if (activeShell && (activeShell.deletedAt != null || activeShell.archivedAt != null)) return;
+    const activeKeyForOpen = scopedThreadKey(activeThreadRef);
+    if (
+      trashedThreadKeys.has(activeKeyForOpen) ||
+      (activeShell &&
+        (activeShell.deletedAt != null ||
+          activeShell.archivedAt != null ||
+          activeShell.lineage.sideChat === true))
+    )
+      return;
     openTab(activeThreadRef, {
       title: activeThreadTitle ?? undefined,
       projectTitle: activeProjectTitle,
     });
-  }, [activeProjectTitle, activeThreadRef, activeThreadTitle, background, openTab, threadShells]);
+  }, [
+    activeProjectTitle,
+    activeThreadRef,
+    activeThreadTitle,
+    background,
+    openTab,
+    threadShells,
+    trashedThreadKeys,
+  ]);
 
-  // Automatically close browser tabs whose threads were deleted or archived (including shared chats)
+  // Automatically close browser tabs whose threads were deleted, trashed, or archived (including shared chats)
   // so stale ghost tabs never stay open after delete/archive.
   useEffect(() => {
     if (threadShells.length === 0) return;
     const liveKeys = new Set<string>();
     for (const shell of threadShells) {
       if (shell.deletedAt != null || shell.archivedAt != null) continue;
-      liveKeys.add(scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)));
+      const key = scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id));
+      if (trashedThreadKeys.has(key)) continue;
+      liveKeys.add(key);
     }
     const deadSharedThreadIds = new Set<string>();
     for (const [roomId, membership] of Object.entries(roomsMemberships)) {
@@ -242,6 +267,7 @@ export function ChatTabBar({
     roomsEntries,
     roomsMemberships,
     threadShells,
+    trashedThreadKeys,
   ]);
 
   // FLIP-animate neighboring tabs smoothly when tab order changes or an incoming pop-out tab
@@ -353,6 +379,7 @@ export function ChatTabBar({
       if (!isModKey(event) || event.altKey) return;
 
       const lowerKey = event.key.toLowerCase();
+      const inSideChat = isInSideChatPane(event.target) || isInSideChatPane(document.activeElement);
 
       // ⌘1–⌘9: jump directly to browser tab 1..8 (or last tab for ⌘9), matching Brave/Chrome/Safari.
       if (!event.shiftKey && /^[1-9]$/.test(event.key)) {
@@ -368,7 +395,14 @@ export function ChatTabBar({
         return;
       }
 
-      if (!event.shiftKey && lowerKey === "w" && activeKey) {
+      if (!event.shiftKey && lowerKey === "w") {
+        if (inSideChat && onCloseActiveSideChat) {
+          event.preventDefault();
+          event.stopPropagation();
+          onCloseActiveSideChat();
+          return;
+        }
+        if (!activeKey) return;
         const store = useChatTabsStore.getState();
         if (!store.tabs.some((tab) => tab.key === activeKey)) return;
         event.preventDefault();
@@ -388,8 +422,15 @@ export function ChatTabBar({
         return;
       }
 
-      // ⌘T: open a new chat tab in the active project.
-      if (!event.shiftKey && lowerKey === "t" && onNewTab) {
+      // ⌘T: open a new side chat when focused in the side chat pane, or a new main chat tab otherwise.
+      if (!event.shiftKey && lowerKey === "t") {
+        if (inSideChat && onNewSideChat) {
+          event.preventDefault();
+          event.stopPropagation();
+          onNewSideChat();
+          return;
+        }
+        if (!onNewTab) return;
         event.preventDefault();
         event.stopPropagation();
         onNewTab();
@@ -415,7 +456,7 @@ export function ChatTabBar({
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [activeKey, background, onNewTab, onOpenTab]);
+  }, [activeKey, background, onCloseActiveSideChat, onNewSideChat, onNewTab, onOpenTab]);
 
   if (tabs.length === 0) return null;
 
@@ -547,7 +588,7 @@ export function ChatTabBar({
     if (!api) return;
     event.preventDefault();
     const items = [
-      ...(threadPopoutsSupported ? [{ id: "popout", label: gt`Pop out to window` }] : []),
+      ...(threadPopoutsSupported ? [{ id: "popout", label: gt`Open in new window` }] : []),
       { id: "close", label: gt`Close tab` },
       ...(tabs.length > 1 ? [{ id: "close-others", label: gt`Close other tabs` }] : []),
     ];
@@ -778,7 +819,7 @@ export function ChatTabBar({
           className="pointer-events-none fixed z-50 max-w-56 truncate rounded-lg border border-primary/40 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-lg"
           style={{ left: dropPreview.x - 36, top: dropPreview.y - 14 }}
         >
-          <span className="sr-only">{gt`Release to pop out into a separate window`}</span>
+          <span className="sr-only">{gt`Release to open in a new window`}</span>
           {dropPreview.title}
         </span>
       ) : null}
@@ -847,10 +888,12 @@ function computeMainTabBarDockHit(
 export function PopoutChatTabBar({
   threadKey,
   title,
+  isSideChat = false,
   onDockBack,
 }: {
   readonly threadKey: string;
   readonly title: string;
+  readonly isSideChat?: boolean;
   readonly onDockBack: (insertIndex?: number) => void;
 }) {
   const gt = useGT();
@@ -891,7 +934,11 @@ export function PopoutChatTabBar({
         aria-selected
         data-chat-tab="true"
         data-active="true"
-        title={gt`Drag into the main window's top bar (or double-click) to dock back into tabs`}
+        title={
+          isSideChat
+            ? gt`Drag or double-click to dock back into parent chat`
+            : gt`Drag into the main window's top bar (or double-click) to dock back into tabs`
+        }
         onDoubleClick={() => onDockBack()}
         onPointerDown={(event) => {
           if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
@@ -904,6 +951,12 @@ export function PopoutChatTabBar({
           const dy = event.clientY - originRef.current.y;
           if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
             setDragOffset({ x: dx, y: dy });
+            if (isSideChat) {
+              setDockArmed(Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX);
+              setOverMainTabBar(false);
+              setIncomingDockDrag(null);
+              return;
+            }
             const hit = computeMainTabBarDockHit(event.screenX, event.screenY);
             const armed = hit.overTabBar;
             setDockArmed(armed);
@@ -958,7 +1011,7 @@ export function PopoutChatTabBar({
         className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-secondary/60 px-2.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-secondary hover:text-foreground"
       >
         <PanelTopIcon className="size-3" aria-hidden />
-        {gt`Dock to tabs`}
+        {isSideChat ? gt`Dock to chat` : gt`Dock to tabs`}
       </button>
 
       {dockArmed ? (
@@ -966,9 +1019,11 @@ export function PopoutChatTabBar({
           role="status"
           className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full border border-primary/40 bg-card/95 px-3 py-1 text-xs font-medium text-foreground shadow-lg"
         >
-          {overMainTabBar
-            ? gt`Release to drop into the highlighted top bar slot`
-            : gt`Release to dock back into main window tabs`}
+          {isSideChat
+            ? gt`Release to dock back into parent chat`
+            : overMainTabBar
+              ? gt`Release to drop into the highlighted top bar slot`
+              : gt`Release to dock back into main window tabs`}
         </span>
       ) : null}
     </div>

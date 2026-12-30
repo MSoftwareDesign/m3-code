@@ -1033,17 +1033,30 @@ function SortableTabList(props: {
     surfaceIds.findIndex((id) => id === selectedIds[0]),
     selectedIds.length,
   );
-  const handleDragEnd = ({ active, over, delta }: DragEndEvent) => {
+  const dragPointerRef = useRef<{
+    startY: number;
+    lastX: number;
+    lastY: number;
+    cleanup: (() => void) | null;
+  }>({ startY: 0, lastX: 0, lastY: 0, cleanup: null });
+  const stopPointerTracking = () => {
+    dragPointerRef.current.cleanup?.();
+    dragPointerRef.current.cleanup = null;
+  };
+  useEffect(() => stopPointerTracking, []);
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    const { startY, lastX, lastY } = dragPointerRef.current;
+    stopPointerTracking();
     if (!mounted.current) return;
     const activeId = String(active.id);
     const activeSurface = props.surfaces.find((surface) => surface.id === activeId);
-    // Dragging a side-chat tab vertically away from the tab strip pops it into its own window.
+    // Dragging a side-chat tab vertically away from the tab strip opens it in a new window.
     if (
       activeSurface?.kind === "thread" &&
       environmentId !== null &&
-      Math.abs(delta.y) > 48
+      Math.abs(lastY - startY) > 48
     ) {
-      popOutThread(scopeThreadRef(environmentId, activeSurface.threadId));
+      popOutThread(scopeThreadRef(environmentId, activeSurface.threadId), { x: lastX, y: lastY });
       return;
     }
     if (!over) return;
@@ -1056,9 +1069,25 @@ function SortableTabList(props: {
       sensors={sensors}
       collisionDetection={closestCenter}
       modifiers={TAB_DRAG_MODIFIERS}
-      onDragStart={({ active }) => {
+      onDragStart={({ active, activatorEvent }) => {
         if (mounted.current && !selectedIds.includes(String(active.id))) props.onClearSelection();
+        stopPointerTracking();
+        const pe = activatorEvent as PointerEvent | MouseEvent | null;
+        const startY = pe && "screenY" in pe ? pe.screenY : 0;
+        const startX = pe && "screenX" in pe ? pe.screenX : 0;
+        dragPointerRef.current.startY = startY;
+        dragPointerRef.current.lastX = startX;
+        dragPointerRef.current.lastY = startY;
+        const onMovePointer = (e: PointerEvent) => {
+          dragPointerRef.current.lastX = e.screenX;
+          dragPointerRef.current.lastY = e.screenY;
+        };
+        window.addEventListener("pointermove", onMovePointer, true);
+        dragPointerRef.current.cleanup = () => {
+          window.removeEventListener("pointermove", onMovePointer, true);
+        };
       }}
+      onDragCancel={stopPointerTracking}
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={surfaceIds} strategy={strategy}>

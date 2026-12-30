@@ -212,13 +212,13 @@ export function SideChatBanner(props: {
                   variant="outline"
                   size="icon-sm"
                   className={ACTION_ICON_BUTTON_CLASS}
-                  aria-label={gt`Pop out`}
+                  aria-label={gt`Open in new window`}
                   onClick={props.onPopOut}
                 >
                   <ExternalLinkIcon aria-hidden className="size-3.5" />
                 </Button>
               }
-              label={gt`Pop out into new window`}
+              label={gt`Open in new window`}
               side="bottom"
             />
           ) : poppedOut ? (

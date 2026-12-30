@@ -1530,7 +1530,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           }}
         >
           <div className="flex min-h-0 flex-1 flex-col">
-            <SharedCommentHighlighter rows={rows} />
+            <SharedCommentHighlighter roomId={room.id} rows={rows} />
             <ComposerHandleContext value={null}>
               <ChatView
                 environmentId={env}

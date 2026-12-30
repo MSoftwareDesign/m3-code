@@ -1803,6 +1803,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     },
                   ]
                 : []),
+              ...(!group.isScratch && canOrganizeProjectGroup(group.memberProjects)
+                ? [
+                    {
+                      id: "delete-project",
+                      label: gt`Delete project`,
+                      destructive: true,
+                      separatorBefore: true,
+                    },
+                  ]
+                : []),
             ],
             position,
             source,
@@ -1829,6 +1839,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               { archived: true },
               gt`Failed to archive project`,
             );
+            return;
+          case "delete-project":
+            await removeProject(group);
             return;
           case "archive-bottom":
             setSpecialFolderPlacement((current) => ({ ...current, archive: "bottom" }));
@@ -3752,7 +3765,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         closeThreadPopout(scopeThreadRef(entry.environmentId, entry.threadId));
       }
       if (toTrash.length > 0) {
-        toastManager.add({
+        const toastId = toastManager.add({
           type: "info",
           title:
             toTrash.length === 1
@@ -3768,6 +3781,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               for (const entry of toTrash) {
                 restoreThreadFromTrash(entry.environmentId, entry.threadId);
               }
+              toastManager.close(toastId);
             },
           },
         });
@@ -4372,7 +4386,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           : []),
         { id: "archive", label: gt`Archive` },
         { id: "remove-for-me", label: gt`Remove for me` },
-        { id: "delete", label: gt`Delete for everyone`, destructive: true },
+        {
+          id: "delete",
+          label: gt`Delete for everyone`,
+          destructive: true,
+          separatorBefore: true,
+        },
       ],
       pos,
       "mouse",
@@ -4520,6 +4539,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               id: "delete",
               label: gt`Delete`,
               destructive: true,
+              separatorBefore: true,
               disabled: !canArchiveFolders,
             },
           ]
@@ -4545,6 +4565,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               id: "delete",
               label: gt`Delete (${{ count: totalCount }})`,
               destructive: true,
+              separatorBefore: true,
               disabled: !canDeleteThreads || !canArchiveFolders,
             },
           ];

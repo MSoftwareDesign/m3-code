@@ -234,13 +234,17 @@ export default function SideThreadPane(props: {
         title: shell.title,
       });
       useRightPanelStore.getState().closeSurface(parentRef, surface.id);
-      toastManager.add({
+      const toastId = toastManager.add({
         type: "info",
         title: gt`Moved to Recently deleted`,
         description: gt`"${{ title: shell.title }}" will be kept for 30 days.`,
         actionProps: {
           children: gt`Undo`,
-          onClick: () => restoreSideChatFromTrash(parentRef.environmentId, threadId),
+          onClick: () => {
+            restoreSideChatFromTrash(parentRef.environmentId, threadId);
+            useRightPanelStore.getState().openThread(parentRef, threadId);
+            toastManager.close(toastId);
+          },
         },
       });
       return;

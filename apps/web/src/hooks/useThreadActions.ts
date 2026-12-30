@@ -68,10 +68,7 @@ import { buildThreadRouteParams, resolveThreadRouteRef } from "../threadRoutes";
 import { formatWorktreePathForDisplay, getOrphanedWorktreePathForThread } from "../worktreeCleanup";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { closeThreadPopout } from "../threadPopoutStore";
-import {
-  moveThreadToTrash,
-  restoreThreadFromTrash,
-} from "../components/chat/sideChatTrashStore";
+import { moveThreadToTrash, restoreThreadFromTrash } from "../components/chat/sideChatTrashStore";
 import { useClientSettings } from "./useSettings";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./showThreadUndoNotice";
@@ -1253,13 +1250,25 @@ export function useThreadActions() {
             : router.navigate({ to: "/", replace: true }),
         );
       }
-      toastManager.add({
+      const wasCurrentRoute =
+        currentRouteThreadRef?.threadId === threadRef.threadId &&
+        currentRouteThreadRef.environmentId === threadRef.environmentId;
+      const toastId = toastManager.add({
         type: "info",
         title: m(msg("Moved to Recently deleted")),
         description: m(msg`"${{ title: thread.title }}" will be kept for 30 days.`),
         actionProps: {
           children: m(msg("Undo")),
-          onClick: () => restoreThreadFromTrash(threadRef.environmentId, threadRef.threadId),
+          onClick: () => {
+            restoreThreadFromTrash(threadRef.environmentId, threadRef.threadId);
+            toastManager.close(toastId);
+            if (wasCurrentRoute) {
+              void router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(threadRef),
+              });
+            }
+          },
         },
       });
       return AsyncResult.success(undefined);

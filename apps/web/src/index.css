@@ -3280,23 +3280,103 @@ code {
   color: var(--primary-foreground);
 }
 
-/* Shared chat comment highlights (soft seafoam-teal tint that stays distinct on every theme). */
-::highlight(m3-comment) {
-  background-color: color-mix(in srgb, #2dd4bf 22%, transparent);
+/* Shared chat comment highlights matching the commenter's participant color (or theme primary). */
+::highlight(m3-comment-primary) {
+  background-color: color-mix(in srgb, var(--primary) 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #14b8a6 58%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--primary) 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-0) {
+  background-color: color-mix(in srgb, #0284c7 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #0284c7 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-1) {
+  background-color: color-mix(in srgb, #059669 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #059669 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-2) {
+  background-color: color-mix(in srgb, #d97706 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #d97706 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-3) {
+  background-color: color-mix(in srgb, #7c3aed 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #7c3aed 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-4) {
+  background-color: color-mix(in srgb, #e11d48 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #e11d48 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-5) {
+  background-color: color-mix(in srgb, #0d9488 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #0d9488 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-6) {
+  background-color: color-mix(in srgb, #ea580c 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #ea580c 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-7) {
+  background-color: color-mix(in srgb, #4f46e5 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #4f46e5 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 
-::highlight(m3-comment-focus) {
-  background-color: color-mix(in srgb, #2dd4bf 48%, transparent);
+::highlight(m3-comment-focus-primary) {
+  background-color: color-mix(in srgb, var(--primary) 46%, transparent);
+}
+::highlight(m3-comment-focus-0) {
+  background-color: color-mix(in srgb, #0284c7 46%, transparent);
+}
+::highlight(m3-comment-focus-1) {
+  background-color: color-mix(in srgb, #059669 46%, transparent);
+}
+::highlight(m3-comment-focus-2) {
+  background-color: color-mix(in srgb, #d97706 46%, transparent);
+}
+::highlight(m3-comment-focus-3) {
+  background-color: color-mix(in srgb, #7c3aed 46%, transparent);
+}
+::highlight(m3-comment-focus-4) {
+  background-color: color-mix(in srgb, #e11d48 46%, transparent);
+}
+::highlight(m3-comment-focus-5) {
+  background-color: color-mix(in srgb, #0d9488 46%, transparent);
+}
+::highlight(m3-comment-focus-6) {
+  background-color: color-mix(in srgb, #ea580c 46%, transparent);
+}
+::highlight(m3-comment-focus-7) {
+  background-color: color-mix(in srgb, #4f46e5 46%, transparent);
 }
 
 @keyframes m3-comment-jump-flash {
   0% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, #2dd4bf 65%, transparent);
-    background-color: color-mix(in srgb, #2dd4bf 14%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--m3-jump-color, var(--primary)) 65%, transparent);
+    background-color: color-mix(in srgb, var(--m3-jump-color, var(--primary)) 14%, transparent);
   }
   100% {
     box-shadow: 0 0 0 0 transparent;
