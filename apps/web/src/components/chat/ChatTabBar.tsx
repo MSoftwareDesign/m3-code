@@ -39,7 +39,8 @@ interface ChatTabBarProps {
 }
 
 const POPOUT_DRAG_VERTICAL_THRESHOLD_PX = 54;
-const TAB_SLIDE_TRANSITION = "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1)";
+const TAB_SLIDE_TRANSITION = "transform 230ms cubic-bezier(0.22, 1, 0.36, 1)";
+const TAB_REORDER_HYSTERESIS_RATIO = 0.14;
 
 const TAB_DOT_CLASS_NAME = {
   working: "m3-soft-pulse bg-info",
@@ -438,8 +439,8 @@ export function ChatTabBar({
     setDragState({
       key: origin.key,
       dx,
-      // Dampen tiny vertical wobble while reordering horizontally so tabs feel locked to the rail like Brave.
-      dy: shouldPopOut ? dy : Math.abs(dy) > 14 ? dy * 0.45 : 0,
+      // Dampen small vertical hand tremor while reordering horizontally so tabs glide smoothly on the rail like Brave.
+      dy: shouldPopOut ? dy : Math.abs(dy) > 10 ? dy * 0.35 : 0,
     });
 
     if (!shouldPopOut) {
@@ -458,7 +459,11 @@ export function ChatTabBar({
         if (!node) continue;
         const rect = node.getBoundingClientRect();
         const midX = rect.left + rect.width / 2;
-        if ((i < fromIndex && draggedCenterX < midX) || (i > fromIndex && draggedCenterX > midX)) {
+        const hysteresis = rect.width * TAB_REORDER_HYSTERESIS_RATIO;
+        if (
+          (i < fromIndex && draggedCenterX < midX - hysteresis) ||
+          (i > fromIndex && draggedCenterX > midX + hysteresis)
+        ) {
           snapshotTabRects();
           reorderTab(origin.key, candidate.key);
           break;
@@ -775,19 +780,12 @@ function computeMainTabBarDockHit(
   const barScreenBottom = barScreenTop + barRect.height;
 
   const overTopBarBand =
-    screenX >= barScreenLeft - 36 &&
-    screenX <= barScreenRight + 36 &&
-    screenY >= barScreenTop - 56 &&
-    screenY <= barScreenBottom + 56;
+    screenX >= barScreenLeft - 24 &&
+    screenX <= barScreenRight + 24 &&
+    screenY >= barScreenTop - 32 &&
+    screenY <= barScreenBottom + 28;
 
-  const overMainWindow =
-    screenX >= window.screenX - 36 &&
-    screenX <= window.screenX + window.outerWidth + 36 &&
-    screenY >= window.screenY - 56 &&
-    screenY <= window.screenY + window.outerHeight + 36;
-
-  const overTabBar = overTopBarBand || overMainWindow;
-  if (!overTabBar) {
+  if (!overTopBarBand) {
     return { overTabBar: false, insertIndex: totalTabs };
   }
 
@@ -876,7 +874,7 @@ export function PopoutChatTabBar({
           if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
             setDragOffset({ x: dx, y: dy });
             const hit = computeMainTabBarDockHit(event.screenX, event.screenY);
-            const armed = hit.overTabBar || Math.hypot(dx, dy) >= DOCK_THRESHOLD_PX;
+            const armed = hit.overTabBar;
             setDockArmed(armed);
             setOverMainTabBar(hit.overTabBar);
             pendingInsertIndexRef.current = hit.insertIndex;

@@ -1,6 +1,13 @@
 import { useState, useEffect } from "react";
 import { useGT, msg } from "gt-react";
-import { GlobeIcon, LockIcon, Link2Icon, CheckIcon, ChevronDownIcon } from "lucide-react";
+import {
+  GlobeIcon,
+  LockIcon,
+  Link2Icon,
+  CheckIcon,
+  ChevronDownIcon,
+  ExternalLinkIcon,
+} from "lucide-react";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -562,15 +569,31 @@ export function DriveAccess({
         </>
       )}
 
-      {sharedRoomId && self?.id ? (
-        <Button
-          variant="ghost-destructive"
-          size="xs"
-          disabled={driveBusy}
-          onClick={() => void remove()}
-        >
-          {owner ? gt`Delete shared folder` : gt`Leave`}
-        </Button>
+      {sharedRoomId ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {self?.id ? (
+            <Button
+              variant="ghost-destructive"
+              size="xs"
+              disabled={driveBusy}
+              onClick={() => void remove()}
+            >
+              {owner ? gt`Delete shared folder` : gt`Leave`}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={driveBusy}
+            data-testid="share-open-in-drive-btn"
+            onClick={() => void roomRequest({ action: "files", room: sharedRoomId })}
+          >
+            <ExternalLinkIcon className="mr-1 size-3" aria-hidden />
+            {gt`Open in Drive`}
+          </Button>
+        </div>
       ) : null}
       {driveError ? (
         <p role="alert" className="text-2xs text-destructive">

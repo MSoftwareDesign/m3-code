@@ -25,6 +25,53 @@ type Item = {
   appProperties?: { m3Room?: string; m3Kind?: string; m3Side?: string; m3Output?: string };
 };
 const valid = (id: string) => /^[-_a-zA-Z0-9]+$/.test(id);
+function attachmentCategoryFolder(name: string, mimeType?: string): string {
+  const mime = (mimeType ?? "").toLowerCase();
+  const ext = NodePath.extname(name).toLowerCase();
+  if (
+    mime.startsWith("image/") ||
+    [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".heif", ".svg", ".bmp", ".avif"].includes(
+      ext,
+    )
+  ) {
+    return "Images";
+  }
+  if (
+    mime.startsWith("video/") ||
+    [".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"].includes(ext)
+  ) {
+    return "Videos";
+  }
+  if (
+    mime.startsWith("audio/") ||
+    [".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".opus"].includes(ext)
+  ) {
+    return "Audio";
+  }
+  if (
+    mime === "application/pdf" ||
+    mime === "text/html" ||
+    mime.startsWith("text/") ||
+    [
+      ".pdf",
+      ".doc",
+      ".docx",
+      ".xls",
+      ".xlsx",
+      ".ppt",
+      ".pptx",
+      ".csv",
+      ".md",
+      ".txt",
+      ".html",
+      ".htm",
+      ".rtf",
+    ].includes(ext)
+  ) {
+    return "Documents";
+  }
+  return "Files";
+}
 async function list(fetchDrive: typeof driveFetch, trash = false, parent?: string) {
   const result: Item[] = [];
   const q = new URLSearchParams({
@@ -238,8 +285,10 @@ export class DriveRooms {
     return ((await result.json()) as { id: string }).id;
   }
   private historyFolders = new Map<string, string>();
+  private mediaFolders = new Map<string, string>();
   private updateHistory() {
     this.historyFolders.clear();
+    this.mediaFolders.clear();
     for (const f of this.items) {
       const room = f.appProperties?.m3Room;
       if (
@@ -250,6 +299,14 @@ export class DriveRooms {
         f.parents[0] === this.folder(room)
       )
         this.historyFolders.set(f.id, room);
+      if (
+        room &&
+        f.mimeType === folderType &&
+        f.appProperties?.m3Kind === "media" &&
+        f.parents?.[0] &&
+        f.parents[0] === this.folder(room)
+      )
+        this.mediaFolders.set(f.id, room);
     }
     const roots = new Map(this.historyFolders);
     for (const f of this.items) {
@@ -264,12 +321,45 @@ export class DriveRooms {
         this.historyFolders.set(f.id, room);
     }
   }
+  private async attachmentFolder(
+    parent: string,
+    room: string,
+    name: string,
+    mimeType?: string,
+  ): Promise<string> {
+    const category = attachmentCategoryFolder(name, mimeType);
+    const existing = this.items.find(
+      (f) =>
+        f.parents?.[0] === parent &&
+        f.mimeType === folderType &&
+        f.appProperties?.m3Kind === "media" &&
+        f.appProperties.m3Room === room &&
+        f.name === category,
+    );
+    if (existing) return existing.id;
+    const response = await this.fetchDrive(root + "?fields=id", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: category,
+        mimeType: folderType,
+        parents: [parent],
+        appProperties: metadata(room, "media"),
+      }),
+    });
+    const { id } = (await response.json()) as { id: string };
+    if (!valid(id)) throw new Error();
+    this.mediaFolders.set(id, room);
+    return id;
+  }
   private belongs(file: Item) {
     const room = file.appProperties?.m3Room;
     return (
       !!room &&
       !!file.parents?.[0] &&
       (file.parents[0] === this.folder(room) ||
+        (file.appProperties?.m3Kind === "attachment" &&
+          this.mediaFolders.get(file.parents[0]) === room) ||
         (file.appProperties?.m3Kind === "entry" &&
           this.historyFolders.get(file.parents[0]) === room))
     );
@@ -289,7 +379,7 @@ export class DriveRooms {
     }
     if ((input.action !== "sync" && input.action !== "stage") || performance.now() >= this.next) {
       await this.refresh();
-      this.next = performance.now() + 1500;
+      this.next = performance.now() + 600;
     }
     const base = { folder, driveEmail: email };
     const readPermissions = async (parent: string) => {
@@ -705,6 +795,19 @@ export class DriveRooms {
           encoded,
         );
       }
+      if (entry.kind === "rename" && entry.chat === entry.room && entry.text.trim()) {
+        const cleanFolderName =
+          "M3 · " +
+          entry.text
+            .replace(/[\\/:*?"<>|\x00-\x1f]/g, " ")
+            .trim()
+            .slice(0, 180);
+        await this.fetchDrive(root + "/" + parent + "?supportsAllDrives=true", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: cleanFolderName }),
+        }).catch(() => undefined);
+      }
       this.next = 0;
       await this.refresh();
     }
@@ -743,7 +846,7 @@ export class DriveRooms {
             prior ??
             (await upload(
               this.fetchDrive,
-              parent,
+              await this.attachmentFolder(parent, input.room, name),
               input.room,
               name,
               "attachment",
@@ -778,11 +881,12 @@ export class DriveRooms {
             throw DriveError.fromMessage("Choose a regular file up to 25 MB.");
           const bytes = await NodeFSP.readFile(path);
           if (bytes.length > maxFile) throw DriveError.fromMessage("File too large.");
+          const baseName = NodePath.basename(path);
           await upload(
             this.fetchDrive,
-            parent,
+            await this.attachmentFolder(parent, input.room, baseName),
             input.room,
-            NodePath.basename(path),
+            baseName,
             "attachment",
             bytes,
           );
@@ -798,7 +902,7 @@ export class DriveRooms {
             .slice(0, 180) || "file";
         const created = await upload(
           this.fetchDrive,
-          parent,
+          await this.attachmentFolder(parent, input.room, safeName, input.mimeType),
           input.room,
           safeName,
           "attachment",
@@ -815,7 +919,8 @@ export class DriveRooms {
           (f) =>
             f.id === input.file &&
             f.appProperties?.m3Room === input.room &&
-            f.parents?.[0] === parent &&
+            (f.parents?.[0] === parent ||
+              (f.parents?.[0] ? this.mediaFolders.get(f.parents[0]) === input.room : false)) &&
             f.appProperties?.m3Kind === "attachment",
         );
         if (!file) throw DriveError.fromMessage("File unavailable.");
@@ -887,8 +992,16 @@ export class DriveRooms {
         entry.room === room &&
         entry.id + ".json" === file.name &&
         (entry.kind === "invite" ? entry.id === room : entry.id !== room)
-      )
+      ) {
+        if (entry.kind === "invite") {
+          const folderItem = this.items.find((f) => f.id === this.folder(room));
+          const driveTitle = folderItem?.name.replace(/^M3\s*·\s*/i, "").trim();
+          if (driveTitle && driveTitle.toLowerCase() !== entry.text.trim().toLowerCase()) {
+            entry = { ...entry, text: driveTitle.slice(0, 200) };
+          }
+        }
         cache.set(key, entry);
+      }
     }
     this.cache = cache;
     this.fingerprint = fingerprint;

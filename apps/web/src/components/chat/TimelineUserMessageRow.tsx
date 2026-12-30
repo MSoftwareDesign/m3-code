@@ -1109,15 +1109,25 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           BUBBLE_CHIP_CLASS_NAME,
           userMessage.attribution === "guest"
             ? guestBubbleClassName(false)
-            : groupMeta && !groupMeta.isSelf && !mediaOnly && !fileCardsOnly && !audioOnly
-              ? "border border-border/70 bg-card text-foreground"
+            : groupMeta && !mediaOnly && !fileCardsOnly && !audioOnly
+              ? groupMeta.isSelf
+                ? "border border-border/70 bg-message text-message-foreground"
+                : "border border-border/70 bg-card text-foreground"
               : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
           !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
           folded && expanded && "w-full",
         )}
         style={
-          groupMeta && !groupMeta.isSelf && !mediaOnly && !fileCardsOnly && !audioOnly
-            ? { borderColor: `color-mix(in srgb, ${groupMeta.colorHex} 35%, var(--border))` }
+          groupMeta && !mediaOnly && !fileCardsOnly && !audioOnly
+            ? groupMeta.isSelf
+              ? {
+                  backgroundColor: `color-mix(in srgb, ${groupMeta.colorHex} 14%, var(--message))`,
+                  borderColor: `color-mix(in srgb, ${groupMeta.colorHex} 34%, var(--border))`,
+                }
+              : {
+                  backgroundColor: `color-mix(in srgb, ${groupMeta.colorHex} 9%, var(--card))`,
+                  borderColor: `color-mix(in srgb, ${groupMeta.colorHex} 38%, var(--border))`,
+                }
             : undefined
         }
         data-user-message-bubble=""

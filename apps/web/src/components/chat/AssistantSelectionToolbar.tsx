@@ -6,8 +6,16 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { MessagesSquareIcon, ReplyIcon, Volume2Icon } from "lucide-react";
-import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { MessagesSquareIcon, MessageSquareTextIcon, ReplyIcon, Volume2Icon } from "lucide-react";
+import {
+  use,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import {
@@ -24,6 +32,9 @@ import {
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { toastManager } from "../ui/toast";
+import { GroupContext } from "../rooms/groupChat";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 
@@ -55,6 +66,10 @@ export function AssistantSelectionToolbar({
     >;
     sourceAnchor: AssistantCitationSourceAnchor;
   } | null>(null);
+  const [commenting, setCommenting] = useState(false);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [postingComment, setPostingComment] = useState(false);
+  const group = useContext(GroupContext);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
@@ -224,7 +239,22 @@ export function AssistantSelectionToolbar({
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
+    setCommenting(false);
+    setCommentDraft("");
     setSelection(null);
+  };
+  const submitComment = async () => {
+    if (!group?.postNote || !commentDraft.trim() || postingComment) return;
+    setPostingComment(true);
+    try {
+      await group.postNote(commentDraft, selection.citation.text);
+      view.getSelection()?.removeAllRanges();
+      dismiss();
+    } catch {
+      toastManager.add({ type: "error", title: gt`Could not post comment.` });
+    } finally {
+      setPostingComment(false);
+    }
   };
   const cite = () => {
     if (tooLong || !onCite?.(selection.citation, selection.sourceAnchor)) return false;
@@ -245,14 +275,17 @@ export function AssistantSelectionToolbar({
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  const canComment = Boolean(group?.postNote);
+  if (!onCite && !onAskInSideChat && !readable && !canComment) return null;
   return createPortal(
     <div
       ref={toolbarRef}
       role="toolbar"
       aria-label={gt`Selection actions`}
       className="fixed z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-      onPointerDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        if (!commenting) event.preventDefault();
+      }}
       onKeyDown={(event) => {
         event.stopPropagation();
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -261,33 +294,83 @@ export function AssistantSelectionToolbar({
         }
       }}
     >
-      {onCite ? (
-        <Button
-          ref={citeButtonRef}
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={tooLong}
-          data-assistant-cite-action={hiddenThread ? undefined : tooLong ? "disabled" : "enabled"}
-          aria-label={tooLong ? gt`Shorten selection` : gt`Reply to selection`}
-          onClick={cite}
-        >
-          <ReplyIcon aria-hidden="true" />
-          {tooLong ? gt`Shorten selection` : gt({ context: "verb, button" })`Reply`}
-        </Button>
-      ) : null}
-      {onAskInSideChat ? (
-        <Button type="button" size="sm" variant="ghost" disabled={tooLong} onClick={askInSideChat}>
-          <MessagesSquareIcon aria-hidden="true" />
-          {gt`Ask in side chat`}
-        </Button>
-      ) : null}
-      {readable ? (
-        <Button type="button" size="sm" variant="ghost" onClick={read}>
-          <Volume2Icon aria-hidden="true" />
-          {gt`Read from here`}
-        </Button>
-      ) : null}
+      {commenting ? (
+        <div className="flex items-center gap-1.5 px-1 py-0.5">
+          <Input
+            autoFocus
+            aria-label={gt`Comment on selection`}
+            placeholder={gt`Add a comment (no AI)…`}
+            value={commentDraft}
+            maxLength={1000}
+            className="h-7 w-56 text-xs"
+            onChange={(e) => setCommentDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && commentDraft.trim()) {
+                e.preventDefault();
+                void submitComment();
+              }
+            }}
+          />
+          <Button
+            type="button"
+            size="xs"
+            disabled={!commentDraft.trim() || postingComment}
+            onClick={() => void submitComment()}
+          >
+            {postingComment ? gt`Posting…` : gt`Comment`}
+          </Button>
+        </div>
+      ) : (
+        <>
+          {onCite ? (
+            <Button
+              ref={citeButtonRef}
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={tooLong}
+              data-assistant-cite-action={
+                hiddenThread ? undefined : tooLong ? "disabled" : "enabled"
+              }
+              aria-label={tooLong ? gt`Shorten selection` : gt`Reply to selection`}
+              onClick={cite}
+            >
+              <ReplyIcon aria-hidden="true" />
+              {tooLong ? gt`Shorten selection` : gt({ context: "verb, button" })`Reply`}
+            </Button>
+          ) : null}
+          {canComment ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={tooLong}
+              onClick={() => setCommenting(true)}
+            >
+              <MessageSquareTextIcon aria-hidden="true" />
+              {gt`Comment`}
+            </Button>
+          ) : null}
+          {onAskInSideChat ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={tooLong}
+              onClick={askInSideChat}
+            >
+              <MessagesSquareIcon aria-hidden="true" />
+              {gt`Ask in side chat`}
+            </Button>
+          ) : null}
+          {readable ? (
+            <Button type="button" size="sm" variant="ghost" onClick={read}>
+              <Volume2Icon aria-hidden="true" />
+              {gt`Read from here`}
+            </Button>
+          ) : null}
+        </>
+      )}
     </div>,
     portalContainer ?? document.body,
   );

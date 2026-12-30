@@ -1939,6 +1939,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
+            {inFolder && !outline && jumpHintLabel ? (
+              <span className="pointer-events-none absolute start-1.5 top-1/2 -translate-y-1/2">
+                <JumpHintBadge label={jumpHintLabel} />
+              </span>
+            ) : null}
             {outline ? projectFavicon : null}
             {draftIndicator}
             {threadRenameIcon}
@@ -1968,7 +1973,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   "relative ml-auto flex h-6 shrink-0 items-center justify-end",
                   !outline && "min-w-8",
                   props.sweepAction !== null && "hidden",
-                  jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
+                  jumpHintLabel && (!inFolder || outline) && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
               >
                 <span
@@ -2125,7 +2130,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                   </span>
                 )}
-                {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
+                {jumpHintLabel && (!inFolder || outline) ? (
+                  <JumpHintBadge label={jumpHintLabel} />
+                ) : null}
               </span>
             )}
             {props.sweepAction !== null ? dragDestination : null}

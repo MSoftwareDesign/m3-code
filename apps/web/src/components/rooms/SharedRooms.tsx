@@ -24,6 +24,7 @@ import {
   ChevronDownIcon,
   CopyIcon,
   MessageSquarePlusIcon,
+  MessageSquareTextIcon,
   PencilIcon,
   ShareIcon,
   UnlockIcon,
@@ -453,7 +454,11 @@ export function SharedRooms() {
     const schedule = () => {
       if (stop || !useRooms.getState().folder) return;
       if (timer !== undefined) clearTimeout(timer);
-      timer = setTimeout(poll, document.hidden ? 15000 : 2000);
+      const viewingShared =
+        window.location.hash.includes("/shared/") ||
+        window.location.pathname.startsWith("/shared/");
+      const delay = document.hidden ? 15000 : viewingShared ? 850 : 4000;
+      timer = setTimeout(poll, delay);
     };
     async function poll() {
       if (stop || inFlight) return;
@@ -507,7 +512,7 @@ export function SharedRooms() {
 
     const remoteMessages = state.entries.filter(
       (e) =>
-        (e.kind === "question" || e.kind === "reply") &&
+        (e.kind === "question" || e.kind === "reply" || e.kind === "message") &&
         !e.streaming &&
         !e.deleted &&
         e.participant !== state.participantId &&
@@ -1107,6 +1112,32 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
       params: buildThreadRouteParams(threadRef),
     });
   }
+  const [noteMenuOpen, setNoteMenuOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [postingNote, setPostingNote] = useState(false);
+  const postNote = async (text: string, quote?: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const cleanQuote = quote?.replace(/\s+/g, " ").trim().slice(0, 280);
+    const body = cleanQuote ? `> ${cleanQuote}\n\n${trimmed}` : trimmed;
+    await roomRequest({
+      action: "write",
+      entry: createEntry(room.id, chat, "message", body),
+    });
+  };
+  const submitHeaderNote = async () => {
+    if (!noteDraft.trim() || postingNote) return;
+    setPostingNote(true);
+    try {
+      await postNote(noteDraft);
+      setNoteDraft("");
+      setNoteMenuOpen(false);
+    } catch {
+      toastManager.add({ type: "error", title: gt`Could not send note.` });
+    } finally {
+      setPostingNote(false);
+    }
+  };
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="@container border-b">
@@ -1277,6 +1308,64 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             );
           })}
         </div>
+        <Popover
+          open={noteMenuOpen}
+          onOpenChange={(open) => {
+            setNoteMenuOpen(open);
+            if (open) setNoteDraft("");
+          }}
+        >
+          <SharedTooltipTrigger
+            render={
+              <PopoverTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label={gt`Send note without AI`}
+                    data-testid="shared-chat-note-button"
+                    className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
+                  />
+                }
+              />
+            }
+            label={gt`Send a note to people (no AI reply)`}
+          >
+            <MessageSquareTextIcon aria-hidden className="size-4" />
+          </SharedTooltipTrigger>
+          <PopoverPopup align="end" className="w-80">
+            <div className="space-y-2.5 text-xs">
+              <div className="font-medium text-foreground">{gt`Message people (no AI)`}</div>
+              <Input
+                autoFocus
+                aria-label={gt`Note message`}
+                placeholder={gt`Write a note for collaborators…`}
+                value={noteDraft}
+                maxLength={2000}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && noteDraft.trim()) {
+                    e.preventDefault();
+                    void submitHeaderNote();
+                  }
+                }}
+              />
+              <div className="flex justify-end gap-1.5">
+                <Button size="xs" variant="ghost" onClick={() => setNoteMenuOpen(false)}>
+                  {gt`Cancel`}
+                </Button>
+                <Button
+                  size="xs"
+                  disabled={!noteDraft.trim() || postingNote}
+                  onClick={() => void submitHeaderNote()}
+                >
+                  {postingNote ? gt`Sending…` : gt`Send note`}
+                </Button>
+              </div>
+            </div>
+          </PopoverPopup>
+        </Popover>
         {ref ? (
           <SharedTooltipTrigger
             render={
@@ -1416,6 +1505,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             sent: (id, prompt, model, files) => {
               queueGroupTurn(room.id, chat, local, id, prompt, model, files);
             },
+            postNote,
           }}
         >
           <div className="flex min-h-0 flex-1 flex-col">

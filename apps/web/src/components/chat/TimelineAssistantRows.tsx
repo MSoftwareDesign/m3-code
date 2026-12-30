@@ -73,7 +73,18 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
 
   return (
     <>
-      <div className="relative min-w-0 px-1 py-0.5">
+      <div
+        className={
+          groupMeta
+            ? "relative min-w-0 border-l-2 py-0.5 pr-1 pl-3"
+            : "relative min-w-0 px-1 py-0.5"
+        }
+        style={
+          groupMeta
+            ? { borderLeftColor: `color-mix(in srgb, ${groupMeta.colorHex} 50%, transparent)` }
+            : undefined
+        }
+      >
         <MessageAuthorHeading>{APP_BASE_NAME}</MessageAuthorHeading>
         <div
           data-thread-find-text="true"

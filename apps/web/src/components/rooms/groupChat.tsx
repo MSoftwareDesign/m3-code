@@ -2,7 +2,14 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { MessageId, type EnvironmentId, type ThreadId, type RoomEntry } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
-import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import {
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+  PencilIcon,
+  SparklesIcon,
+  Trash2Icon,
+} from "lucide-react";
 import { useEnvironmentThread } from "~/state/threads";
 import type { TimelineEntry } from "~/session-logic";
 import { randomUUID } from "~/lib/utils";
@@ -58,6 +65,7 @@ type Group = {
   rows: readonly RoomEntry[];
   context: string;
   sent: (id: string, text: string, model: string, files?: readonly File[]) => void;
+  postNote?: (text: string, quote?: string) => Promise<void>;
 };
 export const GroupContext = createContext<Group | null>(null);
 
@@ -259,20 +267,57 @@ export function GroupMessageAttribution({
         </div>
       ) : null}
       <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-2xs leading-none">
+        {meta.isAssistant ? (
+          <span
+            aria-hidden="true"
+            className="relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-[5px] border"
+            style={{
+              borderColor: `color-mix(in srgb, ${meta.colorHex} 50%, var(--border))`,
+              backgroundColor: `color-mix(in srgb, ${meta.colorHex} 16%, transparent)`,
+              color: `color-mix(in srgb, ${meta.colorHex} 75%, var(--foreground))`,
+            }}
+          >
+            <SparklesIcon className="size-2.5" />
+            <span
+              className="absolute -right-1 -bottom-1 inline-flex size-2.5 items-center justify-center rounded-full text-[7px] font-bold text-white ring-1 ring-background"
+              style={{ backgroundColor: `color-mix(in srgb, ${meta.colorHex} 82%, black)` }}
+            >
+              {initial}
+            </span>
+          </span>
+        ) : (
+          <span
+            aria-hidden="true"
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white"
+            style={{ backgroundColor: `color-mix(in srgb, ${meta.colorHex} 78%, black)` }}
+          >
+            {initial}
+          </span>
+        )}
         <span
-          aria-hidden="true"
-          className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white"
-          style={{ backgroundColor: `color-mix(in srgb, ${meta.colorHex} 78%, black)` }}
-        >
-          {initial}
-        </span>
-        <span
-          className="min-w-0 max-w-64 truncate font-medium"
+          className="min-w-0 max-w-52 truncate font-medium"
           style={{ color: `color-mix(in srgb, ${meta.colorHex} 45%, var(--foreground))` }}
           title={meta.model || undefined}
         >
-          {label}
+          {meta.isAssistant ? `${meta.author}'s AI` : label}
         </span>
+        {meta.isAssistant && cleanModel ? (
+          <span
+            className="max-w-36 truncate rounded-md border px-1.5 py-0.5 font-mono text-3xs leading-none text-muted-foreground"
+            style={{
+              borderColor: `color-mix(in srgb, ${meta.colorHex} 32%, var(--border))`,
+              backgroundColor: `color-mix(in srgb, ${meta.colorHex} 8%, transparent)`,
+            }}
+            title={meta.model}
+          >
+            {cleanModel}
+          </span>
+        ) : null}
+        {!meta.isAssistant && meta.entry?.kind === "message" ? (
+          <span className="rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 text-3xs leading-none text-muted-foreground">
+            {gt`Note`}
+          </span>
+        ) : null}
         {meta.streaming ? (
           <span className="text-3xs font-medium text-primary">{gt`Streaming…`}</span>
         ) : null}
