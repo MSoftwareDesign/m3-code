@@ -10,7 +10,12 @@ import { useThreadPopout, revealThreadPopout } from "~/threadPopoutStore";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { PoppedOutThreadState } from "../ThreadPopoutHost";
 
-import { GroupContext, GroupTransfers, queueGroupTurn } from "./groupChat";
+import {
+  GroupContext,
+  GroupTransfers,
+  queueGroupTurn,
+  SharedCommentHighlighter,
+} from "./groupChat";
 import { useQuietThreadShell } from "~/state/entities";
 import { ComposerHandleContext } from "~/composerHandleContext";
 
@@ -1155,71 +1160,149 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
       setPostingNote(false);
     }
   };
-  return (
+  const sharedHeaderContent = (
     <>
-      <WorkspacePageHeader electron={isElectron} className="@container border-b">
-        <UsersIcon className="size-4 shrink-0 text-primary" />
+      <UsersIcon className="size-4 shrink-0 text-primary" />
+      <SharedTooltipTrigger
+        render={
+          <span className="hidden min-w-0 max-w-28 shrink truncate text-sm text-muted-foreground @[38rem]:inline" />
+        }
+        label={room.text}
+      >
+        {room.text}
+      </SharedTooltipTrigger>
+      <span className="hidden shrink-0 text-muted-foreground @[38rem]:inline">/</span>
+      <Menu>
+        <MenuTrigger
+          render={
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-label={gt`Shared chat`}
+              data-testid="shared-chat-switcher-trigger"
+              className="no-drag min-w-0 max-w-44 shrink gap-1 px-1.5 text-sm font-medium text-foreground"
+            />
+          }
+        >
+          <span className="truncate">{row.title}</span>
+          <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" aria-hidden />
+        </MenuTrigger>
+        <MenuPopup align="start" sideOffset={6} className="min-w-52">
+          {room.chats!.map((c) => (
+            <MenuItem key={c.id} onClick={() => openChat(room.id, c.id)}>
+              <span className="min-w-0 flex-1 truncate">{c.title}</span>
+              {c.id === chat ? (
+                <CheckIcon className="ms-2 size-3.5 shrink-0 text-primary" aria-hidden />
+              ) : null}
+            </MenuItem>
+          ))}
+          {sideChatList.length > 0 ? <MenuSeparator /> : null}
+          {sideChatList.map((sc) => (
+            <MenuItem key={sc.id} onClick={() => openChat(room.id, sc.id)}>
+              <span className="min-w-0 flex-1 truncate">{"↳ " + sc.text}</span>
+              {sc.id === chat ? (
+                <CheckIcon className="ms-2 size-3.5 shrink-0 text-primary" aria-hidden />
+              ) : null}
+            </MenuItem>
+          ))}
+          {privateSides.length > 0 ? <MenuSeparator /> : null}
+          {privateSides.map((side) => (
+            <MenuItem
+              key={side.thread}
+              onClick={() =>
+                void router.navigate({
+                  to: "/$environmentId/$threadId",
+                  params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
+                })
+              }
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {side.title} · {gt`Only me`}
+              </span>
+            </MenuItem>
+          ))}
+        </MenuPopup>
+      </Menu>
+      <div className="ms-auto hidden min-w-0 shrink items-center gap-1.5 overflow-hidden @[30rem]:flex">
+        {[...participants.values()].map((person) => {
+          const hex =
+            person.isSelf && s.colors[room.id]?.[person.key] === undefined
+              ? "var(--primary)"
+              : resolveParticipantHex(s.colors, room.id, person.key, person.preferredColor);
+          const initial = (person.author.trim().charAt(0) || "?").toUpperCase();
+          const displayName = person.isSelf ? gt`You` : person.author;
+          const modelLabel = person.model ? formatSharedModelLabel(person.model) : "";
+          const tooltipLabel = modelLabel ? `${displayName} · ${modelLabel}` : displayName;
+          return (
+            <SharedTooltipTrigger
+              key={person.key}
+              render={
+                <span
+                  className="no-drag flex shrink-0 items-center gap-1.5 rounded-full border bg-muted/40 p-0.5 text-xs transition-all duration-150 @[36rem]:px-2 @[36rem]:py-0.5"
+                  style={{ borderColor: `color-mix(in srgb, ${hex} 35%, var(--border))` }}
+                />
+              }
+              label={tooltipLabel}
+            >
+              <span
+                aria-hidden="true"
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white @[36rem]:size-4"
+                style={{ backgroundColor: `color-mix(in srgb, ${hex} 78%, black)` }}
+              >
+                {initial}
+              </span>
+              <span
+                className="hidden max-w-20 truncate font-medium @[36rem]:inline"
+                style={{ color: `color-mix(in srgb, ${hex} 45%, var(--foreground))` }}
+              >
+                {displayName}
+              </span>
+              {modelLabel ? (
+                <span className="hidden max-w-24 truncate text-muted-foreground @[48rem]:inline">
+                  {modelLabel}
+                </span>
+              ) : null}
+            </SharedTooltipTrigger>
+          );
+        })}
+      </div>
+      {/* Consistent order matching regular chats: Lock/Unlock → Share → Side chat → Note */}
+      <div className="ms-auto flex shrink-0 items-center gap-1 @[30rem]:ms-0">
         <SharedTooltipTrigger
           render={
-            <span className="hidden min-w-0 max-w-32 shrink truncate text-sm text-muted-foreground @[34rem]:inline" />
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label={gt`Make a private local copy`}
+              data-testid="shared-chat-lock-copy-button"
+              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={() => openCopyModal("lock")}
+            />
           }
-          label={room.text}
+          label={gt`Switch to Private Mode by making an unshared local copy on this Mac`}
         >
-          {room.text}
+          <UnlockIcon aria-hidden className="size-4" />
         </SharedTooltipTrigger>
-        <span className="hidden shrink-0 text-muted-foreground @[34rem]:inline">/</span>
-        <Menu>
-          <MenuTrigger
+        {ref ? (
+          <SharedTooltipTrigger
             render={
               <Button
-                type="button"
-                size="xs"
+                size="icon"
                 variant="ghost"
-                aria-label={gt`Shared chat`}
-                data-testid="shared-chat-switcher-trigger"
-                className="min-w-0 max-w-48 shrink gap-1 px-1.5 text-sm font-medium text-foreground"
+                aria-label={gt`Share chat`}
+                data-testid="shared-chat-share-button"
+                className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
+                onClick={() =>
+                  openRooms({ page: "share", project: member.project, room: room.id, chat })
+                }
               />
             }
+            label={gt`Share with others by email or link`}
           >
-            <span className="truncate">{row.title}</span>
-            <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" aria-hidden />
-          </MenuTrigger>
-          <MenuPopup align="start" sideOffset={6} className="min-w-52">
-            {room.chats!.map((c) => (
-              <MenuItem key={c.id} onClick={() => openChat(room.id, c.id)}>
-                <span className="min-w-0 flex-1 truncate">{c.title}</span>
-                {c.id === chat ? (
-                  <CheckIcon className="ms-2 size-3.5 shrink-0 text-primary" aria-hidden />
-                ) : null}
-              </MenuItem>
-            ))}
-            {sideChatList.length > 0 ? <MenuSeparator /> : null}
-            {sideChatList.map((sc) => (
-              <MenuItem key={sc.id} onClick={() => openChat(room.id, sc.id)}>
-                <span className="min-w-0 flex-1 truncate">{"↳ " + sc.text}</span>
-                {sc.id === chat ? (
-                  <CheckIcon className="ms-2 size-3.5 shrink-0 text-primary" aria-hidden />
-                ) : null}
-              </MenuItem>
-            ))}
-            {privateSides.length > 0 ? <MenuSeparator /> : null}
-            {privateSides.map((side) => (
-              <MenuItem
-                key={side.thread}
-                onClick={() =>
-                  void router.navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
-                  })
-                }
-              >
-                <span className="min-w-0 flex-1 truncate">
-                  {side.title} · {gt`Only me`}
-                </span>
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
+            <ShareIcon aria-hidden className="size-4" />
+          </SharedTooltipTrigger>
+        ) : null}
         <Popover
           open={sideMenuOpen}
           onOpenChange={(open) => {
@@ -1236,18 +1319,19 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                 render={
                   <Button
                     type="button"
-                    size="icon-sm"
+                    size="icon"
                     variant="ghost"
                     aria-label={gt`New side chat`}
+                    className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
                   />
                 }
               />
             }
             label={gt`New side chat`}
           >
-            <MessageSquarePlusIcon className="size-4" />
+            <MessageSquarePlusIcon aria-hidden className="size-4" />
           </SharedTooltipTrigger>
-          <PopoverPopup align="start" className="w-80">
+          <PopoverPopup align="end" className="w-80">
             <div className="space-y-2.5 text-xs">
               <div className="font-medium text-foreground">{gt`New side chat`}</div>
               <Input
@@ -1284,49 +1368,6 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             </div>
           </PopoverPopup>
         </Popover>
-        <div className="ms-auto flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
-          {[...participants.values()].map((person) => {
-            const hex =
-              person.isSelf && s.colors[room.id]?.[person.key] === undefined
-                ? "var(--primary)"
-                : resolveParticipantHex(s.colors, room.id, person.key, person.preferredColor);
-            const initial = (person.author.trim().charAt(0) || "?").toUpperCase();
-            const displayName = person.isSelf ? gt`You` : person.author;
-            const modelLabel = person.model ? formatSharedModelLabel(person.model) : "";
-            const tooltipLabel = modelLabel ? `${displayName} · ${modelLabel}` : displayName;
-            return (
-              <SharedTooltipTrigger
-                key={person.key}
-                render={
-                  <span
-                    className="flex shrink-0 items-center gap-1.5 rounded-full border bg-muted/40 p-0.5 text-xs transition-all duration-150 @[30rem]:px-2 @[30rem]:py-0.5"
-                    style={{ borderColor: `color-mix(in srgb, ${hex} 35%, var(--border))` }}
-                  />
-                }
-                label={tooltipLabel}
-              >
-                <span
-                  aria-hidden="true"
-                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white @[30rem]:size-4"
-                  style={{ backgroundColor: `color-mix(in srgb, ${hex} 78%, black)` }}
-                >
-                  {initial}
-                </span>
-                <span
-                  className="hidden max-w-20 truncate font-medium @[30rem]:inline"
-                  style={{ color: `color-mix(in srgb, ${hex} 45%, var(--foreground))` }}
-                >
-                  {displayName}
-                </span>
-                {modelLabel ? (
-                  <span className="hidden max-w-28 truncate text-muted-foreground @[44rem]:inline">
-                    {modelLabel}
-                  </span>
-                ) : null}
-              </SharedTooltipTrigger>
-            );
-          })}
-        </div>
         <Popover
           open={noteMenuOpen}
           onOpenChange={(open) => {
@@ -1385,41 +1426,17 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             </div>
           </PopoverPopup>
         </Popover>
-        {ref ? (
-          <SharedTooltipTrigger
-            render={
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label={gt`Share chat`}
-                data-testid="shared-chat-share-button"
-                className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
-                onClick={() =>
-                  openRooms({ page: "share", project: member.project, room: room.id, chat })
-                }
-              />
-            }
-            label={gt`Share with others by email or link`}
-          >
-            <ShareIcon aria-hidden className="size-4" />
-          </SharedTooltipTrigger>
-        ) : null}
-        <SharedTooltipTrigger
-          render={
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={gt`Make a private local copy`}
-              data-testid="shared-chat-lock-copy-button"
-              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
-              onClick={() => openCopyModal("lock")}
-            />
-          }
-          label={gt`Switch to Private Mode by making an unshared local copy on this Mac`}
-        >
-          <UnlockIcon aria-hidden className="size-4" />
-        </SharedTooltipTrigger>
-      </WorkspacePageHeader>
+      </div>
+    </>
+  );
+
+  return (
+    <>
+      {!(local && ref && shell) ? (
+        <WorkspacePageHeader electron={isElectron} className="@container border-b">
+          {sharedHeaderContent}
+        </WorkspacePageHeader>
+      ) : null}
       <Dialog
         open={copyModalMode !== null}
         onOpenChange={(open) => {
@@ -1513,12 +1530,14 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           }}
         >
           <div className="flex min-h-0 flex-1 flex-col">
+            <SharedCommentHighlighter rows={rows} />
             <ComposerHandleContext value={null}>
               <ChatView
                 environmentId={env}
                 threadId={local}
                 routeKind="server"
                 sharedTitle={row.title}
+                sharedHeaderContent={sharedHeaderContent}
               />
             </ComposerHandleContext>
           </div>

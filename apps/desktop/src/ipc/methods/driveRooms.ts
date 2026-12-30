@@ -49,8 +49,59 @@ function attachmentCategoryFolder(name: string, mimeType?: string): string {
     return "Audio";
   }
   if (
-    mime === "application/pdf" ||
+    mime.startsWith("model/") ||
+    [
+      ".stl",
+      ".obj",
+      ".fbx",
+      ".glb",
+      ".gltf",
+      ".blend",
+      ".3mf",
+      ".step",
+      ".stp",
+      ".iges",
+      ".igs",
+      ".usdz",
+      ".usda",
+      ".usdc",
+      ".dae",
+      ".ply",
+      ".scad",
+      ".f3d",
+      ".dwg",
+      ".dxf",
+    ].includes(ext)
+  ) {
+    return "3D Models";
+  }
+  if (
     mime === "text/html" ||
+    mime === "text/css" ||
+    mime === "application/javascript" ||
+    mime === "text/javascript" ||
+    mime === "application/json" ||
+    [
+      ".html",
+      ".htm",
+      ".css",
+      ".scss",
+      ".js",
+      ".mjs",
+      ".cjs",
+      ".ts",
+      ".tsx",
+      ".jsx",
+      ".json",
+      ".vue",
+      ".svelte",
+      ".astro",
+    ].includes(ext)
+  ) {
+    return "Web & Code";
+  }
+  if (
+    mime === "application/pdf" ||
     mime.startsWith("text/") ||
     [
       ".pdf",
@@ -63,8 +114,6 @@ function attachmentCategoryFolder(name: string, mimeType?: string): string {
       ".csv",
       ".md",
       ".txt",
-      ".html",
-      ".htm",
       ".rtf",
     ].includes(ext)
   ) {

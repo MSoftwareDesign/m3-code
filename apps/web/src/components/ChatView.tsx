@@ -529,6 +529,7 @@ type ChatViewProps =
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       sharedTitle?: string;
+      sharedHeaderContent?: ReactNode;
       embedded?: SideChatParentPanel;
       routeKind: "server";
       draftId?: never;
@@ -622,6 +623,7 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const sharedTitle = props.routeKind === "server" ? props.sharedTitle : undefined;
+  const sharedHeaderContent = props.routeKind === "server" ? props.sharedHeaderContent : undefined;
   const embedded = parentPanel !== undefined;
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
@@ -4221,7 +4223,7 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded || sharedTitle !== undefined ? null : (
+        {embedded || (sharedTitle !== undefined && sharedHeaderContent === undefined) ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -4246,64 +4248,77 @@ export default function ChatView(props: ChatViewProps) {
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
-            <ChatHeader
-              activeThreadEnvironmentId={activeThread.environmentId}
-              activeThreadId={activeThread.id}
-              isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
-              activeThreadLinkOrigin={
-                activeThreadShell?.linkOrigin == null
-                  ? null
-                  : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
-              }
-              activeProject={activeProject ?? null}
-              parentThreadLink={headerParentThreadLink}
-              onOpenThread={onOpenRelatedThreadStable}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
-              isSideChat={activeThread?.lineage.sideChat === true}
-              // A pop-out is pinned to its thread, so its project is a label there.
-              {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-              {...(activeDraftLogicalProjectKey
-                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                : {})}
-              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-              trailingAction={
-                (isServerThread && activeThread?.id) ||
-                (sideChat.available && !sideChatDisabledReason) ? (
-                  <div className="flex shrink-0 items-center gap-1">
-                    {isServerThread && activeThread?.id ? (
-                      <>
-                        <PrivateModeHeaderControl
-                          isPrivate={isPrivateMode}
-                          onTogglePrivate={handleTogglePrivateModeStable}
-                          onPermanentDelete={handlePermanentDeletePrivateThreadStable}
-                        />
-                        {activeThreadRef ? (
-                          <ShareChatHeaderButton threadRef={activeThreadRef} />
-                        ) : null}
-                      </>
-                    ) : null}
-                    {sideChat.available && !sideChatDisabledReason ? (
-                      <SharedTooltipTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
-                            data-header-icon=""
-                            aria-label={gt`New side chat`}
-                            onClick={openSideChatStable}
+            {sharedHeaderContent !== undefined ? (
+              <div
+                className={cn(
+                  "@container flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden",
+                  inlineRightPanelOwnsTitleBar ? "pr-11" : "pr-32",
+                )}
+              >
+                {sharedHeaderContent}
+              </div>
+            ) : (
+              <ChatHeader
+                activeThreadEnvironmentId={activeThread.environmentId}
+                activeThreadId={activeThread.id}
+                isServerThread={isServerThread}
+                activeThreadTitle={activeThread.title}
+                activeThreadLinkOrigin={
+                  activeThreadShell?.linkOrigin == null
+                    ? null
+                    : (delegatedFromEnvironment?.label ?? activeThreadShell.linkOrigin.label)
+                }
+                activeProject={activeProject ?? null}
+                parentThreadLink={headerParentThreadLink}
+                onOpenThread={onOpenRelatedThreadStable}
+                rightPanelOpen={inlineRightPanelOwnsTitleBar}
+                isSideChat={activeThread?.lineage.sideChat === true}
+                // A pop-out is pinned to its thread, so its project is a label there.
+                {...(poppedOut
+                  ? {}
+                  : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+                {...(activeDraftLogicalProjectKey
+                  ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+                  : {})}
+                {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+                trailingAction={
+                  (isServerThread && activeThread?.id) ||
+                  (sideChat.available && !sideChatDisabledReason) ? (
+                    <div className="flex shrink-0 items-center gap-1">
+                      {isServerThread && activeThread?.id ? (
+                        <>
+                          <PrivateModeHeaderControl
+                            isPrivate={isPrivateMode}
+                            onTogglePrivate={handleTogglePrivateModeStable}
+                            onPermanentDelete={handlePermanentDeletePrivateThreadStable}
                           />
-                        }
-                        label={gt`New side chat`}
-                      >
-                        <MessagesSquare aria-hidden className="size-4" />
-                      </SharedTooltipTrigger>
-                    ) : null}
-                  </div>
-                ) : null
-              }
-            />
+                          {activeThreadRef ? (
+                            <ShareChatHeaderButton threadRef={activeThreadRef} />
+                          ) : null}
+                        </>
+                      ) : null}
+                      {sideChat.available && !sideChatDisabledReason ? (
+                        <SharedTooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
+                              data-header-icon=""
+                              aria-label={gt`New side chat`}
+                              onClick={openSideChatStable}
+                            />
+                          }
+                          label={gt`New side chat`}
+                        >
+                          <MessagesSquare aria-hidden className="size-4" />
+                        </SharedTooltipTrigger>
+                      ) : null}
+                    </div>
+                  ) : null
+                }
+              />
+            )}
           </header>
         )}
         {!embedded && !poppedOut ? (

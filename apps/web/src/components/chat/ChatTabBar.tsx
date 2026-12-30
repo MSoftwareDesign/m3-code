@@ -84,6 +84,7 @@ export function ChatTabBar({
   const roomsEntries = useRooms((state) => state.entries);
   const roomsMemberships = useRooms((state) => state.memberships);
   const roomsIgnored = useRooms((state) => state.ignored);
+  const roomsArchived = useRooms((state) => state.archived);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   const [dragState, setDragState] = useState<{
@@ -182,28 +183,49 @@ export function ChatTabBar({
   // Automatically track any opened server thread in the browser tab bar and keep its title live.
   useEffect(() => {
     if (background || !activeThreadRef) return;
+    const activeShell = threadShells.find(
+      (shell) =>
+        shell.environmentId === activeThreadRef.environmentId &&
+        shell.id === activeThreadRef.threadId,
+    );
+    if (activeShell && (activeShell.deletedAt != null || activeShell.archivedAt != null)) return;
     openTab(activeThreadRef, {
       title: activeThreadTitle ?? undefined,
       projectTitle: activeProjectTitle,
     });
-  }, [activeProjectTitle, activeThreadRef, activeThreadTitle, background, openTab]);
+  }, [activeProjectTitle, activeThreadRef, activeThreadTitle, background, openTab, threadShells]);
 
-  // Automatically close browser tabs whose threads were deleted (moved to Recently Deleted or purged)
-  // so stale ghost tabs never leave the user clicking into an empty screen.
+  // Automatically close browser tabs whose threads were deleted or archived (including shared chats)
+  // so stale ghost tabs never stay open after delete/archive.
   useEffect(() => {
     if (threadShells.length === 0) return;
     const liveKeys = new Set<string>();
     for (const shell of threadShells) {
-      if (shell.deletedAt != null) continue;
+      if (shell.deletedAt != null || shell.archivedAt != null) continue;
       liveKeys.add(scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id)));
+    }
+    const deadSharedThreadIds = new Set<string>();
+    for (const [roomId, membership] of Object.entries(roomsMemberships)) {
+      for (const [chatId, localThreadId] of Object.entries(membership.groupThreads ?? {})) {
+        const sharedKey = `${roomId}:${chatId}`;
+        if (
+          roomsArchived.includes(sharedKey) ||
+          roomsEntries.some((e) => e.room === roomId && e.chat === chatId && e.kind === "delete")
+        ) {
+          deadSharedThreadIds.add(localThreadId);
+        }
+      }
     }
     const currentTabs = useChatTabsStore.getState().tabs;
     for (const tab of currentTabs) {
+      const isDeadShared =
+        tab.environmentId === primaryEnvironmentId && deadSharedThreadIds.has(tab.threadId);
       if (
-        liveKeys.has(tab.key) ||
-        useComposerDraftStore
-          .getState()
-          .getDraftIdByRef(scopeThreadRef(tab.environmentId, tab.threadId))
+        !isDeadShared &&
+        (liveKeys.has(tab.key) ||
+          useComposerDraftStore
+            .getState()
+            .getDraftIdByRef(scopeThreadRef(tab.environmentId, tab.threadId)))
       )
         continue;
       const nextTab = closeTab(tab.key, activeKey);
@@ -211,7 +233,16 @@ export function ChatTabBar({
         onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
       }
     }
-  }, [activeKey, closeTab, onOpenTab, threadShells]);
+  }, [
+    activeKey,
+    closeTab,
+    onOpenTab,
+    primaryEnvironmentId,
+    roomsArchived,
+    roomsEntries,
+    roomsMemberships,
+    threadShells,
+  ]);
 
   // FLIP-animate neighboring tabs smoothly when tab order changes or an incoming pop-out tab
   // hovers into the top tab bar (and keep an actively dragged tab glued to the pointer).

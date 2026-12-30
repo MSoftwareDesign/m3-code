@@ -126,11 +126,11 @@ export function SidebarUpdateReleaseNotes({
                   {releaseNote.intro}
                 </p>
               ) : releaseNote.items.length > 0 ? (
-                <ul className="space-y-1.5 pl-4 text-xs leading-5 text-popover-foreground/90">
+                <ul className="list-outside space-y-1.5 pl-4 text-xs leading-5 text-popover-foreground/90">
                   {keyReleaseNoteItems(releaseNote.items).map(({ item, key }) => {
                     const highlight = /^\*\*([^*]+)\*\* (.+)$/.exec(item);
                     return (
-                      <li className="list-disc break-words" key={key}>
+                      <li className="list-outside list-disc pl-0.5 break-words" key={key}>
                         {highlight ? (
                           <>
                             <strong>{highlight[1]}</strong> {highlight[2]}

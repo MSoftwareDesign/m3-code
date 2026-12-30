@@ -382,15 +382,23 @@ export function SecurityAuditSection({ compact = false }: { readonly compact?: b
 
           return (
             <div key={section.key} className="space-y-1.5">
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-2">
-                  <SectionIcon className="size-3.5 text-muted-foreground" aria-hidden />
-                  <h3 className="text-xs font-semibold text-foreground">{section.title}</h3>
-                  <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                    · {section.description}
+              <div className="flex items-start justify-between gap-2 px-1">
+                <div className="flex min-w-0 items-start gap-2">
+                  <SectionIcon
+                    className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden
+                  />
+                  <h3 className="shrink-0 text-xs font-semibold text-foreground">
+                    {section.title}
+                  </h3>
+                  <span className="hidden min-w-0 items-start gap-1 text-[11px] leading-snug text-muted-foreground sm:inline-flex">
+                    <span aria-hidden className="shrink-0">
+                      ·
+                    </span>
+                    <span>{section.description}</span>
                   </span>
                 </div>
-                <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
+                <span className="shrink-0 text-[11px] font-medium text-muted-foreground tabular-nums">
                   {sectionPassed}/{items.length} protected
                 </span>
               </div>

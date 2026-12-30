@@ -3279,3 +3279,32 @@ code {
     0 0 8px color-mix(in srgb, var(--primary) 65%, transparent);
   color: var(--primary-foreground);
 }
+
+/* Shared chat comment highlights (soft seafoam-teal tint that stays distinct on every theme). */
+::highlight(m3-comment) {
+  background-color: color-mix(in srgb, #2dd4bf 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #14b8a6 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+
+::highlight(m3-comment-focus) {
+  background-color: color-mix(in srgb, #2dd4bf 48%, transparent);
+}
+
+@keyframes m3-comment-jump-flash {
+  0% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, #2dd4bf 65%, transparent);
+    background-color: color-mix(in srgb, #2dd4bf 14%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+    background-color: transparent;
+  }
+}
+
+.m3-comment-jump-flash {
+  border-radius: 0.5rem;
+  animation: m3-comment-jump-flash 1.5s ease-out;
+}

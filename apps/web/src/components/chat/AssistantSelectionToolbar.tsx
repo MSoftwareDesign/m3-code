@@ -67,8 +67,13 @@ export function AssistantSelectionToolbar({
     sourceAnchor: AssistantCitationSourceAnchor;
   } | null>(null);
   const [commenting, setCommenting] = useState(false);
+  const commentingRef = useRef(false);
   const [commentDraft, setCommentDraft] = useState("");
   const [postingComment, setPostingComment] = useState(false);
+  const setCommentingState = (next: boolean) => {
+    commentingRef.current = next;
+    setCommenting(next);
+  };
   const group = useContext(GroupContext);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const citeButtonRef = useRef<HTMLButtonElement>(null);
@@ -138,8 +143,12 @@ export function AssistantSelectionToolbar({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to document selectionchange and keydown to track text selections in the viewport
   useEffect(() => {
     if (!viewport) return;
-    const clear = () => setSelection(null);
+    const clear = () => {
+      if (commentingRef.current) return;
+      setSelection(null);
+    };
     const update = () => {
+      if (commentingRef.current) return;
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -224,12 +233,24 @@ export function AssistantSelectionToolbar({
       onDismiss: clear,
     });
     actionsRef.current = actions;
+    const handleOutsidePointerDown = (event: PointerEvent) => {
+      if (!commentingRef.current) return;
+      const toolbar = toolbarRef.current;
+      if (toolbar && !toolbar.contains(event.target as Node)) {
+        commentingRef.current = false;
+        setCommenting(false);
+        setCommentDraft("");
+        setSelection(null);
+      }
+    };
     // Cite belongs to whichever visible timeline owns the selection; Tab stays foreground-only.
     if (!hiddenThread) view.document.addEventListener("keydown", handleKeyDown, true);
     view.document.addEventListener("selectionchange", actions.selectionChanged);
+    view.document.addEventListener("pointerdown", handleOutsidePointerDown, true);
     return () => {
       view.document.removeEventListener("keydown", handleKeyDown, true);
       view.document.removeEventListener("selectionchange", actions.selectionChanged);
+      view.document.removeEventListener("pointerdown", handleOutsidePointerDown, true);
       actions.dispose();
       actionsRef.current = null;
     };
@@ -239,7 +260,7 @@ export function AssistantSelectionToolbar({
   const tooLong = selection.citation.text.length > ASSISTANT_CITATION_MAX_TEXT_LENGTH;
   const dismiss = () => {
     actionsRef.current?.cancel();
-    setCommenting(false);
+    setCommentingState(false);
     setCommentDraft("");
     setSelection(null);
   };
@@ -314,6 +335,15 @@ export function AssistantSelectionToolbar({
           <Button
             type="button"
             size="xs"
+            variant="ghost"
+            disabled={postingComment}
+            onClick={dismiss}
+          >
+            {gt`Cancel`}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
             disabled={!commentDraft.trim() || postingComment}
             onClick={() => void submitComment()}
           >
@@ -345,7 +375,8 @@ export function AssistantSelectionToolbar({
               size="sm"
               variant="ghost"
               disabled={tooLong}
-              onClick={() => setCommenting(true)}
+              data-testid="assistant-selection-comment-button"
+              onClick={() => setCommentingState(true)}
             >
               <MessageSquareTextIcon aria-hidden="true" />
               {gt`Comment`}

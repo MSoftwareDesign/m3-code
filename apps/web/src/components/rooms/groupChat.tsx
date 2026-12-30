@@ -3,6 +3,7 @@ import { MessageId, type EnvironmentId, type ThreadId, type RoomEntry } from "@t
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
 import {
+  ArrowUpRightIcon,
   CheckIcon,
   CopyIcon,
   DownloadIcon,
@@ -91,6 +92,155 @@ async function uploadTurnFiles(
     uploaded.push({ id: res.uploaded.id, name: res.uploaded.name });
   }
   return uploaded;
+}
+
+export function parseQuotedComment(text: string): { quote: string; body: string } | null {
+  const match = /^>\s+([^\n]+)\n\n([\s\S]+)$/.exec(text.trim());
+  if (!match) return null;
+  const quote = match[1]?.trim() ?? "";
+  const body = match[2]?.trim() ?? "";
+  if (!quote || !body) return null;
+  return { quote, body };
+}
+
+function findQuoteRangesInTimeline(
+  quote: string,
+  excludeEntryId?: string,
+): { ranges: Range[]; element: HTMLElement | null } {
+  const normalizedTarget = quote.replace(/\s+/g, " ").trim().toLowerCase();
+  if (normalizedTarget.length < 2) return { ranges: [], element: null };
+  const sources = Array.from(
+    document.querySelectorAll<HTMLElement>("[data-assistant-citation-source], [data-message-id]"),
+  );
+  const seen = new Set<HTMLElement>();
+  const ranges: Range[] = [];
+  let firstElement: HTMLElement | null = null;
+
+  for (const el of sources) {
+    if (seen.has(el)) continue;
+    seen.add(el);
+    const msgId = el.dataset.assistantCitationSource ?? el.dataset.messageId ?? "";
+    if (excludeEntryId && msgId === `shared-${excludeEntryId}`) continue;
+    // Skip comment quote blocks themselves so we highlight the original passage, not the comment.
+    const rawText = el.textContent ?? "";
+    const normalizedText = rawText.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!normalizedText.includes(normalizedTarget)) continue;
+
+    // Walk text nodes to build exact Range(s) across inline formatting.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes: { node: Text; text: string; start: number }[] = [];
+    let flat = "";
+    let current = walker.nextNode();
+    while (current) {
+      const textNode = current as Text;
+      const parentEl = textNode.parentElement;
+      if (parentEl && !parentEl.closest("blockquote") && textNode.data.length > 0) {
+        nodes.push({ node: textNode, text: textNode.data, start: flat.length });
+        flat += textNode.data;
+      }
+      current = walker.nextNode();
+    }
+    const flatLower = flat.toLowerCase();
+    const matchIdx = flatLower.indexOf(quote.toLowerCase());
+    if (matchIdx >= 0) {
+      const matchEnd = matchIdx + quote.length;
+      const startEntry = nodes.find(
+        (n) => matchIdx >= n.start && matchIdx < n.start + n.text.length,
+      );
+      const endEntry = nodes.find((n) => matchEnd > n.start && matchEnd <= n.start + n.text.length);
+      if (startEntry && endEntry) {
+        const range = document.createRange();
+        range.setStart(startEntry.node, matchIdx - startEntry.start);
+        range.setEnd(endEntry.node, matchEnd - endEntry.start);
+        ranges.push(range);
+        if (!firstElement) firstElement = el;
+        continue;
+      }
+    }
+    // Fallback: whitespace-collapsed match against first matching text node or element.
+    if (!firstElement) firstElement = el;
+  }
+  return { ranges, element: firstElement };
+}
+
+export function jumpToCommentQuote(quote: string, excludeEntryId?: string): boolean {
+  const { ranges, element } = findQuoteRangesInTimeline(quote, excludeEntryId);
+  const firstRange = ranges[0];
+  if (firstRange) {
+    const anchorEl =
+      firstRange.startContainer.nodeType === Node.ELEMENT_NODE
+        ? (firstRange.startContainer as HTMLElement)
+        : firstRange.startContainer.parentElement;
+    anchorEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined") {
+      try {
+        const focus = new Highlight(firstRange);
+        CSS.highlights.set("m3-comment-focus", focus);
+        window.setTimeout(() => {
+          if (CSS.highlights.get("m3-comment-focus") === focus) {
+            CSS.highlights.delete("m3-comment-focus");
+          }
+        }, 1600);
+      } catch {
+        // Ignore unsupported Highlight API edge cases.
+      }
+    }
+  } else if (element) {
+    element.scrollIntoView({ behavior: "smooth", block: "center" });
+  } else {
+    return false;
+  }
+  if (element) {
+    element.classList.remove("m3-comment-jump-flash");
+    void element.offsetWidth;
+    element.classList.add("m3-comment-jump-flash");
+    window.setTimeout(() => element.classList.remove("m3-comment-jump-flash"), 1600);
+  }
+  return true;
+}
+
+export function SharedCommentHighlighter({ rows }: { readonly rows: readonly RoomEntry[] }) {
+  useEffect(() => {
+    if (typeof CSS === "undefined" || !("highlights" in CSS) || typeof Highlight === "undefined") {
+      return;
+    }
+    const quotedComments = rows
+      .filter((r) => r.kind === "message" && r.text)
+      .map((r) => ({ id: r.id, parsed: parseQuotedComment(r.text) }))
+      .filter((item): item is { id: string; parsed: { quote: string; body: string } } =>
+        Boolean(item.parsed),
+      );
+
+    const applyHighlights = () => {
+      if (quotedComments.length === 0) {
+        CSS.highlights.delete("m3-comment");
+        return;
+      }
+      const allRanges: Range[] = [];
+      for (const item of quotedComments) {
+        const { ranges } = findQuoteRangesInTimeline(item.parsed.quote, item.id);
+        allRanges.push(...ranges);
+      }
+      if (allRanges.length > 0) {
+        CSS.highlights.set("m3-comment", new Highlight(...allRanges));
+      } else {
+        CSS.highlights.delete("m3-comment");
+      }
+    };
+
+    applyHighlights();
+    const timer = window.setTimeout(applyHighlights, 300);
+    const observer = new MutationObserver(() => applyHighlights());
+    const main = document.querySelector("[data-chat-column]") ?? document.body;
+    observer.observe(main, { childList: true, subtree: true });
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      CSS.highlights.delete("m3-comment");
+    };
+  }, [rows]);
+
+  return null;
 }
 
 export function useGroupMessageMeta(
@@ -313,11 +463,32 @@ export function GroupMessageAttribution({
             {cleanModel}
           </span>
         ) : null}
-        {!meta.isAssistant && meta.entry?.kind === "message" ? (
-          <span className="rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 text-3xs leading-none text-muted-foreground">
-            {gt`Note`}
-          </span>
-        ) : null}
+        {!meta.isAssistant && meta.entry?.kind === "message"
+          ? (() => {
+              const quoted = parseQuotedComment(meta.text);
+              if (!quoted) {
+                return (
+                  <span className="rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 text-3xs leading-none text-muted-foreground">
+                    {gt`Note`}
+                  </span>
+                );
+              }
+              const snippet =
+                quoted.quote.length > 42 ? `${quoted.quote.slice(0, 41)}…` : quoted.quote;
+              return (
+                <button
+                  type="button"
+                  data-testid="shared-comment-jump-button"
+                  onClick={() => void jumpToCommentQuote(quoted.quote, meta.entry?.id)}
+                  className="inline-flex max-w-52 cursor-pointer items-center gap-1 rounded-full border border-teal-400/35 bg-teal-400/12 px-2 py-0.5 text-3xs leading-none font-medium text-teal-700 transition-colors hover:bg-teal-400/22 dark:text-teal-300"
+                  title={gt`Jump to highlighted passage`}
+                >
+                  <span className="truncate">“{snippet}”</span>
+                  <ArrowUpRightIcon aria-hidden className="size-2.5 shrink-0" />
+                </button>
+              );
+            })()
+          : null}
         {meta.streaming ? (
           <span className="text-3xs font-medium text-primary">{gt`Streaming…`}</span>
         ) : null}

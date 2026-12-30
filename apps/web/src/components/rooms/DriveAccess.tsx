@@ -19,6 +19,71 @@ import { GROUP_COLORS, leaveRoom, roomRequest, setParticipantColor, useRooms } f
 
 type LinkAccessMode = "restricted" | "reader" | "writer";
 
+type KnownCollaborator = {
+  readonly email: string;
+  readonly name: string;
+  readonly photoLink?: string | undefined;
+  readonly lastUsed: number;
+};
+
+const KNOWN_COLLABORATORS_KEY = "m3:known-collaborators:v1";
+
+function readKnownCollaborators(): KnownCollaborator[] {
+  try {
+    const raw = window.localStorage.getItem(KNOWN_COLLABORATORS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is KnownCollaborator =>
+          Boolean(item) &&
+          typeof item.email === "string" &&
+          item.email.includes("@") &&
+          typeof item.name === "string",
+      )
+      .sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
+  } catch {
+    return [];
+  }
+}
+
+function rememberCollaborators(
+  incoming: ReadonlyArray<{
+    readonly email?: string | undefined;
+    readonly label?: string | undefined;
+    readonly photoLink?: string | undefined;
+  }>,
+  selfEmail?: string,
+): KnownCollaborator[] {
+  const selfLower = (selfEmail ?? "").trim().toLowerCase();
+  const map = new Map<string, KnownCollaborator>();
+  for (const existing of readKnownCollaborators()) {
+    map.set(existing.email.toLowerCase(), existing);
+  }
+  const now = Date.now();
+  for (const item of incoming) {
+    const email = (item.email ?? "").trim();
+    const key = email.toLowerCase();
+    if (!key || !key.includes("@") || key === selfLower) continue;
+    const prev = map.get(key);
+    const label = (item.label ?? "").trim();
+    map.set(key, {
+      email,
+      name: label && label.toLowerCase() !== key ? label : (prev?.name ?? email.split("@")[0]!),
+      photoLink: item.photoLink ?? prev?.photoLink,
+      lastUsed: now,
+    });
+  }
+  const next = [...map.values()].sort((a, b) => b.lastUsed - a.lastUsed).slice(0, 40);
+  try {
+    window.localStorage.setItem(KNOWN_COLLABORATORS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors.
+  }
+  return next;
+}
+
 export function DriveAccess({
   sharedRoomId,
   ensureDriveSharedRoom,
@@ -38,6 +103,10 @@ export function DriveAccess({
     },
   });
   const [shareEmailInput, setShareEmailInput] = useState("");
+  const [emailInputFocused, setEmailInputFocused] = useState(false);
+  const [knownCollaborators, setKnownCollaborators] = useState<readonly KnownCollaborator[]>(() =>
+    readKnownCollaborators(),
+  );
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
   const [drivePermissions, setDrivePermissions] = useState<
@@ -58,7 +127,10 @@ export function DriveAccess({
     readonly anyoneWithLink?: boolean | undefined;
     readonly linkRole?: "writer" | "reader" | undefined;
   }) => {
-    if (res.permissions) setDrivePermissions(res.permissions);
+    if (res.permissions) {
+      setDrivePermissions(res.permissions);
+      setKnownCollaborators(rememberCollaborators(res.permissions, roomsState.driveEmail));
+    }
     if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
     if (res.linkRole) setLinkRole(res.linkRole);
   };
@@ -110,6 +182,7 @@ export function DriveAccess({
         role: "writer",
       });
       applyAccessResponse(res);
+      setKnownCollaborators(rememberCollaborators([{ email }], roomsState.driveEmail));
       setShareEmailInput("");
       toastManager.add({
         type: "success",
@@ -382,31 +455,134 @@ export function DriveAccess({
               </Menu>
             </div>
           ) : null}
-          <div className="flex items-center gap-2">
-            <Input
-              type="email"
-              aria-label={gt`Add people by email`}
-              placeholder={gt`Add people by email`}
-              value={shareEmailInput}
-              disabled={driveBusy || shareBlockedByPrivacy}
-              data-testid="share-email-input"
-              onChange={(event) => setShareEmailInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && shareEmailInput.trim()) {
-                  event.preventDefault();
-                  void handleShareByEmail();
-                }
-              }}
-            />
-            <Button
-              size="sm"
-              disabled={driveBusy || shareBlockedByPrivacy || !shareEmailInput.trim()}
-              data-testid="share-email-submit-btn"
-              onClick={() => void handleShareByEmail()}
-            >
-              {driveBusy ? gt`Sharing…` : gt`Share`}
-            </Button>
-          </div>
+          {(() => {
+            const existingEmails = new Set(
+              drivePermissions
+                .map((p) => p.email?.trim().toLowerCase())
+                .filter((e): e is string => Boolean(e)),
+            );
+            const selfLower = (roomsState.driveEmail ?? "").trim().toLowerCase();
+            if (selfLower) existingEmails.add(selfLower);
+            const query = shareEmailInput.trim().toLowerCase();
+            const availablePeople = knownCollaborators.filter(
+              (c) => !existingEmails.has(c.email.toLowerCase()),
+            );
+            const suggestions = query
+              ? availablePeople
+                  .filter(
+                    (c) =>
+                      c.email.toLowerCase().includes(query) || c.name.toLowerCase().includes(query),
+                  )
+                  .slice(0, 5)
+              : availablePeople.slice(0, 5);
+            const showDropdown = emailInputFocused && suggestions.length > 0;
+            return (
+              <div className="space-y-2">
+                <div className="relative flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <Input
+                      type="email"
+                      aria-label={gt`Add people by email`}
+                      placeholder={gt`Add people by name or email`}
+                      value={shareEmailInput}
+                      disabled={driveBusy || shareBlockedByPrivacy}
+                      data-testid="share-email-input"
+                      onFocus={() => setEmailInputFocused(true)}
+                      onBlur={() => window.setTimeout(() => setEmailInputFocused(false), 120)}
+                      onChange={(event) => setShareEmailInput(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && shareEmailInput.trim()) {
+                          event.preventDefault();
+                          void handleShareByEmail();
+                        } else if (event.key === "Escape") {
+                          setEmailInputFocused(false);
+                        }
+                      }}
+                    />
+                    {showDropdown ? (
+                      <div
+                        role="listbox"
+                        aria-label={gt`Suggested people`}
+                        data-testid="share-collaborator-suggestions"
+                        className="absolute inset-x-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-border bg-popover p-1 shadow-lg"
+                      >
+                        {suggestions.map((person) => (
+                          <button
+                            key={person.email}
+                            type="button"
+                            role="option"
+                            aria-selected={false}
+                            onMouseDown={(event) => {
+                              event.preventDefault();
+                              setShareEmailInput(person.email);
+                              setEmailInputFocused(false);
+                            }}
+                            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                          >
+                            {person.photoLink ? (
+                              <img
+                                src={person.photoLink}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="size-6 shrink-0 rounded-full object-cover"
+                              />
+                            ) : (
+                              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-2xs font-semibold text-primary">
+                                {(person.name.charAt(0) || person.email.charAt(0)).toUpperCase()}
+                              </span>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium text-popover-foreground">
+                                {person.name}
+                              </span>
+                              <span className="block truncate text-2xs text-muted-foreground">
+                                {person.email}
+                              </span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={driveBusy || shareBlockedByPrivacy || !shareEmailInput.trim()}
+                    data-testid="share-email-submit-btn"
+                    onClick={() => void handleShareByEmail()}
+                  >
+                    {driveBusy ? gt`Sharing…` : gt`Share`}
+                  </Button>
+                </div>
+                {!emailInputFocused && !query && availablePeople.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {availablePeople.slice(0, 4).map((person) => (
+                      <button
+                        key={person.email}
+                        type="button"
+                        disabled={driveBusy || shareBlockedByPrivacy}
+                        onClick={() => setShareEmailInput(person.email)}
+                        className="inline-flex max-w-44 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-background/60 py-0.5 ps-0.5 pe-2 text-2xs text-foreground transition-colors hover:border-primary/40 hover:bg-accent"
+                      >
+                        {person.photoLink ? (
+                          <img
+                            src={person.photoLink}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="size-4 shrink-0 rounded-full object-cover"
+                          />
+                        ) : (
+                          <span className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-3xs font-semibold text-primary">
+                            {(person.name.charAt(0) || person.email.charAt(0)).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="truncate">{person.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })()}
 
           {/* Authors in chat history may have left or changed names. Only Drive grants identify direct access. */}
           {drivePermissions.length > 0 ? (

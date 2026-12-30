@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { ChatArchiveSnapshot } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { randomUUID } from "~/lib/utils";
+import { useChatTabsStore } from "~/chatTabsStore";
 import { create } from "zustand";
 import type { RoomEntry, RoomRequest, ProjectId, ThreadId } from "@t3tools/contracts";
 
@@ -356,11 +357,29 @@ export function bindRoom(room: string, member: Membership) {
 }
 
 export function archiveShared(keys: readonly string[], archived: boolean) {
-  const next = new Set(useRooms.getState().archived);
+  const state = useRooms.getState();
+  const next = new Set(state.archived);
   for (const key of keys)
     if (archived) next.add(key);
     else next.delete(key);
   saveRooms({ archived: [...next] });
+  if (archived) {
+    const deadThreadIds = new Set<string>();
+    for (const key of keys) {
+      const [roomId, chatId] = key.split(":");
+      const localThreadId =
+        roomId && chatId ? state.memberships[roomId]?.groupThreads?.[chatId] : undefined;
+      if (localThreadId) deadThreadIds.add(localThreadId);
+    }
+    if (deadThreadIds.size > 0) {
+      const tabStore = useChatTabsStore.getState();
+      for (const tab of tabStore.tabs) {
+        if (deadThreadIds.has(tab.threadId)) {
+          tabStore.closeTab(tab.key, null);
+        }
+      }
+    }
+  }
 }
 
 export function leaveRoom(room: string) {

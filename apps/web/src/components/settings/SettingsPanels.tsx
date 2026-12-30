@@ -2782,9 +2782,9 @@ function M3ReleaseNotesSection() {
       }
     >
       <div className="space-y-2 px-3 py-3 text-xs leading-relaxed text-muted-foreground sm:px-4">
-        <ul className="list-disc space-y-1.5 pl-4">
+        <ul className="list-outside list-disc space-y-1.5 pl-4">
           {bullets.map((bullet) => (
-            <li key={`${bullet.title}:${bullet.body}`}>
+            <li key={`${bullet.title}:${bullet.body}`} className="pl-0.5">
               {bullet.title ? (
                 <span className="font-medium text-foreground">{bullet.title}: </span>
               ) : null}
