@@ -27,7 +27,13 @@ vi.mock("electron", async (importOriginal) => ({
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
       },
     ]),
-    getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
+    getDisplayMatching: vi.fn(() => ({
+      workAreaSize: { width: 1024, height: 1040 },
+      workArea: { x: 0, y: 0, width: 1024, height: 1040 },
+    })),
+    getDisplayNearestPoint: vi.fn(() => ({
+      workArea: { x: -1920, y: 0, width: 1920, height: 1080 },
+    })),
   },
 }));
 
@@ -954,6 +960,14 @@ describe("DesktopWindow", () => {
         );
         assert.deepEqual(openHandler(popout), { action: "deny" });
 
+        const dragged = { ...popout, frameName: "t3-thread-popout:2:drop=-1500,140::chat" };
+        yield* desktopWindow.allowThreadPopout(dragged.frameName);
+        const placed = openHandler(dragged);
+        assert.equal(placed.action, "allow");
+        if (placed.action === "allow") {
+          assert.equal(placed.overrideBrowserWindowOptions?.x, -1596);
+          assert.equal(placed.overrideBrowserWindowOptions?.y, 120);
+        }
         const answerPermission = vi.mocked(
           fakeWindow.window.webContents.session.setPermissionRequestHandler,
         ).mock.lastCall?.[0];

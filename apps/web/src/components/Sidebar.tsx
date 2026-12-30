@@ -4351,12 +4351,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sharedActions = async (keys: readonly string[], pos: { x: number; y: number }) => {
     const api = readLocalApi();
     if (!api || !keys.length) return;
+    const [roomId, chatId] = keys[0]!.split(":");
+    const local =
+      roomId && chatId
+        ? useRooms.getState().memberships[roomId]?.groupThreads?.[chatId]
+        : undefined;
+    const popoutRef =
+      local && primaryEnvironmentId && threadPopoutsSupported
+        ? scopeThreadRef(primaryEnvironmentId, local)
+        : null;
     const action = await api.contextMenu.show(
       [
         ...(keys.length === 1
           ? [
               { id: "rename", label: gt`Rename` },
               { id: "share", label: gt`Share` },
+              { id: "copy-link", label: gt`Copy link` },
+              { id: "copy-chat", label: gt`Make a copy` },
+              ...(popoutRef ? [{ id: "popout", label: gt`Pop out to window` }] : []),
             ]
           : []),
         { id: "archive", label: gt`Archive` },
@@ -4369,6 +4381,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (action === "rename" && keys[0]) {
       setRenamingSharedKey(keys[0]);
       return;
+    }
+    if (action === "popout" && popoutRef) popOutThread(popoutRef);
+    if (action === "copy-link" && roomId && chatId) {
+      try {
+        const { driveFolderId } = await roomRequest({ action: "access", room: roomId });
+        if (driveFolderId) {
+          await navigator.clipboard.writeText(
+            `t3code://app/#/shared/${roomId}/${chatId}?folder=${driveFolderId}`,
+          );
+          toastManager.add({ type: "success", title: gt`Link copied` });
+        } else toastManager.add({ type: "error", title: gt`Could not create share link.` });
+      } catch {
+        toastManager.add({ type: "error", title: gt`Could not create share link.` });
+      }
+    }
+    if (action === "copy-chat" && roomId && chatId) {
+      useRooms.setState({ copyRequest: keys[0] });
+      if (popoutRef && isThreadPoppedOut(popoutRef)) popOutThread(popoutRef);
+      else
+        await router.navigate({
+          to: "/shared/$room/$chat",
+          params: { room: roomId, chat: chatId },
+        });
     }
     if (action === "archive") archiveShared(keys, true);
     if (action === "share") {
@@ -5188,6 +5223,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               <SharedRows
                                 selected={selectedShared}
                                 renamingKey={renamingSharedKey}
+                                onStartRename={setRenamingSharedKey}
                                 onFinishRename={() => setRenamingSharedKey(null)}
                                 onMenu={(key, event) =>
                                   void sharedActions(

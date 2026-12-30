@@ -84,7 +84,7 @@ export const RoomRequest = Schema.Union([
     role: Schema.optional(Schema.Literals(["writer", "reader"])),
   }),
   Schema.Struct({
-    action: Schema.Literal("removeAccess"),
+    action: Schema.Literals(["removeAccess", "transferOwnership", "acceptOwnership"]),
     folder: Schema.String,
     room: id,
     permissionId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
@@ -135,6 +135,7 @@ export const RoomResponse = Schema.Struct({
         email: Schema.optional(Schema.String),
         role: Schema.String,
         type: Schema.optional(Schema.String),
+        pendingOwner: Schema.optional(Schema.Boolean),
       }),
     ),
   ),

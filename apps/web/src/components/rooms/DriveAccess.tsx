@@ -36,6 +36,7 @@ export function DriveAccess({
       readonly label: string;
       readonly email?: string | undefined;
       readonly role: string;
+      readonly pendingOwner?: boolean | undefined;
     }>
   >([]);
   const [anyoneWithLink, setAnyoneWithLink] = useState(false);
@@ -69,8 +70,8 @@ export function DriveAccess({
     setDriveBusy(false);
   };
 
-  const handleShareByEmail = async (explicitEmail?: string) => {
-    const email = (explicitEmail ?? shareEmailInput).trim();
+  const handleShareByEmail = async () => {
+    const email = shareEmailInput.trim();
     if (!email || driveBusy || shareBlockedByPrivacy) return;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setDriveError(gt`Could not share with that email.`);
@@ -88,7 +89,7 @@ export function DriveAccess({
       });
       if (res.permissions) setDrivePermissions(res.permissions);
       if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
-      if (!explicitEmail) setShareEmailInput("");
+      setShareEmailInput("");
       toastManager.add({
         type: "success",
         title: gt`Shared with ${email}`,
@@ -178,6 +179,42 @@ export function DriveAccess({
     }
     setDriveBusy(false);
   };
+  const handleTransferOwnership = async (permissionId: string, label: string) => {
+    if (!sharedRoomId || driveBusy) return;
+    const confirmed = await readLocalApi()?.dialogs.confirm(
+      gt`Offer ownership of this shared folder to ${label}? Once they accept, they will become the owner and you will become an editor.`,
+    );
+    if (!confirmed) return;
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      const res = await roomRequest({
+        action: "transferOwnership",
+        room: sharedRoomId,
+        permissionId,
+      });
+      if (res.permissions) setDrivePermissions(res.permissions);
+    } catch (error) {
+      setDriveError(error instanceof Error ? error.message : gt`Could not transfer ownership.`);
+    }
+    setDriveBusy(false);
+  };
+  const handleAcceptOwnership = async (permissionId: string) => {
+    if (!sharedRoomId || driveBusy) return;
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      const res = await roomRequest({
+        action: "acceptOwnership",
+        room: sharedRoomId,
+        permissionId,
+      });
+      if (res.permissions) setDrivePermissions(res.permissions);
+    } catch (error) {
+      setDriveError(error instanceof Error ? error.message : gt`Could not accept ownership.`);
+    }
+    setDriveBusy(false);
+  };
   return (
     <div className="space-y-3 rounded-xl border border-border/80 bg-muted/15 p-3.5 text-xs">
       {!roomsState.driveEmail ? (
@@ -227,79 +264,18 @@ export function DriveAccess({
             </Button>
           </div>
 
-          {(() => {
-            const knownEmails = new Set(
-              drivePermissions
-                .map((p) => (p.email ?? p.label).trim().toLowerCase())
-                .filter(Boolean),
-            );
-            const knownLabels = new Set(
-              drivePermissions.map((p) => p.label.trim().toLowerCase()).filter(Boolean),
-            );
-            const linkJoined: Array<{ key: string; label: string; email?: string }> = [];
-            const seenJoined = new Set<string>();
-            if (sharedRoomId) {
-              for (const entry of roomsState.entries) {
-                if (entry.room !== sharedRoomId) continue;
-                const email = entry.email?.trim();
-                const emailKey = email?.toLowerCase();
-                const authorKey = entry.author.trim().toLowerCase();
-                if (emailKey && knownEmails.has(emailKey)) continue;
-                if (!emailKey && knownLabels.has(authorKey)) continue;
-                const dedupeKey = emailKey || entry.participant || authorKey;
-                if (!dedupeKey || seenJoined.has(dedupeKey)) continue;
-                seenJoined.add(dedupeKey);
-                linkJoined.push({
-                  key: dedupeKey,
-                  label: entry.author,
-                  ...(email ? { email } : {}),
-                });
-              }
-            }
-            if (drivePermissions.length === 0 && linkJoined.length === 0) return null;
-            return (
-              <div className="space-y-1.5">
-                <div className="text-2xs font-medium text-muted-foreground">
-                  {gt`People with access`}
-                </div>
-                <ul className="divide-y rounded-lg border bg-background/60">
-                  {drivePermissions.map((person) => {
-                    const isOwner = person.role === "owner";
-                    return (
-                      <li
-                        key={person.id ?? `${person.label}:${person.role}`}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-foreground">{person.label}</div>
-                          {person.email && person.email !== person.label ? (
-                            <div className="truncate text-2xs text-muted-foreground">
-                              {person.email}
-                            </div>
-                          ) : null}
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="rounded-full border bg-muted/40 px-2 py-0.5 text-2xs capitalize text-muted-foreground">
-                            {person.role === "writer" ? gt`Editor` : person.role}
-                          </span>
-                          {!isOwner && person.id && person !== self ? (
-                            <button
-                              type="button"
-                              aria-label={gt`Remove ${person.label}`}
-                              disabled={driveBusy}
-                              onClick={() => void handleRemoveCollaborator(person.id!)}
-                              className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                            >
-                              <XIcon className="size-3" />
-                            </button>
-                          ) : null}
-                        </div>
-                      </li>
-                    );
-                  })}
-                  {linkJoined.map((person) => (
+          {/* Authors in chat history may have left or changed names. Only Drive grants identify direct access. */}
+          {drivePermissions.length > 0 ? (
+            <div className="space-y-1.5">
+              <div className="text-2xs font-medium text-muted-foreground">
+                {gt`People with access`}
+              </div>
+              <ul className="divide-y rounded-lg border bg-background/60">
+                {drivePermissions.map((person) => {
+                  const isOwner = person.role === "owner";
+                  return (
                     <li
-                      key={`link-joined:${person.key}`}
+                      key={person.id ?? `${person.label}:${person.role}`}
                       className="flex items-center justify-between gap-2 px-2.5 py-1.5"
                     >
                       <div className="min-w-0">
@@ -311,26 +287,66 @@ export function DriveAccess({
                         ) : null}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-2xs text-primary">
-                          {gt`Joined via link`}
-                        </span>
-                        {person.email ? (
+                        {person.pendingOwner ? (
+                          person === self && person.id ? (
+                            <Button
+                              size="xs"
+                              variant="outline"
+                              disabled={driveBusy}
+                              onClick={() => void handleAcceptOwnership(person.id!)}
+                            >
+                              {gt`Accept ownership`}
+                            </Button>
+                          ) : (
+                            <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-2xs text-primary">
+                              {gt`Pending owner`}
+                            </span>
+                          )
+                        ) : (
+                          <span
+                            title={
+                              isOwner
+                                ? gt`Owner can delete the shared folder for everyone or transfer ownership.`
+                                : undefined
+                            }
+                            className="rounded-full border bg-muted/40 px-2 py-0.5 text-2xs capitalize text-muted-foreground"
+                          >
+                            {person.role === "writer" ? gt`Editor` : person.role}
+                          </span>
+                        )}
+                        {owner &&
+                        !isOwner &&
+                        !person.pendingOwner &&
+                        person.id &&
+                        person !== self &&
+                        person.role === "writer" ? (
                           <Button
                             size="xs"
-                            variant="outline"
-                            disabled={driveBusy || shareBlockedByPrivacy}
-                            onClick={() => void handleShareByEmail(person.email)}
+                            variant="ghost"
+                            disabled={driveBusy}
+                            onClick={() => void handleTransferOwnership(person.id!, person.label)}
                           >
-                            {gt`Add`}
+                            {gt`Make owner`}
                           </Button>
+                        ) : null}
+                        {!isOwner && person.id && person !== self ? (
+                          <button
+                            type="button"
+                            aria-label={gt`Remove ${person.label}`}
+                            disabled={driveBusy}
+                            onClick={() => void handleRemoveCollaborator(person.id!)}
+                            className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <XIcon className="size-3" />
+                          </button>
                         ) : null}
                       </div>
                     </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })()}
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
             <label className="inline-flex min-w-0 items-center gap-1.5 text-sm">

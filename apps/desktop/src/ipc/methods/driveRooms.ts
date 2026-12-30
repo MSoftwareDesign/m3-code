@@ -129,17 +129,20 @@ export class DriveRooms {
     const items = await list(this.fetchDrive);
     const visible = new Map(items.map((f) => [f.id, f]));
     for (const [room, id] of this.linked) {
-      if (visible.has(id)) continue;
+      // Drive can list a linked folder globally while omitting its collaborators’ files.
       try {
-        const response = await this.fetchDrive(
-          root +
-            "/" +
-            id +
-            "?fields=id,name,mimeType,appProperties,version,trashed,ownedByMe&supportsAllDrives=true",
-        );
-        const folder = (await response.json()) as Item & { trashed?: boolean };
+        const folder =
+          visible.get(id) ??
+          ((await (
+            await this.fetchDrive(
+              root +
+                "/" +
+                id +
+                "?fields=id,name,mimeType,appProperties,version,trashed,ownedByMe&supportsAllDrives=true",
+            )
+          ).json()) as Item & { trashed?: boolean });
         if (
-          folder.trashed ||
+          ("trashed" in folder && folder.trashed) ||
           folder.id !== id ||
           folder.mimeType !== folderType ||
           folder.appProperties?.m3Kind !== "room" ||
@@ -296,10 +299,12 @@ export class DriveRooms {
         email?: string;
         role: string;
         type?: string;
+        pendingOwner?: boolean;
       }[] = [];
       let anyoneWithLink = false;
       const q = new URLSearchParams({
-        fields: "nextPageToken,permissions(id,type,displayName,emailAddress,domain,role,deleted)",
+        fields:
+          "nextPageToken,permissions(id,type,displayName,emailAddress,domain,role,deleted,pendingOwner)",
         pageSize: "100",
         supportsAllDrives: "true",
       });
@@ -316,6 +321,7 @@ export class DriveRooms {
             domain?: string;
             role: string;
             deleted?: boolean;
+            pendingOwner?: boolean;
           }[];
         };
         for (const person of result.permissions) {
@@ -330,6 +336,7 @@ export class DriveRooms {
             ...(person.emailAddress ? { email: person.emailAddress } : {}),
             role: person.role,
             type: person.type,
+            ...(person.pendingOwner ? { pendingOwner: true } : {}),
           });
         }
         if (!result.nextPageToken) break;
@@ -406,6 +413,55 @@ export class DriveRooms {
         driveFolderId: parent,
       };
     }
+    if (input.action === "transferOwnership") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
+      if (!valid(input.permissionId)) throw DriveError.fromMessage("Invalid permission.");
+      await this.fetchDrive(
+        root + "/" + parent + "/permissions/" + input.permissionId + "?supportsAllDrives=true",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: "writer", pendingOwner: true }),
+        },
+      );
+      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        driveFolderId: parent,
+      };
+    }
+    if (input.action === "acceptOwnership") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
+      if (!valid(input.permissionId)) throw DriveError.fromMessage("Invalid permission.");
+      await this.fetchDrive(
+        root +
+          "/" +
+          parent +
+          "/permissions/" +
+          input.permissionId +
+          "?transferOwnership=true&supportsAllDrives=true",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: "owner" }),
+        },
+      );
+      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        driveFolderId: parent,
+      };
+    }
     if (input.action === "setLinkAccess") {
       const parent = this.folder(input.room);
       if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
@@ -451,7 +507,11 @@ export class DriveRooms {
       const folderId = raw.match(/\/folders\/([-_a-zA-Z0-9]{1,200})$/)?.[1];
       const resolvedRoom = uuidMatch?.[1]?.toLowerCase();
       const resolvedChat = uuidMatch?.[2]?.toLowerCase();
-      if (resolvedRoom && folderId && !this.folder(resolvedRoom)) {
+      if (
+        resolvedRoom &&
+        folderId &&
+        (!this.folder(resolvedRoom) || this.folder(resolvedRoom) === folderId)
+      ) {
         this.linked.set(resolvedRoom, folderId);
         await this.refresh();
       }

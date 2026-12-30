@@ -1,3 +1,4 @@
+import { useShallow } from "zustand/react/shallow";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { KeybindingCommand, ScopedThreadRef } from "@t3tools/contracts";
@@ -37,6 +38,10 @@ import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { PortalContainerContext } from "./ui/portal-container";
+import { isMacPlatform } from "../lib/utils";
+import { SharedChatPage } from "./rooms/SharedRooms";
+import { findSharedRouteForThread, sharedTitleForThread, useRooms } from "./rooms/rooms";
+import { usePrimaryEnvironmentId } from "../state/environments";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
 
 /**
@@ -97,7 +102,27 @@ function startPopoutWindow(view: Window): () => void {
     event.stopPropagation();
     moveWorkspaceFocus(direction, undefined, view.document);
   };
+  const closeTab = (event: KeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.shiftKey ||
+      event.altKey ||
+      event.key.toLowerCase() !== "w"
+    )
+      return;
+    if (
+      !(isMacPlatform(navigator.platform)
+        ? event.metaKey && !event.ctrlKey
+        : event.ctrlKey && !event.metaKey)
+    )
+      return;
+    event.preventDefault();
+    view.close();
+  };
+  view.addEventListener("keydown", closeTab);
   const stops = [
+    () => view.removeEventListener("keydown", closeTab),
     startWorkspaceFocusIn(view.document),
     registerCommands(commands, { view }),
     // Capture phase, so the key also leaves widgets that swallow keys, such as the terminal.
@@ -116,6 +141,20 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
   const router = useRouter();
   const [popoutRouter] = useState(() => createPopoutRouter(router));
   const shell = useQuietThreadShell(threadRef);
+  const primary = usePrimaryEnvironmentId();
+  const shared = useRooms(
+    useShallow((state) => {
+      if (primary !== threadRef.environmentId) return null;
+      const route = findSharedRouteForThread(threadRef.threadId, state);
+      return route &&
+        state.memberships[route.room]?.groupThreads?.[route.chat] === threadRef.threadId
+        ? route
+        : null;
+    }),
+  );
+  const sharedTitle = useRooms((state) =>
+    primary === threadRef.environmentId ? sharedTitleForThread(threadRef.threadId, state) : null,
+  );
   const shellStatus = useEnvironmentShellStatus(threadRef.environmentId);
   // An archived or deleted thread leaves the shell, so its own detail says which it was.
   const unlistedDetail = useEnvironmentThread(
@@ -151,18 +190,22 @@ function ThreadPopoutWindow({ popout }: { readonly popout: ThreadPopout }) {
       style={{ "--panel-animation-duration": `${panelAnimations.durationMs}ms` } as CSSProperties}
     >
       {/* React moves a title to the head of the document it is drawn in: the native window's name. */}
-      <title>{shell?.title}</title>
+      <title>{sharedTitle ?? shell?.title}</title>
       <RouterContextProvider router={popoutRouter}>
         <OwnerWindowContext value={popout.window}>
           <PortalContainerContext value={popout.popups}>
             <ConfirmDialogHost />
             <SharedTooltipProvider>
               <ComposerHandleContext value={null}>
-                <ChatView
-                  environmentId={threadRef.environmentId}
-                  threadId={threadRef.threadId}
-                  routeKind="server"
-                />
+                {shared ? (
+                  <SharedChatPage roomId={shared.room} chat={shared.chat} />
+                ) : (
+                  <ChatView
+                    environmentId={threadRef.environmentId}
+                    threadId={threadRef.threadId}
+                    routeKind="server"
+                  />
+                )}
               </ComposerHandleContext>
             </SharedTooltipProvider>
           </PortalContainerContext>

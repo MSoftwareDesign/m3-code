@@ -953,12 +953,22 @@ export const make = Effect.gen(function* () {
           },
         };
       }
-      const { workAreaSize } = Electron.screen.getDisplayMatching(window.getBounds());
+      const drop = /^t3-thread-popout:\d+:drop=(-?\d+),(-?\d+)::/.exec(details.frameName);
+      const point = drop ? { x: Number(drop[1]), y: Number(drop[2]) } : null;
+      const { workArea } = point
+        ? Electron.screen.getDisplayNearestPoint(point)
+        : Electron.screen.getDisplayMatching(window.getBounds());
+      const size = {
+        width: Math.min(THREAD_POPOUT_SIZE.width, workArea.width),
+        height: Math.min(THREAD_POPOUT_SIZE.height, workArea.height),
+      };
+      const bounds = point
+        ? clampPopoutBoundsToWorkArea({ ...size, x: point.x - 96, y: point.y - 20 }, workArea)
+        : size;
       return {
         action: "allow",
         overrideBrowserWindowOptions: {
-          width: Math.min(THREAD_POPOUT_SIZE.width, workAreaSize.width),
-          height: Math.min(THREAD_POPOUT_SIZE.height, workAreaSize.height),
+          ...bounds,
           minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
           minHeight: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.height,
           autoHideMenuBar: true,
@@ -1047,7 +1057,7 @@ export const make = Effect.gen(function* () {
         const popoutThreadKey = extractPopoutThreadKey(frameName);
         if (popoutThreadKey) {
           const savedBounds = readAllPopoutBounds()[popoutThreadKey];
-          if (savedBounds) {
+          if (savedBounds && !frameName.includes(":drop=")) {
             try {
               const { workArea } = Electron.screen.getDisplayMatching(savedBounds);
               popout.setBounds(clampPopoutBoundsToWorkArea(savedBounds, workArea));

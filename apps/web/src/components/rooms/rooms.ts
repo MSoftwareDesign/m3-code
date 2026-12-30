@@ -39,6 +39,7 @@ interface Rooms {
   colors: Record<string, Record<string, number>>;
   participantId: string;
   view: View | null;
+  copyRequest?: string | undefined;
   sharedOnly: boolean;
   sharedFilter: SharedSidebarFilter;
   issue: boolean;
@@ -618,6 +619,26 @@ export function findSharedRouteForThread(
     for (const { id } of [...(room.chats ?? []), ...roomSideChats(state, room.id)]) {
       if (member.groupThreads?.[id] === threadId || member.sources[id] === threadId)
         return { room: room.id, chat: id };
+    }
+  }
+  return null;
+}
+export function sharedTitleForThread(
+  threadId: ThreadId,
+  state = useRooms.getState(),
+): string | null {
+  for (const room of invites(state)) {
+    const member = state.memberships[room.id];
+    if (!member) continue;
+    for (const chat of room.chats ?? []) {
+      if (member.groupThreads?.[chat.id] === threadId || member.sources[chat.id] === threadId) {
+        return chat.title || null;
+      }
+    }
+    for (const side of roomSideChats(state, room.id)) {
+      if (member.groupThreads?.[side.id] === threadId || member.sources[side.id] === threadId) {
+        return side.text || null;
+      }
     }
   }
   return null;

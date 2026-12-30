@@ -2,6 +2,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
+import { findSharedRouteForThread } from "./components/rooms/rooms";
+import { readPrimaryEnvironmentId } from "./state/environments";
 import { useChatTabsStore } from "./chatTabsStore";
 import { toastManager } from "./components/ui/toast";
 import { m } from "./i18n/messages";
@@ -10,7 +12,11 @@ import { closeThreadPopout, openThreadPopout, useThreadPopoutStore } from "./thr
 import { buildThreadRouteParams } from "./threadRoutes";
 
 /** Opens the thread in its own window. A failure leaves the thread where it is and says so. */
-export function popOutThread(threadRef: ScopedThreadRef): void {
+export function popOutThread(
+  threadRef: ScopedThreadRef,
+  drop?: { x: number; y: number },
+  onOpened?: () => void,
+): void {
   const reportFailure = (error?: unknown) => {
     toastManager.add({
       type: "error",
@@ -18,8 +24,9 @@ export function popOutThread(threadRef: ScopedThreadRef): void {
       ...(error instanceof Error ? { description: error.message } : {}),
     });
   };
-  void openThreadPopout(threadRef).then((opened) => {
+  void openThreadPopout(threadRef, undefined, drop).then((opened) => {
     if (!opened) reportFailure();
+    else onOpened?.();
   }, reportFailure);
 }
 
@@ -27,7 +34,9 @@ export function popOutThread(threadRef: ScopedThreadRef): void {
  * For the chat a thread pop-out shows: closes the window and shows its thread in the main window,
  * which comes to the front. Null in the main window, which has nowhere to return to.
  */
-export function useReturnToMainWindow(): ((title?: string | null, insertIndex?: number) => void) | null {
+export function useReturnToMainWindow():
+  | ((title?: string | null, insertIndex?: number) => void)
+  | null {
   const view = useOwnerWindow();
   // In a pop-out this is the pop-out's router, which brings the main window forward.
   const navigate = useNavigate();
@@ -43,6 +52,12 @@ export function useReturnToMainWindow(): ((title?: string | null, insertIndex?: 
     });
     closeThreadPopout(threadRef);
     void window.desktopBridge?.revealWindow();
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
+    const shared =
+      threadRef.environmentId === readPrimaryEnvironmentId()
+        ? findSharedRouteForThread(threadRef.threadId)
+        : null;
+    if (shared) void navigate({ to: "/shared/$room/$chat", params: shared });
+    else
+      void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
   };
 }

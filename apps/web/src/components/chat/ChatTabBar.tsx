@@ -21,6 +21,8 @@ import { isTerminalFocused } from "../../lib/terminalFocus";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { readLocalApi } from "../../localApi";
 import { useThreadShells } from "../../state/entities";
+import { usePrimaryEnvironmentId } from "../../state/environments";
+import { sharedTitleForThread, useRooms } from "../rooms/rooms";
 import { popOutThread } from "../../threadPopoutActions";
 import { threadPopoutsSupported } from "../../threadPopoutStore";
 import { useUiStateStore } from "../../uiStateStore";
@@ -32,9 +34,7 @@ interface ChatTabBarProps {
   readonly activeThreadTitle: string | null;
   readonly activeProjectTitle?: string | undefined;
   readonly isServerThread: boolean;
-  readonly hasActiveSideChat: boolean;
   readonly onOpenTab: (ref: ScopedThreadRef) => void;
-  readonly onCloseSideChat?: (() => void) | undefined;
   readonly onNewTab?: (() => void) | undefined;
 }
 
@@ -59,16 +59,14 @@ function isModKey(event: KeyboardEvent): boolean {
  * and FLIP-animated neighbor sliding.
  * - Click tabs to switch chats instantly without needing separate windows.
  * - Drag tabs horizontally to smoothly slide & reorder, or pull downward/outward to pop out.
- * - Supports ⌘W (close active side chat first, else active tab), ⌘T (new chat tab),
+ * - Supports ⌘W (close the active main tab), ⌘T (new chat tab),
  *   ⌘1–⌘9 (jump to tab), and ⌘⇧[ / ⌘⇧] (previous / next tab).
  */
 export function ChatTabBar({
   activeThreadRef,
   activeThreadTitle,
   activeProjectTitle,
-  hasActiveSideChat,
   onOpenTab,
-  onCloseSideChat,
   onNewTab,
 }: ChatTabBarProps) {
   const gt = useGT();
@@ -81,6 +79,10 @@ export function ChatTabBar({
   const reorderTab = useChatTabsStore((state) => state.reorderTab);
   const privateThreadIds = usePrivateThreadsStore((state) => state.privateThreadIds);
   const threadShells = useThreadShells();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const roomsEntries = useRooms((state) => state.entries);
+  const roomsMemberships = useRooms((state) => state.memberships);
+  const roomsIgnored = useRooms((state) => state.ignored);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
 
   const [dragState, setDragState] = useState<{
@@ -88,13 +90,16 @@ export function ChatTabBar({
     readonly dx: number;
     readonly dy: number;
   } | null>(null);
-  const [popoutArmed, setPopoutArmed] = useState(false);
+  const [dropPreview, setDropPreview] = useState<{ x: number; y: number; title: string } | null>(
+    null,
+  );
   const [modKeyHeld, setModKeyHeld] = useState(false);
   const [tabBarWidth, setTabBarWidth] = useState(960);
 
   const tabBarRef = useRef<HTMLDivElement>(null);
   const tabNodesRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevRectsRef = useRef<Map<string, DOMRect>>(new Map());
+  const suppressClick = useRef(false);
   const dragOriginRef = useRef<{
     readonly key: string;
     readonly tab: OpenChatTab;
@@ -103,7 +108,6 @@ export function ChatTabBar({
     lastClientX: number;
     lastClientY: number;
     active: boolean;
-    didDrag: boolean;
   } | null>(null);
 
   // Show ⌘1–⌘9 tab shortcut badges only while holding ⌘ (or Ctrl on non-macOS),
@@ -266,18 +270,18 @@ export function ChatTabBar({
 
   const handleCloseTab = (tab: OpenChatTab) => {
     const nextTab = closeTab(tab.key, activeKey, true);
-    if (tab.key === activeKey && nextTab) {
-      onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
-    }
+    if (tab.key !== activeKey) return;
+    if (nextTab) onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
+    else onNewTab?.();
   };
 
-  const handlePopOutTab = (tab: OpenChatTab) => {
+  const handlePopOutTab = (tab: OpenChatTab, drop?: { x: number; y: number }) => {
     const ref = scopeThreadRef(tab.environmentId, tab.threadId);
-    popOutThread(ref);
-    const nextTab = closeTab(tab.key, activeKey);
-    if (tab.key === activeKey && nextTab) {
-      onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
-    }
+    popOutThread(ref, drop, () => {
+      const nextTab = closeTab(tab.key, activeKey);
+      if (tab.key === activeKey && nextTab)
+        onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
+    });
   };
 
   // Browser-style keyboard shortcuts: ⌘W, ⌘T, ⌘1–⌘9, ⌘⇧[ / ⌘⇧]
@@ -332,26 +336,14 @@ export function ChatTabBar({
         return;
       }
 
-      // ⌘W: close active side chat first, else close current chat tab (when >1 tab is open).
-      if (!event.shiftKey && lowerKey === "w") {
-        if (hasActiveSideChat && onCloseSideChat) {
-          event.preventDefault();
-          event.stopPropagation();
-          onCloseSideChat();
-          return;
-        }
-        const currentTabs = useChatTabsStore.getState().tabs;
-        if (activeKey && currentTabs.length > 1) {
-          const activeTab = currentTabs.find((tab) => tab.key === activeKey);
-          if (activeTab) {
-            event.preventDefault();
-            event.stopPropagation();
-            const nextTab = useChatTabsStore.getState().closeTab(activeTab.key, activeKey, true);
-            if (nextTab) {
-              onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
-            }
-          }
-        }
+      if (!event.shiftKey && lowerKey === "w" && activeKey) {
+        const store = useChatTabsStore.getState();
+        if (!store.tabs.some((tab) => tab.key === activeKey)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = store.closeTab(activeKey, activeKey, true);
+        if (next) onOpenTab(scopeThreadRef(next.environmentId, next.threadId));
+        else onNewTab?.();
         return;
       }
 
@@ -391,7 +383,7 @@ export function ChatTabBar({
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [activeKey, background, hasActiveSideChat, onCloseSideChat, onNewTab, onOpenTab]);
+  }, [activeKey, background, onNewTab, onOpenTab]);
 
   if (tabs.length === 0) return null;
 
@@ -412,6 +404,8 @@ export function ChatTabBar({
     }
     if (event.button !== 0) return;
     if ((event.target as HTMLElement).closest("button")) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    suppressClick.current = false;
     dragOriginRef.current = {
       key: tab.key,
       tab,
@@ -420,7 +414,6 @@ export function ChatTabBar({
       lastClientX: event.clientX,
       lastClientY: event.clientY,
       active: false,
-      didDrag: false,
     };
   };
 
@@ -434,14 +427,14 @@ export function ChatTabBar({
 
     if (!origin.active && (Math.abs(dx) > 5 || Math.abs(dy) > 5)) {
       origin.active = true;
-      origin.didDrag = true;
-      event.currentTarget.setPointerCapture(event.pointerId);
     }
     if (!origin.active) return;
 
     const shouldPopOut =
       threadPopoutsSupported && Math.abs(dy) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX;
-    setPopoutArmed(shouldPopOut);
+    setDropPreview(
+      shouldPopOut ? { x: event.clientX, y: event.clientY, title: origin.tab.title } : null,
+    );
     setDragState({
       key: origin.key,
       dx,
@@ -481,9 +474,10 @@ export function ChatTabBar({
 
     const dy = event ? event.clientY - origin.startY : 0;
     const wasActive = origin.active;
+    suppressClick.current = wasActive;
     const releasedOffset = dragState;
     setDragState(null);
-    setPopoutArmed(false);
+    setDropPreview(null);
 
     if (
       wasActive &&
@@ -491,7 +485,7 @@ export function ChatTabBar({
       threadPopoutsSupported &&
       Math.abs(dy) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX
     ) {
-      handlePopOutTab(origin.tab);
+      handlePopOutTab(origin.tab, { x: event.screenX, y: event.screenY });
       return;
     }
 
@@ -581,7 +575,19 @@ export function ChatTabBar({
       {tabs.map((tab, index) => {
         const isActive = tab.key === activeKey;
         const shell = shellByKey.get(tab.key);
-        const liveTitle = shell?.title?.trim() || tab.title;
+        const sharedTitle =
+          primaryEnvironmentId === tab.environmentId
+            ? sharedTitleForThread(tab.threadId, {
+                entries: roomsEntries,
+                memberships: roomsMemberships,
+                ignored: roomsIgnored,
+              } as ReturnType<typeof useRooms.getState>)
+            : null;
+        const liveTitle =
+          sharedTitle?.trim() ||
+          (isActive && activeThreadTitle?.trim()) ||
+          shell?.title?.trim() ||
+          tab.title;
         const shellWithVisited = shell
           ? {
               ...shell,
@@ -625,6 +631,7 @@ export function ChatTabBar({
               onPointerCancel={() => finishTabDrag()}
               onContextMenu={(event) => handleTabContextMenu(tab, event)}
               onClick={(event) => {
+                if (suppressClick.current && event.detail > 0) return;
                 if ((event.target as HTMLElement).closest("button")) return;
                 if (!isActive) {
                   onOpenTab(scopeThreadRef(tab.environmentId, tab.threadId));
@@ -682,7 +689,7 @@ export function ChatTabBar({
                       <LockIcon
                         aria-hidden
                         data-tab-private-lock="true"
-                        className="size-3 shrink-0 text-[#D25E28]"
+                        className="size-3 shrink-0 text-primary"
                       />
                     ) : null}
                     {!hideTitleForShortcut ? (
@@ -729,12 +736,14 @@ export function ChatTabBar({
         </button>
       ) : null}
 
-      {popoutArmed ? (
+      {dropPreview ? (
         <span
           role="status"
-          className="pointer-events-none fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full border border-primary/40 bg-card/95 px-3 py-1 text-xs font-medium text-foreground shadow-lg"
+          className="pointer-events-none fixed z-50 max-w-56 truncate rounded-lg border border-primary/40 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-lg"
+          style={{ left: dropPreview.x - 36, top: dropPreview.y - 14 }}
         >
-          {gt`Release to pop out into a separate window`}
+          <span className="sr-only">{gt`Release to pop out into a separate window`}</span>
+          {dropPreview.title}
         </span>
       ) : null}
     </div>

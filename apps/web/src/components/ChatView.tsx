@@ -528,6 +528,7 @@ type ChatViewProps =
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
+      sharedTitle?: string;
       embedded?: SideChatParentPanel;
       routeKind: "server";
       draftId?: never;
@@ -620,6 +621,7 @@ export default function ChatView(props: ChatViewProps) {
     forceExpandedMobileComposer = false,
     embedded: parentPanel,
   } = props;
+  const sharedTitle = props.routeKind === "server" ? props.sharedTitle : undefined;
   const embedded = parentPanel !== undefined;
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
@@ -4219,7 +4221,7 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
+        {embedded || sharedTitle !== undefined ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -4307,12 +4309,9 @@ export default function ChatView(props: ChatViewProps) {
         {!embedded && !poppedOut ? (
           <ChatTabBar
             activeThreadRef={activeThreadRef}
-            activeThreadTitle={activeThread?.title ?? null}
+            activeThreadTitle={sharedTitle ?? activeThread?.title ?? null}
             activeProjectTitle={activeProject?.title}
             isServerThread={isServerThread}
-            hasActiveSideChat={Boolean(
-              rightPanelOpen && renderedRightPanelSurface?.kind === "thread",
-            )}
             onOpenTab={(ref) => {
               const draftId = useComposerDraftStore.getState().getDraftIdByRef(ref);
               if (draftId) {
@@ -4332,11 +4331,6 @@ export default function ChatView(props: ChatViewProps) {
                 params: buildThreadRouteParams(ref),
               });
             }}
-            onCloseSideChat={
-              rightPanelOpen && renderedRightPanelSurface?.kind === "thread"
-                ? () => closeRightPanelSurfaceStable(renderedRightPanelSurface)
-                : undefined
-            }
             onNewTab={() => {
               if (activeProjectRef) void handleNewThread(activeProjectRef, { newTab: true });
             }}
@@ -4344,8 +4338,10 @@ export default function ChatView(props: ChatViewProps) {
         ) : !embedded && poppedOut && returnToMainWindow ? (
           <PopoutChatTabBar
             threadKey={activeThreadKey ?? activeThread?.id ?? "popout"}
-            title={activeThread?.title ?? gt`Chat`}
-            onDockBack={(insertIndex) => returnToMainWindow(activeThread?.title, insertIndex)}
+            title={sharedTitle ?? activeThread?.title ?? gt`Chat`}
+            onDockBack={(insertIndex) =>
+              returnToMainWindow(sharedTitle ?? activeThread?.title, insertIndex)
+            }
           />
         ) : null}
         {sideChatParentRef && activeThreadRef ? (

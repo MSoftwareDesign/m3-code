@@ -29,6 +29,7 @@ it("opens a link-only folder by ID and reads its history without granting new pe
     text: "Project",
     chats: [{ id: chat, title: "Test", history: "First" }],
   };
+  let rootVisible = false;
   const bytes = JSON.stringify(entry);
   request.mockImplementation(async (path, init) => {
     expect(init?.method ?? "GET").toBe("GET");
@@ -49,16 +50,18 @@ it("opens a link-only folder by ID and reads its history without granting new pe
           },
         ],
       });
-    return Response.json({ files: [] });
+    return Response.json({ files: rootVisible ? [item("project", "room")] : [] });
   });
   const result = await drive.request(access, "member", "member@example.com");
   expect(result.entries).toEqual([entry]);
+  rootVisible = true;
   const restored = new DriveRooms(request);
   const sync = {
     action: "sync" as const,
     restoreLinks: { accountFolder: folder, folders: [{ room, folderId: "project" }] },
   };
   expect((await restored.request(sync, "member", "member@example.com")).entries).toEqual([entry]);
+  rootVisible = false;
   const other = new DriveRooms(request);
   expect((await other.request(sync, "other", "other@example.com")).entries).toEqual([]);
   await expect(

@@ -16,14 +16,13 @@ describe("ChatTabBar browser interactions", () => {
     useChatTabsStore.getState().resetTabsForTests();
   });
 
-  it("switches tabs on click and closes active side chat first on Cmd/Ctrl+W, then active tab", async () => {
+  it("switches tabs on click and closes the active main tab with Cmd/Ctrl+W", async () => {
     const refA = scopeThreadRef(ENV, ThreadId.make("thread-a"));
     const refB = scopeThreadRef(ENV, ThreadId.make("thread-b"));
     useChatTabsStore.getState().openTab(refA, { title: "Alpha Design" });
     useChatTabsStore.getState().openTab(refB, { title: "Beta Debug" });
 
     const opened: string[] = [];
-    const closedSide = vi.fn();
     const newTab = vi.fn();
 
     await using screen = await render(
@@ -31,9 +30,7 @@ describe("ChatTabBar browser interactions", () => {
         activeThreadRef={refB}
         activeThreadTitle="Beta Debug"
         isServerThread
-        hasActiveSideChat
         onOpenTab={(ref) => opened.push(ref.threadId)}
-        onCloseSideChat={closedSide}
         onNewTab={newTab}
       />,
     );
@@ -46,32 +43,7 @@ describe("ChatTabBar browser interactions", () => {
     await tabs.nth(0).click();
     expect(opened).toEqual(["thread-a"]);
 
-    // Cmd/Ctrl+W closes active side chat first when one is open.
     const isMac = /Mac|iPhone|iPad/i.test(navigator.platform);
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        key: "w",
-        code: "KeyW",
-        metaKey: isMac,
-        ctrlKey: !isMac,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(closedSide).toHaveBeenCalledTimes(1);
-    expect(useChatTabsStore.getState().tabs.length).toBe(2);
-
-    // Rerender without active side chat: Cmd/Ctrl+W now closes the active tab (thread-b) and activates thread-a.
-    await screen.rerender(
-      <ChatTabBar
-        activeThreadRef={refB}
-        activeThreadTitle="Beta Debug"
-        isServerThread
-        hasActiveSideChat={false}
-        onOpenTab={(ref) => opened.push(ref.threadId)}
-        onNewTab={newTab}
-      />,
-    );
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "w",
@@ -130,7 +102,6 @@ describe("ChatTabBar browser interactions", () => {
         activeThreadRef={refA}
         activeThreadTitle="Alpha Design"
         isServerThread
-        hasActiveSideChat={false}
         onOpenTab={() => {}}
       />,
     );
@@ -176,7 +147,6 @@ describe("ChatTabBar browser interactions", () => {
         activeThreadRef={refs[0]!}
         activeThreadTitle="Long Conversation Title 1"
         isServerThread
-        hasActiveSideChat={false}
         onOpenTab={() => {}}
       />,
     );
@@ -230,7 +200,6 @@ describe("ChatTabBar browser interactions", () => {
         activeThreadRef={refs[0]!}
         activeThreadTitle="Chat 1"
         isServerThread
-        hasActiveSideChat={false}
         onOpenTab={(ref) => opened.push(ref.threadId)}
       />,
     );

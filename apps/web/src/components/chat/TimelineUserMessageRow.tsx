@@ -1117,7 +1117,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         )}
         style={
           groupMeta && !groupMeta.isSelf && !mediaOnly && !fileCardsOnly && !audioOnly
-            ? { borderColor: `${groupMeta.colorHex}55` }
+            ? { borderColor: `color-mix(in srgb, ${groupMeta.colorHex} 35%, var(--border))` }
             : undefined
         }
         data-user-message-bubble=""
@@ -1286,10 +1286,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
       <UserMessageProjectedStatus row={row} />
       {groupMeta ? (
-        <GroupMessageAttribution
-          meta={groupMeta}
-          className={groupMeta.isSelf ? "me-1" : "ms-1"}
-        />
+        <GroupMessageAttribution meta={groupMeta} className={groupMeta.isSelf ? "me-1" : "ms-1"} />
       ) : null}
       {!folded || expanded ? (
         <div

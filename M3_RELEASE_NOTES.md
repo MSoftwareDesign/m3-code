@@ -1,4 +1,6 @@
 ## What's New
 
-- **Popped-Out Chat Windows Persist Across Updates & Restarts**: Detached chat windows now automatically reopen after installing an app update or quitting and relaunching M3 Code, instead of collapsing back to a single main window.
-- **Exact Multi-Monitor Window Positions**: Each popped-out chat remembers its native window size and screen position across displays (including secondary/left-of-main monitors with negative coordinates) and safely clamps back on-screen if a monitor is unplugged.
+- **Full-Parity Shared Chats & Pop-Out Sync**: Shared chats now run on the full main chat layout with matching 36px sidebar rows, hover-pencil rename in the sidebar (consistent with normal chats, removing the extra header pencil), live shared titles in tabs and popped-out windows, and full sync when dragged out into a pop-out window.
+- **Clean Narrow-Window Participant Avatars**: Replaced the overflowing participant scrollbar with compact circular initial avatars at narrow window widths (with full name and model on hover).
+- **Reliable Drive Sync & Ownership Transfer**: Fixed a Drive sync gap where collaborator messages inside linked folders could be skipped, cleaned up duplicate participant entries in **People with access**, and added 2-step **Make owner** / **Accept ownership** transfer directly inside the Share dialog.
+- **Tab & Drag-Out Fixes**: `⌘W` now consistently closes the active main tab (leaving side chats alone), dragging a tab out opens near your drop location (including on secondary monitors), and shared/private accents adapt cleanly to your active theme.

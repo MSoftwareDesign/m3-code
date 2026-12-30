@@ -1,15 +1,19 @@
+import { toastManager } from "../ui/toast";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { serverEnvironment } from "~/state/server";
 import { useMergedSettings } from "~/hooks/useSettings";
 import ChatView from "../ChatView";
-import { ChatTabBar } from "../chat/ChatTabBar";
+import { RelativeTimeLabel } from "../sidebar/SidebarThreadRow";
+import { useThreadPopout, revealThreadPopout } from "~/threadPopoutStore";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { PoppedOutThreadState } from "../ThreadPopoutHost";
 
 import { GroupContext, GroupTransfers, queueGroupTurn } from "./groupChat";
 import { useQuietThreadShell } from "~/state/entities";
 import { ComposerHandleContext } from "~/composerHandleContext";
-import { BackgroundThreadContext } from "../chat/backgroundThread";
+
 import { chatArchiveImport, chatArchiveList, chatArchiveExport } from "~/state/agentSessions";
 import { DriveAccess } from "./DriveAccess";
 import { reorderKeysByPlacement, type SidebarManualSortMode } from "../sidebar/sidebarFolderOrder";
@@ -25,7 +29,7 @@ import {
 } from "lucide-react";
 
 import { useRouter, useLocation } from "@tanstack/react-router";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type EnvironmentId,
   DEFAULT_SERVER_SETTINGS,
@@ -39,9 +43,9 @@ import { threadEnvironment } from "~/state/threads";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
+
 import { usePrivateThreadsStore, useSyncPrivateThreads } from "~/privateThreadsStore";
-import { useComposerDraftStore } from "~/composerDraftStore";
+
 import { randomUUID, newProjectId, newThreadId } from "~/lib/utils";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { SidebarInset } from "../ui/sidebar";
@@ -64,7 +68,6 @@ import {
   roomRequest,
   sharedContext,
   createEntry,
-  findSharedRouteForThread,
   participantKey,
   parseRoomHistory,
   snapshotOf,
@@ -76,8 +79,11 @@ import {
 
 function useOpenSharedChat() {
   const router = useRouter();
+  const env = usePrimaryEnvironmentId();
   return (room: string, chat: string) => {
     openRooms(null);
+    const local = useRooms.getState().memberships[room]?.groupThreads?.[chat];
+    if (env && local && revealThreadPopout(scopeThreadRef(env, local))) return;
     void router.navigate({ to: "/shared/$room/$chat", params: { room, chat } });
   };
 }
@@ -132,6 +138,7 @@ export function SharedRows({
   onSelect,
   onMenu,
   renamingKey,
+  onStartRename,
   onFinishRename,
 }: {
   selected: readonly string[];
@@ -141,6 +148,7 @@ export function SharedRows({
   mode: SidebarManualSortMode;
   onManualReorder?: () => void;
   renamingKey?: string | null;
+  onStartRename?: (key: string) => void;
   onFinishRename?: () => void;
 }) {
   const openChat = useOpenSharedChat();
@@ -154,23 +162,14 @@ export function SharedRows({
     readSharedChatOrder(project),
   );
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seed inline rename draft when sidebar context menu triggers Rename
-  useEffect(() => {
-    if (!renamingKey) return;
-    const [rId, cId] = renamingKey.split(":");
-    const invite = entries.find((e) => e.kind === "invite" && e.id === rId);
-    const title =
-      invite?.chats?.find((c) => c.id === cId)?.title ??
-      entries.find((e) => e.kind === "side" && e.room === rId && e.id === cId)?.text ??
-      "";
-    setRenameDraft(title);
-  }, [renamingKey, entries]);
+  const gt = useGT();
   if (sharedFilter === "personal") return null;
   if (!Object.values(memberships).some((m) => m.project === project)) return null;
   const recent = new Map<string, number>();
-  if (mode === "newest" || mode === "oldest")
-    for (const e of entries) recent.set(e.room + e.chat, e.at);
+  for (const e of entries) {
+    const key = e.room + e.chat;
+    recent.set(key, Math.max(e.at, recent.get(key) ?? 0));
+  }
   const rows = entries
     .filter(
       (e) =>
@@ -290,13 +289,15 @@ export function SharedRows({
     window.addEventListener("pointercancel", cleanup, true);
   };
 
-  return rows.map(({ key, room, chat, title }) => {
+  return rows.map(({ key, room, chat, title, at }) => {
     const isRenamingRow = renamingKey === key;
-    const commitRowRename = () => {
-      const trimmed = renameDraft.trim();
+    const commitRowRename = (value: string) => {
+      const trimmed = value.trim();
       onFinishRename?.();
       if (trimmed && trimmed !== title) {
-        void renameSharedChat(room, chat, trimmed).catch(() => undefined);
+        void renameSharedChat(room, chat, trimmed).catch(() =>
+          toastManager.add({ type: "error", title: gt`Could not rename chat.` }),
+        );
       }
     };
     return (
@@ -311,46 +312,67 @@ export function SharedRows({
             <UsersIcon className="size-3.5 shrink-0 text-primary" />
             <Input
               autoFocus
-              value={renameDraft}
+              defaultValue={title}
+              aria-label={gt`Rename chat`}
+              onFocus={(event) => event.currentTarget.select()}
               maxLength={200}
               className="h-7 flex-1 text-sm"
-              onChange={(e) => setRenameDraft(e.target.value)}
-              onBlur={commitRowRename}
+              onBlur={(event) => commitRowRename(event.currentTarget.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Enter" || e.key === "Escape") {
                   e.preventDefault();
-                  commitRowRename();
-                } else if (e.key === "Escape") {
-                  onFinishRename?.();
+                  e.stopPropagation();
+                  if (e.key === "Escape") e.currentTarget.value = title;
+                  e.currentTarget.blur();
                 }
               }}
             />
           </div>
         ) : (
-          <button
-            type="button"
-            className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md ps-9 pe-2.5 text-left text-sm aria-pressed:bg-sidebar-row-selected aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-primary text-sidebar-foreground/90 hover:bg-sidebar-row-hover aria-[current=page]:bg-primary/20 aria-[current=page]:inset-shadow-current-chat aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-primary/30 aria-[current=page]:font-medium"
-            aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
-            onPointerDown={(event) => startSharedChatDrag(key, event)}
-            aria-pressed={selected.includes(key) || undefined}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              onMenu(key, event);
-            }}
-            onClick={(event) => {
-              if (
-                !onSelect(
-                  key,
-                  event,
-                  rows.map((row) => row.key),
+          <>
+            <button
+              type="button"
+              className="flex h-9 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.625rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-sidebar-row-selected aria-[current=page]:bg-primary/20 aria-[current=page]:inset-shadow-current-chat aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-primary/30"
+              aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
+              onPointerDown={(event) => startSharedChatDrag(key, event)}
+              aria-pressed={selected.includes(key) || undefined}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                onMenu(key, event);
+              }}
+              onClick={(event) => {
+                if (
+                  !onSelect(
+                    key,
+                    event,
+                    rows.map((row) => row.key),
+                  )
                 )
-              )
-                openChat(room, chat);
-            }}
-          >
-            <UsersIcon className="size-3.5 shrink-0 text-primary" />
-            <span className="truncate">{title}</span>
-          </button>
+                  openChat(room, chat);
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate">{title}</span>
+              <span
+                aria-hidden
+                className="shrink-0 text-xs text-sidebar-muted-foreground tabular-nums"
+              >
+                <RelativeTimeLabel timestamp={new Date(at).toISOString()} />
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label={gt`Rename ${title}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onStartRename?.(key);
+              }}
+              className="group/rename absolute inset-y-0 start-[1.875rem] flex w-6 cursor-pointer items-center justify-center rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <UsersIcon className="size-3 group-hover/rename:hidden group-focus-visible/rename:hidden" />
+              <PencilIcon className="hidden size-3 group-hover/rename:block group-focus-visible/rename:block" />
+            </button>
+          </>
         )}
       </li>
     );
@@ -640,6 +662,9 @@ export function SharedChatPage({ roomId, chat }: { roomId: string; chat: string 
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
   const linkFolder = useLocation({ select: (l) => new URLSearchParams(l.searchStr).get("folder") });
+  const owner = useOwnerWindow();
+  const local = s.memberships[roomId]?.groupThreads?.[chat];
+  const popout = useThreadPopout(env && local ? scopeThreadRef(env, local) : null);
   const autoOpening = useRef(false);
   const run = async (job: () => Promise<void>) => {
     if (busy) return;
@@ -697,6 +722,8 @@ export function SharedChatPage({ roomId, chat }: { roomId: string; chat: string 
         autoOpening.current = false;
       });
   }, [env, s.folder, room, roomId, s.memberships, createProject, linkFolder, error, s.ignored]);
+  if (popout && owner !== popout.window)
+    return <PoppedOutThreadState threadRef={popout.threadRef} />;
   const resolvedChatId =
     room &&
     (room.chats?.some((c) => c.id === chat) ||
@@ -932,7 +959,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
     openChat(room.id, sideId);
   }
   const context = () => sharedContext(row.history, list);
-  const draft = useNewThreadHandler();
+
   const owned = new Set(member.own?.[chat] ?? []);
   const rows = [...parseRoomHistory(row.history, room), ...list.filter((e) => !owned.has(e.id))];
   const attachedLines = roomAttachments.map((f) =>
@@ -950,6 +977,12 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
     setShareCopyWithSamePeople(false);
     setCopyModalMode(mode);
   };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sidebar can request a copy before the shared chat finishes opening
+  useEffect(() => {
+    if (s.copyRequest !== room.id + ":" + chat) return;
+    useRooms.setState({ copyRequest: undefined });
+    openCopyModal("copy");
+  }, [s.copyRequest, room.id, chat, openCopyModal]);
   async function executeCopyModal() {
     const mode = copyModalMode;
     if (!mode || copying) return;
@@ -990,27 +1023,9 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
       params: buildThreadRouteParams(threadRef),
     });
   }
-  const navigate = async () => {
-    if (!local) return;
-    await router.navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(scopeThreadRef(env, local)),
-    });
-    openRooms(null);
-  };
-  const [renamingChat, setRenamingChat] = useState(false);
-  const [renameDraft, setRenameDraft] = useState("");
-  const commitHeaderRename = async () => {
-    const trimmed = renameDraft.trim();
-    setRenamingChat(false);
-    if (!trimmed || trimmed === row.title) return;
-    await run(async () => {
-      await renameSharedChat(room.id, chat, trimmed);
-    });
-  };
   return (
     <>
-      <WorkspacePageHeader electron={isElectron} className="border-b">
+      <WorkspacePageHeader electron={isElectron} className="@container border-b">
         <UsersIcon className="size-4 shrink-0 text-primary" />
         <SharedTooltipTrigger
           render={<span className="max-w-36 shrink-0 truncate text-sm text-muted-foreground" />}
@@ -1019,75 +1034,36 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           {room.text}
         </SharedTooltipTrigger>
         <span className="shrink-0 text-muted-foreground">/</span>
-        {renamingChat ? (
-          <Input
-            autoFocus
-            aria-label={gt`Rename shared chat`}
-            value={renameDraft}
-            maxLength={200}
-            className="h-7 w-48 text-sm"
-            onChange={(e) => setRenameDraft(e.target.value)}
-            onBlur={() => void commitHeaderRename()}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                void commitHeaderRename();
-              } else if (e.key === "Escape") {
-                setRenamingChat(false);
-              }
-            }}
-          />
-        ) : (
-          <>
-            <select
-              className="min-w-0 max-w-44 truncate bg-transparent text-sm font-medium"
-              aria-label={gt`Shared chat`}
-              value={chat}
-              onChange={(e) => {
-                const side = privateSides.find((p) => "local:" + p.thread === e.target.value);
-                if (side)
-                  void router.navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
-                  });
-                else openChat(room.id, e.target.value);
-              }}
-            >
-              {room.chats!.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-              {sideChatList.map((sc) => (
-                <option key={sc.id} value={sc.id}>
-                  {"↳ " + sc.text}
-                </option>
-              ))}
-              {privateSides.map((side) => (
-                <option key={side.thread} value={"local:" + side.thread}>
-                  {side.title} · {gt`Only me`}
-                </option>
-              ))}
-            </select>
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Rename shared chat`}
-                  onClick={() => {
-                    setRenameDraft(row.title);
-                    setRenamingChat(true);
-                  }}
-                />
-              }
-              label={gt`Rename chat`}
-            >
-              <PencilIcon className="size-3.5" />
-            </SharedTooltipTrigger>
-          </>
-        )}
+        <select
+          className="min-w-0 max-w-44 truncate bg-transparent text-sm font-medium"
+          aria-label={gt`Shared chat`}
+          value={chat}
+          onChange={(e) => {
+            const side = privateSides.find((p) => "local:" + p.thread === e.target.value);
+            if (side)
+              void router.navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
+              });
+            else openChat(room.id, e.target.value);
+          }}
+        >
+          {room.chats!.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title}
+            </option>
+          ))}
+          {sideChatList.map((sc) => (
+            <option key={sc.id} value={sc.id}>
+              {"↳ " + sc.text}
+            </option>
+          ))}
+          {privateSides.map((side) => (
+            <option key={side.thread} value={"local:" + side.thread}>
+              {side.title} · {gt`Only me`}
+            </option>
+          ))}
+        </select>
         <Popover
           open={sideMenuOpen}
           onOpenChange={(open) => {
@@ -1152,32 +1128,46 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             </div>
           </PopoverPopup>
         </Popover>
-        <div className="ms-auto flex min-w-0 items-center gap-2 overflow-x-auto">
+        <div className="ms-auto flex min-w-0 shrink items-center gap-1.5 overflow-hidden">
           {[...participants.values()].map((person) => {
-            const hex = resolveParticipantHex(s.colors, room.id, person.key, person.preferredColor);
+            const hex =
+              person.isSelf && s.colors[room.id]?.[person.key] === undefined
+                ? "var(--primary)"
+                : resolveParticipantHex(s.colors, room.id, person.key, person.preferredColor);
             const initial = (person.author.trim().charAt(0) || "?").toUpperCase();
+            const displayName = person.isSelf ? gt`You` : person.author;
+            const modelLabel = person.model ? formatSharedModelLabel(person.model) : "";
+            const tooltipLabel = modelLabel ? `${displayName} · ${modelLabel}` : displayName;
             return (
-              <span
+              <SharedTooltipTrigger
                 key={person.key}
-                className="flex shrink-0 items-center gap-1.5 rounded-full border bg-muted/40 px-2 py-0.5 text-xs"
-                style={{ borderColor: `${hex}55` }}
+                render={
+                  <span
+                    className="flex shrink-0 items-center gap-1.5 rounded-full border bg-muted/40 p-0.5 text-xs @[30rem]:px-2 @[30rem]:py-0.5"
+                    style={{ borderColor: `color-mix(in srgb, ${hex} 35%, var(--border))` }}
+                  />
+                }
+                label={tooltipLabel}
               >
                 <span
                   aria-hidden="true"
-                  className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white"
-                  style={{ backgroundColor: hex }}
+                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white @[30rem]:size-4"
+                  style={{ backgroundColor: `color-mix(in srgb, ${hex} 78%, black)` }}
                 >
                   {initial}
                 </span>
-                <span className="max-w-20 truncate font-medium" style={{ color: hex }}>
-                  {person.isSelf ? gt`You` : person.author}
+                <span
+                  className="hidden max-w-20 truncate font-medium @[30rem]:inline"
+                  style={{ color: `color-mix(in srgb, ${hex} 45%, var(--foreground))` }}
+                >
+                  {displayName}
                 </span>
-                {person.model ? (
-                  <span className="max-w-28 truncate text-muted-foreground" title={person.model}>
-                    {formatSharedModelLabel(person.model)}
+                {modelLabel ? (
+                  <span className="hidden max-w-28 truncate text-muted-foreground @[44rem]:inline">
+                    {modelLabel}
                   </span>
                 ) : null}
-              </span>
+              </SharedTooltipTrigger>
             );
           })}
         </div>
@@ -1295,36 +1285,6 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           </DialogPanel>
         </DialogPopup>
       </Dialog>
-      {ref ? (
-        <ChatTabBar
-          activeThreadRef={ref}
-          activeThreadTitle={row.title}
-          activeProjectTitle={room.text}
-          isServerThread
-          hasActiveSideChat={false}
-          onOpenTab={(tabRef) => {
-            const draftId = useComposerDraftStore.getState().getDraftIdByRef(tabRef);
-            if (draftId) {
-              void router.navigate({ to: "/draft/$draftId", params: { draftId } });
-              return;
-            }
-            const sharedTarget =
-              tabRef.environmentId === env ? findSharedRouteForThread(tabRef.threadId) : null;
-            if (sharedTarget) {
-              openChat(sharedTarget.room, sharedTarget.chat);
-              return;
-            }
-            openRooms(null);
-            void router.navigate({
-              to: "/$environmentId/$threadId",
-              params: buildThreadRouteParams(tabRef),
-            });
-          }}
-          onNewTab={() => {
-            void draft(scopeProjectRef(env, member.project), { newTab: true });
-          }}
-        />
-      ) : null}
       {stageFailed && roomAttachments.some((f) => !syncedPaths[f.id]) ? (
         <Button
           size="xs"
@@ -1349,17 +1309,15 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             },
           }}
         >
-          <div data-side-chat-pane className="flex min-h-0 flex-1 flex-col">
-            <BackgroundThreadContext value>
-              <ComposerHandleContext value={null}>
-                <ChatView
-                  environmentId={env}
-                  threadId={local}
-                  routeKind="server"
-                  embedded={{ hostRef: ref, openToolDiff: navigate, runShellCommand: navigate }}
-                />
-              </ComposerHandleContext>
-            </BackgroundThreadContext>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <ComposerHandleContext value={null}>
+              <ChatView
+                environmentId={env}
+                threadId={local}
+                routeKind="server"
+                sharedTitle={row.title}
+              />
+            </ComposerHandleContext>
           </div>
         </GroupContext>
       ) : (

@@ -109,7 +109,10 @@ export function useGroupMessageMeta(
         room: group.room,
         author: entry.author,
         model: entry.model || fallbackModel,
-        colorHex: resolveParticipantHex(colors, group.room, pKey, entry.color),
+        colorHex:
+          isSelf && colors[group.room]?.[pKey] === undefined
+            ? "var(--primary)"
+            : resolveParticipantHex(colors, group.room, pKey, entry.color),
         isSelf,
         isAssistant: entry.kind === "reply" || role === "assistant",
         at: entry.at,
@@ -126,7 +129,10 @@ export function useGroupMessageMeta(
     room: group.room,
     author: selfName,
     model: fallbackModel,
-    colorHex: resolveParticipantHex(colors, group.room, selfId),
+    colorHex:
+      colors[group.room]?.[selfId] === undefined
+        ? "var(--primary)"
+        : resolveParticipantHex(colors, group.room, selfId),
     isSelf: true,
     isAssistant: role === "assistant",
   };
@@ -256,13 +262,13 @@ export function GroupMessageAttribution({
         <span
           aria-hidden="true"
           className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white"
-          style={{ backgroundColor: meta.colorHex }}
+          style={{ backgroundColor: `color-mix(in srgb, ${meta.colorHex} 78%, black)` }}
         >
           {initial}
         </span>
         <span
           className="min-w-0 max-w-64 truncate font-medium"
-          style={{ color: meta.colorHex }}
+          style={{ color: `color-mix(in srgb, ${meta.colorHex} 45%, var(--foreground))` }}
           title={meta.model || undefined}
         >
           {label}
@@ -557,6 +563,8 @@ function Publish({
         }
       }
       if (turn.posted) completedUploads.delete(turn.question);
+      // A fast local reply may already be complete when publishing the prompt wakes React.
+      sending.delete(turn.question);
       update(
         room,
         chat,
@@ -570,15 +578,10 @@ function Publish({
             },
       );
     };
-    void sendTurn().then(
-      () => {
-        sending.delete(turn.question);
-      },
-      () => {
-        sending.delete(turn.question);
-        setFailed(true);
-      },
-    );
+    void sendTurn().catch(() => {
+      sending.delete(turn.question);
+      setFailed(true);
+    });
   }, [turn, text, room, chat, failed, done, state.status, run, final]);
   return failed || (text && text.length > 200000) ? (
     <div role="alert" className="p-2 text-xs">

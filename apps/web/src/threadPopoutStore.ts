@@ -419,6 +419,7 @@ const cancelPendingOpens = new Set<() => void>();
 export async function openThreadPopout(
   threadRef: ScopedThreadRef,
   restoredBounds?: PersistedThreadPopoutBounds,
+  drop?: { x: number; y: number },
 ): Promise<boolean> {
   if (revealThreadPopout(threadRef)) return true;
   const key = scopedThreadKey(threadRef);
@@ -436,7 +437,8 @@ export async function openThreadPopout(
   cancelPendingOpens.add(cancel);
   try {
     openedPopouts += 1;
-    const name = `t3-thread-popout:${openedPopouts}::${encodeURIComponent(key)}`;
+    const placement = drop ? `:drop=${Math.round(drop.x)},${Math.round(drop.y)}` : "";
+    const name = `t3-thread-popout:${openedPopouts}${placement}::${encodeURIComponent(key)}`;
     await window.desktopBridge?.allowThreadPopout(name);
     if (cancelled) return true;
     const initialBounds =

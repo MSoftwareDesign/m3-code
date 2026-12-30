@@ -1,5 +1,6 @@
 import "../../index.css";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { SecurityAuditSection } from "./SecurityAuditSection";
 import { useLocalTokenSpeedStore } from "../../localTokenSpeedStore";
@@ -12,6 +13,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 
 describe("Settings, Composer & Tab Bar responsive layout", () => {
   afterEach(() => {
+    vi.unstubAllGlobals();
     useLocalTokenSpeedStore.setState({
       showForLocalModels: true,
       showForServerModels: true,
@@ -152,6 +154,7 @@ describe("Settings, Composer & Tab Bar responsive layout", () => {
   });
 
   it("renders determinate percentage progress bar in LocalRuntimePill while loading", async () => {
+    vi.stubGlobal("desktopBridge", { getLocalModelsConnection: async () => null });
     useLocalModelRuntimeStore.setState({
       phase: "loading",
       targetModelKey: "qwen4-35b-a3b-mlx",
@@ -198,7 +201,6 @@ describe("Settings, Composer & Tab Bar responsive layout", () => {
           activeThreadRef={{ environmentId: envId, threadId: ThreadId.make("t1") }}
           activeThreadTitle="Schedule"
           isServerThread
-          hasActiveSideChat={false}
           onOpenTab={() => {}}
           onNewTab={() => {}}
         />
