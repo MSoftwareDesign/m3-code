@@ -1,3 +1,7 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Persist native multi-monitor pop-out window bounds across restarts and updates.
+import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Persist native multi-monitor pop-out window bounds across restarts and updates.
+import * as NodePath from "node:path";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -101,6 +105,95 @@ const MAIN_WINDOW_BOUNDS_PERSIST_DEBOUNCE_MS = 500;
 const THREAD_POPOUT_SIZE = { width: 1080, height: 800 } as const;
 const SETTINGS_POPOUT_FRAME_NAME = "t3-settings-popout";
 const SETTINGS_POPOUT_SIZE = { width: 920, height: 700, minWidth: 740, minHeight: 520 } as const;
+const POPOUT_BOUNDS_FILENAME = "m3-popout-bounds.json";
+
+function extractPopoutThreadKey(frameName: string): string | null {
+  const sep = frameName.indexOf("::");
+  if (sep < 0 || !frameName.startsWith("t3-thread-popout:")) return null;
+  try {
+    return decodeURIComponent(frameName.slice(sep + 2)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function popoutBoundsFilePath(): string | null {
+  try {
+    const dir = Electron.app?.getPath?.("userData");
+    return dir ? NodePath.join(dir, POPOUT_BOUNDS_FILENAME) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readAllPopoutBounds(): Record<string, Electron.Rectangle> {
+  const filePath = popoutBoundsFilePath();
+  if (!filePath) return {};
+  try {
+    const parsed = JSON.parse(NodeFS.readFileSync(filePath, "utf8")) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return {};
+    const result: Record<string, Electron.Rectangle> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      const b = value as Record<string, unknown>;
+      if (
+        typeof b.x === "number" &&
+        Number.isFinite(b.x) &&
+        typeof b.y === "number" &&
+        Number.isFinite(b.y) &&
+        typeof b.width === "number" &&
+        Number.isFinite(b.width) &&
+        b.width >= 240 &&
+        typeof b.height === "number" &&
+        Number.isFinite(b.height) &&
+        b.height >= 180
+      ) {
+        result[key] = {
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          width: Math.round(b.width),
+          height: Math.round(b.height),
+        };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function savePopoutBounds(threadKey: string, bounds: Electron.Rectangle): void {
+  const filePath = popoutBoundsFilePath();
+  if (!filePath) return;
+  try {
+    const existing = readAllPopoutBounds();
+    existing[threadKey] = {
+      x: Math.round(bounds.x),
+      y: Math.round(bounds.y),
+      width: Math.round(bounds.width),
+      height: Math.round(bounds.height),
+    };
+    NodeFS.writeFileSync(filePath, JSON.stringify(existing), "utf8");
+  } catch {
+    // Ignore disk write errors during shutdown.
+  }
+}
+
+function clampPopoutBoundsToWorkArea(
+  bounds: Electron.Rectangle,
+  workArea: Electron.Rectangle,
+): Electron.Rectangle {
+  const width = Math.min(Math.max(bounds.width, 320), workArea.width);
+  const height = Math.min(Math.max(bounds.height, 240), workArea.height);
+  const x = Math.min(Math.max(bounds.x, workArea.x), workArea.x + workArea.width - width);
+  const y = Math.min(Math.max(bounds.y, workArea.y), workArea.y + workArea.height - height);
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+}
 
 function resolveCenteredSettingsPopoutBounds(
   parentBounds: Electron.Rectangle,
@@ -950,25 +1043,47 @@ export const make = Effect.gen(function* () {
         }
         popout.moveTop();
         popout.focus();
-      } else if (environment.platform === "darwin") {
-        syncMacosWindowButtons(popout);
-        // The page that draws the pop-out runs in this window, so it hears the pop-out's state here.
-        // A pop-out opened from a full screen window starts full screen without an enter event.
-        // The page subscribes in the same task as `window.open`, so this message cannot beat it.
-        if (popout.isFullScreen()) {
-          window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true, frameName);
+      } else {
+        const popoutThreadKey = extractPopoutThreadKey(frameName);
+        if (popoutThreadKey) {
+          const savedBounds = readAllPopoutBounds()[popoutThreadKey];
+          if (savedBounds) {
+            try {
+              const { workArea } = Electron.screen.getDisplayMatching(savedBounds);
+              popout.setBounds(clampPopoutBoundsToWorkArea(savedBounds, workArea));
+            } catch {
+              popout.setBounds(savedBounds);
+            }
+          }
+          const persistBounds = () => {
+            if (!popout.isDestroyed()) {
+              savePopoutBounds(popoutThreadKey, popout.getBounds());
+            }
+          };
+          popout.on("moved", persistBounds);
+          popout.on("resized", persistBounds);
+          persistBounds();
         }
-        popout.on("enter-full-screen", () => {
-          if (!window.isDestroyed()) {
+        if (environment.platform === "darwin") {
+          syncMacosWindowButtons(popout);
+          // The page that draws the pop-out runs in this window, so it hears the pop-out's state here.
+          // A pop-out opened from a full screen window starts full screen without an enter event.
+          // The page subscribes in the same task as `window.open`, so this message cannot beat it.
+          if (popout.isFullScreen()) {
             window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true, frameName);
           }
-        });
-        popout.on("leave-full-screen", () => {
-          syncMacosWindowButtons(popout);
-          if (!window.isDestroyed()) {
-            window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false, frameName);
-          }
-        });
+          popout.on("enter-full-screen", () => {
+            if (!window.isDestroyed()) {
+              window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true, frameName);
+            }
+          });
+          popout.on("leave-full-screen", () => {
+            syncMacosWindowButtons(popout);
+            if (!window.isDestroyed()) {
+              window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false, frameName);
+            }
+          });
+        }
       }
       popout.webContents.setWindowOpenHandler(openWebLink);
       // A focused pop-out must not let the quit shortcut skip its confirmation.
@@ -988,6 +1103,28 @@ export const make = Effect.gen(function* () {
       });
     });
     // A pop-out is empty once the page that draws it reloads, crashes or closes.
+    const markPopoutsQuittingAndSnapshot = () => {
+      for (const [name, popout] of threadPopouts.entries()) {
+        const key = extractPopoutThreadKey(name);
+        if (key && !popout.isDestroyed()) savePopoutBounds(key, popout.getBounds());
+      }
+      if (!window.isDestroyed()) {
+        void window.webContents
+          .executeJavaScript("window.__m3AppQuitting = true", true)
+          .catch(() => undefined);
+      }
+      // Destroy child pop-outs immediately on quit/update so their pagehide handlers
+      // cannot race ahead of main-window unload and wipe persisted pop-out state.
+      for (const popout of threadPopouts.values()) {
+        if (!popout.isDestroyed()) popout.destroy();
+      }
+    };
+    try {
+      Electron.app?.on?.("before-quit", markPopoutsQuittingAndSnapshot);
+    } catch {
+      // Ignore in test environments without Electron.app.
+    }
+    window.on("close", markPopoutsQuittingAndSnapshot);
     const closeThreadPopouts = () => {
       for (const popout of threadPopouts.values()) popout.destroy();
     };

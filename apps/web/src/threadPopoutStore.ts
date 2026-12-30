@@ -29,6 +29,14 @@ const PERSISTED_THREAD_POPOUTS_STORAGE_KEY = "m3:persisted-thread-popouts:v1";
 let mainWindowUnloading = false;
 let hasRestoredPersistedPopouts = false;
 
+function isAppQuitting(): boolean {
+  return (
+    mainWindowUnloading ||
+    (typeof window !== "undefined" &&
+      Boolean((window as unknown as { __m3AppQuitting?: boolean }).__m3AppQuitting))
+  );
+}
+
 function isValidBounds(value: unknown): value is PersistedThreadPopoutBounds {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -428,7 +436,7 @@ export async function openThreadPopout(
   cancelPendingOpens.add(cancel);
   try {
     openedPopouts += 1;
-    const name = `t3-thread-popout:${openedPopouts}`;
+    const name = `t3-thread-popout:${openedPopouts}::${encodeURIComponent(key)}`;
     await window.desktopBridge?.allowThreadPopout(name);
     if (cancelled) return true;
     const initialBounds =
@@ -473,12 +481,14 @@ export async function openThreadPopout(
       stopMirroringStyles,
     };
     // The user closing the window returns the thread to the main window.
+    // During app quit or auto-update install, Electron closes child windows before main unloads —
+    // keep localStorage intact so every detached window reopens in place after restart.
     child.addEventListener("pagehide", () => {
-      if (!mainWindowUnloading) closeThreadPopout(threadRef);
+      if (!isAppQuitting()) closeThreadPopout(threadRef);
     });
     watchMainWindowFocus();
     const saveBounds = () => {
-      if (!mainWindowUnloading) persistOpenPopoutsSnapshot();
+      if (!isAppQuitting()) persistOpenPopoutsSnapshot();
     };
     child.addEventListener("resize", saveBounds);
     child.addEventListener("blur", saveBounds);
@@ -519,7 +529,7 @@ export async function restorePersistedThreadPopouts(): Promise<void> {
 
 /** Closes every pop-out. Nothing draws into them once the part of the app that does is gone. */
 export function closeAllThreadPopouts(): void {
-  if (mainWindowUnloading) persistOpenPopoutsSnapshot();
+  if (isAppQuitting()) persistOpenPopoutsSnapshot();
   for (const cancel of cancelPendingOpens) cancel();
   for (const popout of useThreadPopoutStore.getState().popouts) closeThreadPopout(popout.threadRef);
 }
@@ -536,7 +546,7 @@ export function closeThreadPopout(threadRef: ScopedThreadRef): void {
       workingKey: state.workingKey === popout.key ? null : state.workingKey,
     };
   });
-  if (!mainWindowUnloading) persistOpenPopoutsSnapshot();
+  if (!isAppQuitting()) persistOpenPopoutsSnapshot();
   popout.stopMirroringStyles();
   popout.window.close();
 }
