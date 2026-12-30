@@ -593,9 +593,24 @@ it("shares with one email, keeps links restricted by default and never creates a
       folder: "drive:test",
       room: "room",
     });
-    await expect
-      .element(screen.getByRole("combobox", { name: "Access" }))
-      .toHaveValue("restricted");
+    const accessTrigger = screen.getByTestId("share-link-access-trigger");
+    await expect.element(accessTrigger).toHaveTextContent("Restricted");
+    await accessTrigger.click();
+    const readerOption = page.getByTestId("share-link-access-reader");
+    await expect.element(readerOption).toBeVisible();
+    const triggerRect = accessTrigger.element().getBoundingClientRect();
+    const popupEl = document.querySelector<HTMLElement>('[data-slot="menu-popup"]');
+    expect(popupEl).not.toBeNull();
+    const popupRect = popupEl!.getBoundingClientRect();
+    expect(popupRect.top).toBeGreaterThanOrEqual(triggerRect.bottom - 2);
+    await readerOption.click();
+    expect(send).toHaveBeenLastCalledWith({
+      action: "setLinkAccess",
+      anyone: true,
+      role: "reader",
+      folder: "drive:test",
+      room: "room",
+    });
   } finally {
     useRooms.setState(initial, true);
     Object.defineProperty(window, "desktopBridge", { configurable: true, value: previous });

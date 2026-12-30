@@ -81,10 +81,10 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
       aria-label={gt`Private Mode is On`}
       className={cn(
         "no-drag h-7 shrink-0 gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
-        "border-[#D25E28]/45 bg-[#D25E28]/14 text-[#f7c9b1] hover:bg-[#D25E28]/22",
+        "border-primary/45 bg-primary/14 text-foreground hover:bg-primary/22",
       )}
     >
-      <LockIcon aria-hidden className="size-3.5 shrink-0 text-[#D25E28]" />
+      <LockIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
       <span className="hidden sm:inline">{gt`Private · Local-only`}</span>
       <span className="sm:hidden">{gt`Private`}</span>
     </Button>

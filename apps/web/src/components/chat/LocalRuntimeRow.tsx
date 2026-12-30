@@ -364,13 +364,22 @@ export function LocalRuntimePill({
             ? "bg-emerald-500"
             : "bg-muted-foreground/50";
 
+  const compactLoadedLabel =
+    snapshot?.state === "loaded"
+      ? gt`Loaded`
+      : snapshot?.state === "unloaded"
+        ? gt`Ready`
+        : snapshot?.state === "standby"
+          ? gt`Standby`
+          : (snapshot?.value ?? gt`Checking local…`);
+
   const displayLabel = isError
     ? (runtimeStatusMessage ?? gt`Load failed`)
     : isUnloadingOrSwapping
       ? (runtimeStatusMessage ?? gt`Unloading…`)
       : isLoadingModel
         ? (runtimeStatusMessage ?? gt`Loading model…`)
-        : (snapshot?.value ?? gt`Checking local…`);
+        : compactLoadedLabel;
 
   return (
     <div
@@ -394,15 +403,16 @@ export function LocalRuntimePill({
           render={
             <div className="flex min-w-0 items-center gap-1.5">
               <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden />
-              <span className="max-w-36 truncate text-2xs font-medium">{displayLabel}</span>
               {isStreamingSpeed ? (
                 <span
                   data-testid="local-runtime-live-tps"
-                  className="inline-block w-[9.5ch] shrink-0 text-right font-mono text-2xs font-semibold text-[#3A98FB] tabular-nums"
+                  className="inline-block w-[9.5ch] shrink-0 text-right font-mono text-2xs font-semibold text-primary tabular-nums"
                 >
                   {activeTokenStream.tokensPerSecond!.toFixed(1)} tok/s
                 </span>
-              ) : null}
+              ) : (
+                <span className="max-w-28 truncate text-2xs font-medium">{displayLabel}</span>
+              )}
               {transitionTone ? (
                 <MiniProgressBar
                   tone={transitionTone}

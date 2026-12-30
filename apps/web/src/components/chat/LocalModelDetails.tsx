@@ -8,6 +8,7 @@ import type { LocalModel, requestModels } from "./LocalModelLibrary";
 import {
   LOCAL_CONTEXT_PRESETS,
   LOCAL_IDLE_TTL_PRESETS,
+  formatCompactBytes,
   formatCompactTokens,
   resolveInitialContextPreset,
   safeLocalContextCap,
@@ -49,10 +50,19 @@ export function LocalModelDetails({
   const idleTtlSeconds = useLocalModelRuntimeStore((state) => state.idleTtlSeconds);
   const setIdleTtlSeconds = useLocalModelRuntimeStore((state) => state.setIdleTtlSeconds);
 
+  const activeContextLength = instances[0]?.config?.context_length;
+  const memoryFootprint = formatCompactBytes(model.size_bytes);
   const metadata = [
     [gt`Model ID`, model.key],
     [gt`Parameters`, model.params_string],
     [gt`Architecture`, model.architecture],
+    [
+      gt`Loaded context`,
+      typeof activeContextLength === "number" && activeContextLength > 0
+        ? `${formatCompactTokens(activeContextLength)} ctx (${activeContextLength.toLocaleString()} tokens)`
+        : undefined,
+    ],
+    [gt`Memory`, memoryFootprint ?? undefined],
     [gt`Max context`, model.max_context_length?.toLocaleString()],
   ];
 

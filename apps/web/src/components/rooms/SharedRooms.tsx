@@ -20,11 +20,13 @@ import { reorderKeysByPlacement, type SidebarManualSortMode } from "../sidebar/s
 import { useEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
 import {
+  CheckIcon,
+  ChevronDownIcon,
   CopyIcon,
-  LockIcon,
   MessageSquarePlusIcon,
   PencilIcon,
   ShareIcon,
+  UnlockIcon,
   UsersIcon,
 } from "lucide-react";
 
@@ -54,6 +56,7 @@ import { isElectron } from "../../env";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Dialog, DialogPopup, DialogHeader, DialogTitle, DialogPanel } from "../ui/dialog";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
@@ -61,6 +64,7 @@ import {
   useGroupThreadIds,
   openRooms,
   bindRoom,
+  leaveRoom,
   invites,
   searchSharedChats,
   formatSharedModelLabel,
@@ -435,8 +439,11 @@ export function SharedRooms() {
   const state = useRooms();
   const env = usePrimaryEnvironmentId();
   const openChat = useOpenSharedChat();
+  const pathname = useLocation({ select: (l) => l.pathname });
   const enabled = !!window.desktopBridge?.sharedRooms;
   const [connectingDrive, setConnectingDrive] = useState(false);
+  const seenInvitesRef = useRef<Set<string> | null>(null);
+  const seenMessagesRef = useRef<Set<string> | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the desktop folder while connected and wake immediately on focus/visibility
   useEffect(() => {
     if (!enabled) return;
@@ -475,8 +482,63 @@ export function SharedRooms() {
       document.removeEventListener("visibilitychange", wake);
     };
   }, [enabled, state.folder]);
-  if (!enabled || !env) return null;
   const pendingInvites = invites(state).filter((e) => !state.memberships[e.id]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- notify once when a new shared invite or remote collaborator message arrives while running
+  useEffect(() => {
+    if (!enabled || !state.folder) return;
+    const currentInvites = invites(state).filter((e) => !state.memberships[e.id]);
+    if (seenInvitesRef.current === null) {
+      seenInvitesRef.current = new Set(currentInvites.map((r) => r.id));
+    } else {
+      for (const room of currentInvites) {
+        if (seenInvitesRef.current.has(room.id)) continue;
+        seenInvitesRef.current.add(room.id);
+        toastManager.add({
+          type: "info",
+          title: gt`${room.author} shared "${room.text}"`,
+          description: gt`Open to view messages and join.`,
+          actionProps: {
+            children: gt`Accept`,
+            onClick: () => openChat(room.id, room.chat),
+          },
+        });
+      }
+    }
+
+    const remoteMessages = state.entries.filter(
+      (e) =>
+        (e.kind === "question" || e.kind === "reply") &&
+        !e.streaming &&
+        !e.deleted &&
+        e.participant !== state.participantId &&
+        Boolean(state.memberships[e.room]) &&
+        !state.ignored.includes(e.room),
+    );
+    if (seenMessagesRef.current === null) {
+      seenMessagesRef.current = new Set(remoteMessages.map((e) => e.id));
+    } else {
+      const roomById = new Map(invites(state).map((r) => [r.id, r] as const));
+      for (const entry of remoteMessages) {
+        if (seenMessagesRef.current.has(entry.id)) continue;
+        seenMessagesRef.current.add(entry.id);
+        if (pathname === `/shared/${entry.room}/${entry.chat}`) continue;
+        const room = roomById.get(entry.room);
+        const chatTitle =
+          room?.chats?.find((c) => c.id === entry.chat)?.title ?? room?.text ?? gt`Shared chat`;
+        const snippet = entry.text.replace(/\s+/g, " ").trim().slice(0, 90);
+        toastManager.add({
+          type: "info",
+          title: gt`${entry.author} in ${chatTitle}`,
+          ...(snippet ? { description: snippet } : {}),
+          actionProps: {
+            children: gt`Open`,
+            onClick: () => openChat(entry.room, entry.chat),
+          },
+        });
+      }
+    }
+  }, [enabled, state, pathname, openChat, gt]);
+  if (!enabled || !env) return null;
   const inviteCount = pendingInvites.length;
   const activeSharedCount = Object.entries(state.memberships).filter(
     ([id]) => !state.ignored.includes(id),
@@ -489,18 +551,40 @@ export function SharedRooms() {
   };
   return (
     <>
-      {state.sharedFilter !== "personal" &&
-        pendingInvites.map((room) => (
-          <button
-            key={room.id}
-            type="button"
-            onClick={() => openChat(room.id, room.chat)}
-            className="flex h-9 w-full items-center gap-2.5 rounded-md px-3 text-left text-sm hover:bg-sidebar-row-hover"
-          >
-            <UsersIcon className="size-3.5 shrink-0 text-primary" />
-            <span className="truncate">{room.text}</span>
-          </button>
-        ))}
+      {state.sharedFilter === "shared" && pendingInvites.length > 0 ? (
+        <div className="mb-2 space-y-1.5" data-testid="sidebar-pending-shared-invites">
+          <div className="px-2 text-2xs font-medium text-muted-foreground">
+            {gt`Pending invitations (${pendingInvites.length})`}
+          </div>
+          {pendingInvites.map((room) => (
+            <div
+              key={room.id}
+              className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-2 text-xs"
+            >
+              <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium text-foreground">{room.text}</div>
+                <div className="truncate text-2xs text-muted-foreground">{room.author}</div>
+              </div>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => leaveRoom(room.id)}
+                className="h-6 px-1.5 text-2xs text-muted-foreground"
+              >
+                {gt`Decline`}
+              </Button>
+              <Button
+                size="xs"
+                onClick={() => openChat(room.id, room.chat)}
+                className="h-6 px-2 text-2xs"
+              >
+                {gt`Accept`}
+              </Button>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {state.sharedFilter === "shared" && !state.folder ? (
         <div
           data-testid="sidebar-shared-connect-card"
@@ -1034,36 +1118,58 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           {room.text}
         </SharedTooltipTrigger>
         <span className="shrink-0 text-muted-foreground">/</span>
-        <select
-          className="min-w-0 max-w-44 truncate bg-transparent text-sm font-medium"
-          aria-label={gt`Shared chat`}
-          value={chat}
-          onChange={(e) => {
-            const side = privateSides.find((p) => "local:" + p.thread === e.target.value);
-            if (side)
-              void router.navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
-              });
-            else openChat(room.id, e.target.value);
-          }}
-        >
-          {room.chats!.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title}
-            </option>
-          ))}
-          {sideChatList.map((sc) => (
-            <option key={sc.id} value={sc.id}>
-              {"↳ " + sc.text}
-            </option>
-          ))}
-          {privateSides.map((side) => (
-            <option key={side.thread} value={"local:" + side.thread}>
-              {side.title} · {gt`Only me`}
-            </option>
-          ))}
-        </select>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                aria-label={gt`Shared chat`}
+                data-testid="shared-chat-switcher-trigger"
+                className="min-w-0 max-w-48 gap-1 px-1.5 text-sm font-medium text-foreground"
+              />
+            }
+          >
+            <span className="truncate">{row.title}</span>
+            <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="start" sideOffset={6} className="min-w-52">
+            {room.chats!.map((c) => (
+              <MenuItem key={c.id} onClick={() => openChat(room.id, c.id)}>
+                <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                {c.id === chat ? (
+                  <CheckIcon className="ms-2 size-3.5 shrink-0 text-primary" aria-hidden />
+                ) : null}
+              </MenuItem>
+            ))}
+            {sideChatList.length > 0 ? <MenuSeparator /> : null}
+            {sideChatList.map((sc) => (
+              <MenuItem key={sc.id} onClick={() => openChat(room.id, sc.id)}>
+                <span className="min-w-0 flex-1 truncate">{"↳ " + sc.text}</span>
+                {sc.id === chat ? (
+                  <CheckIcon className="ms-2 size-3.5 shrink-0 text-primary" aria-hidden />
+                ) : null}
+              </MenuItem>
+            ))}
+            {privateSides.length > 0 ? <MenuSeparator /> : null}
+            {privateSides.map((side) => (
+              <MenuItem
+                key={side.thread}
+                onClick={() =>
+                  void router.navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
+                  })
+                }
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  {side.title} · {gt`Only me`}
+                </span>
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
         <Popover
           open={sideMenuOpen}
           onOpenChange={(open) => {
@@ -1175,10 +1281,11 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           <SharedTooltipTrigger
             render={
               <Button
-                size="icon-sm"
+                size="icon"
                 variant="ghost"
                 aria-label={gt`Share chat`}
                 data-testid="shared-chat-share-button"
+                className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
                 onClick={() =>
                   openRooms({ page: "share", project: member.project, room: room.id, chat })
                 }
@@ -1186,36 +1293,38 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             }
             label={gt`Share with others by email or link`}
           >
-            <ShareIcon className="size-3.5" />
+            <ShareIcon aria-hidden className="size-4" />
           </SharedTooltipTrigger>
         ) : null}
         <SharedTooltipTrigger
           render={
             <Button
-              size="icon-sm"
+              size="icon"
               variant="ghost"
               aria-label={gt`Make a private local copy`}
               data-testid="shared-chat-lock-copy-button"
+              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
               onClick={() => openCopyModal("lock")}
             />
           }
           label={gt`Switch to Private Mode by making an unshared local copy on this Mac`}
         >
-          <LockIcon className="size-3.5" />
+          <UnlockIcon aria-hidden className="size-4" />
         </SharedTooltipTrigger>
         <SharedTooltipTrigger
           render={
             <Button
-              size="icon-sm"
+              size="icon"
               variant="ghost"
               aria-label={gt`Make a copy`}
               data-testid="shared-chat-make-copy-button"
+              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
               onClick={() => openCopyModal("copy")}
             />
           }
           label={gt`Make a local or shared copy of this chat`}
         >
-          <CopyIcon className="size-3.5" />
+          <CopyIcon aria-hidden className="size-4" />
         </SharedTooltipTrigger>
       </WorkspacePageHeader>
       <Dialog

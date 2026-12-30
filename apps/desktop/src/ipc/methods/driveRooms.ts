@@ -300,11 +300,13 @@ export class DriveRooms {
         role: string;
         type?: string;
         pendingOwner?: boolean;
+        photoLink?: string;
       }[] = [];
       let anyoneWithLink = false;
+      let linkRole: "writer" | "reader" | undefined;
       const q = new URLSearchParams({
         fields:
-          "nextPageToken,permissions(id,type,displayName,emailAddress,domain,role,deleted,pendingOwner)",
+          "nextPageToken,permissions(id,type,displayName,emailAddress,domain,role,deleted,pendingOwner,photoLink)",
         pageSize: "100",
         supportsAllDrives: "true",
       });
@@ -322,12 +324,14 @@ export class DriveRooms {
             role: string;
             deleted?: boolean;
             pendingOwner?: boolean;
+            photoLink?: string;
           }[];
         };
         for (const person of result.permissions) {
           if (person.deleted) continue;
           if (person.type === "anyone") {
             anyoneWithLink = true;
+            linkRole = person.role === "reader" ? "reader" : "writer";
             continue;
           }
           permissions.push({
@@ -337,23 +341,25 @@ export class DriveRooms {
             role: person.role,
             type: person.type,
             ...(person.pendingOwner ? { pendingOwner: true } : {}),
+            ...(person.photoLink ? { photoLink: person.photoLink } : {}),
           });
         }
         if (!result.nextPageToken) break;
         q.set("pageToken", result.nextPageToken);
       }
-      return { permissions, anyoneWithLink };
+      return { permissions, anyoneWithLink, ...(linkRole ? { linkRole } : {}) };
     };
     if (input.action === "access") {
       const parent = this.folder(input.room);
       if (!parent) throw DriveError.fromMessage("Project unavailable.");
-      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      const { permissions, anyoneWithLink, linkRole } = await readPermissions(parent);
       return {
         ...base,
         unchanged: true,
         entries: [],
         permissions,
         anyoneWithLink,
+        ...(linkRole ? { linkRole } : {}),
         driveFolderId: parent,
       };
     }
@@ -462,24 +468,85 @@ export class DriveRooms {
         driveFolderId: parent,
       };
     }
+    if (input.action === "cancelOwnershipTransfer") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
+      if (!valid(input.permissionId)) throw DriveError.fromMessage("Invalid permission.");
+      await this.fetchDrive(
+        root + "/" + parent + "/permissions/" + input.permissionId + "?supportsAllDrives=true",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: "writer", pendingOwner: false }),
+        },
+      );
+      const { permissions, anyoneWithLink, linkRole } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        ...(linkRole ? { linkRole } : {}),
+        driveFolderId: parent,
+      };
+    }
+    if (input.action === "updateRole") {
+      const parent = this.folder(input.room);
+      if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
+      if (!valid(input.permissionId)) throw DriveError.fromMessage("Invalid permission.");
+      await this.fetchDrive(
+        root + "/" + parent + "/permissions/" + input.permissionId + "?supportsAllDrives=true",
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: input.role }),
+        },
+      );
+      const { permissions, anyoneWithLink, linkRole } = await readPermissions(parent);
+      return {
+        ...base,
+        unchanged: true,
+        entries: [],
+        permissions,
+        anyoneWithLink,
+        ...(linkRole ? { linkRole } : {}),
+        driveFolderId: parent,
+      };
+    }
     if (input.action === "setLinkAccess") {
       const parent = this.folder(input.room);
       if (!parent) throw DriveError.fromMessage("Shared chat unavailable.");
       const q = new URLSearchParams({
-        fields: "permissions(id,type,deleted)",
+        fields: "permissions(id,type,role,deleted)",
         pageSize: "100",
         supportsAllDrives: "true",
       });
       const existing = (await (
         await this.fetchDrive(root + "/" + parent + "/permissions?" + q)
-      ).json()) as { permissions: { id?: string; type: string; deleted?: boolean }[] };
+      ).json()) as {
+        permissions: { id?: string; type: string; role?: string; deleted?: boolean }[];
+      };
       const anyonePerms = existing.permissions.filter((p) => !p.deleted && p.type === "anyone");
+      const targetRole = input.role ?? "writer";
       if (input.anyone && anyonePerms.length === 0) {
         await this.fetchDrive(root + "/" + parent + "/permissions?supportsAllDrives=true", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type: "anyone", role: "writer" }),
+          body: JSON.stringify({ type: "anyone", role: targetRole }),
         });
+      } else if (input.anyone && anyonePerms.length > 0) {
+        for (const perm of anyonePerms) {
+          if (!perm.id || !valid(perm.id) || perm.role === targetRole) continue;
+          await this.fetchDrive(
+            root + "/" + parent + "/permissions/" + perm.id + "?supportsAllDrives=true",
+            {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ role: targetRole }),
+            },
+          );
+        }
       } else if (!input.anyone) {
         for (const perm of anyonePerms) {
           if (!perm.id || !valid(perm.id)) continue;
@@ -489,13 +556,14 @@ export class DriveRooms {
           );
         }
       }
-      const { permissions, anyoneWithLink } = await readPermissions(parent);
+      const { permissions, anyoneWithLink, linkRole } = await readPermissions(parent);
       return {
         ...base,
         unchanged: true,
         entries: [],
         permissions,
         anyoneWithLink,
+        ...(linkRole ? { linkRole } : {}),
         driveFolderId: parent,
       };
     }

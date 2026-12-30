@@ -15,7 +15,7 @@ import {
   SettingsIcon,
   UsersIcon,
 } from "lucide-react";
-import { setSharedFilter, useRooms } from "../rooms/rooms";
+import { invites, setSharedFilter, useRooms } from "../rooms/rooms";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -117,6 +117,7 @@ export function SidebarProjectScopeMenu({
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
   const sharedFilter = useRooms((s) => s.sharedFilter);
   const sharedOnly = sharedFilter === "shared";
+  const pendingInviteCount = useRooms((s) => invites(s).filter((e) => !s.memberships[e.id]).length);
   const router = useRouter();
   const combobox = useVirtualizedCombobox();
   // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
@@ -315,6 +316,12 @@ export function SidebarProjectScopeMenu({
         ) : (
           <FolderIcon className="size-4" />
         )}
+        {pendingInviteCount > 0 && !sharedOnly ? (
+          <span
+            aria-label={gt`${pendingInviteCount} pending shared invitations`}
+            className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-primary"
+          />
+        ) : null}
       </ComboboxTrigger>
       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <ComboboxPopup
@@ -433,6 +440,11 @@ export function SidebarProjectScopeMenu({
                 >
                   {label}
                 </span>
+                {key === SHARED && pendingInviteCount > 0 ? (
+                  <span className="ms-auto rounded-full bg-primary/15 px-1.5 py-0.5 text-2xs font-medium text-primary tabular-nums">
+                    {pendingInviteCount}
+                  </span>
+                ) : null}
                 {project && showProjectEnvironments ? (
                   <ProjectEnvironmentBadge
                     group={project}

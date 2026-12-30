@@ -84,16 +84,29 @@ export const RoomRequest = Schema.Union([
     role: Schema.optional(Schema.Literals(["writer", "reader"])),
   }),
   Schema.Struct({
-    action: Schema.Literals(["removeAccess", "transferOwnership", "acceptOwnership"]),
+    action: Schema.Literals([
+      "removeAccess",
+      "transferOwnership",
+      "cancelOwnershipTransfer",
+      "acceptOwnership",
+    ]),
     folder: Schema.String,
     room: id,
     permissionId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("updateRole"),
+    folder: Schema.String,
+    room: id,
+    permissionId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+    role: Schema.Literals(["writer", "reader"]),
   }),
   Schema.Struct({
     action: Schema.Literal("setLinkAccess"),
     folder: Schema.String,
     room: id,
     anyone: Schema.Boolean,
+    role: Schema.optional(Schema.Literals(["writer", "reader"])),
   }),
   Schema.Struct({
     action: Schema.Literal("openLink"),
@@ -136,10 +149,12 @@ export const RoomResponse = Schema.Struct({
         role: Schema.String,
         type: Schema.optional(Schema.String),
         pendingOwner: Schema.optional(Schema.Boolean),
+        photoLink: Schema.optional(Schema.String),
       }),
     ),
   ),
   anyoneWithLink: Schema.optional(Schema.Boolean),
+  linkRole: Schema.optional(Schema.Literals(["writer", "reader"])),
   driveFolderId: Schema.optional(Schema.String),
   openedRoom: Schema.optional(Schema.Struct({ room: id, chat: Schema.optional(id) })),
   deleted: Schema.optional(

@@ -1,13 +1,16 @@
 import { useState, useEffect } from "react";
 import { useGT, msg } from "gt-react";
-import { GlobeIcon, LockIcon, Link2Icon, XIcon, CheckIcon } from "lucide-react";
+import { GlobeIcon, LockIcon, Link2Icon, CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { readLocalApi } from "~/localApi";
 import { PRIVACY_POLICY_URL } from "~/legalLinks";
 import { leaveRoom, roomRequest, useRooms } from "./rooms";
+
+type LinkAccessMode = "restricted" | "reader" | "writer";
 
 export function DriveAccess({
   sharedRoomId,
@@ -37,9 +40,22 @@ export function DriveAccess({
       readonly email?: string | undefined;
       readonly role: string;
       readonly pendingOwner?: boolean | undefined;
+      readonly photoLink?: string | undefined;
     }>
   >([]);
   const [anyoneWithLink, setAnyoneWithLink] = useState(false);
+  const [linkRole, setLinkRole] = useState<"writer" | "reader">("writer");
+
+  const applyAccessResponse = (res: {
+    readonly permissions?: typeof drivePermissions | undefined;
+    readonly anyoneWithLink?: boolean | undefined;
+    readonly linkRole?: "writer" | "reader" | undefined;
+  }) => {
+    if (res.permissions) setDrivePermissions(res.permissions);
+    if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
+    if (res.linkRole) setLinkRole(res.linkRole);
+  };
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch live Drive collaborator list when Share dialog opens for an already-shared chat
   useEffect(() => {
     if (!roomsState.driveEmail || !sharedRoomId) return;
@@ -47,8 +63,7 @@ export function DriveAccess({
     void roomRequest({ action: "access", room: sharedRoomId })
       .then((res) => {
         if (cancelled) return;
-        if (res.permissions) setDrivePermissions(res.permissions);
-        if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
+        applyAccessResponse(res);
       })
       .catch((error: Error) => {
         if (!cancelled) setDriveError(error.message);
@@ -87,8 +102,7 @@ export function DriveAccess({
         email,
         role: "writer",
       });
-      if (res.permissions) setDrivePermissions(res.permissions);
-      if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
+      applyAccessResponse(res);
       setShareEmailInput("");
       toastManager.add({
         type: "success",
@@ -110,15 +124,32 @@ export function DriveAccess({
         room: sharedRoomId,
         permissionId,
       });
-      if (res.permissions) setDrivePermissions(res.permissions);
-      if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
+      applyAccessResponse(res);
     } catch (error) {
       setDriveError(error instanceof Error ? error.message : gt`Could not update access.`);
     }
     setDriveBusy(false);
   };
 
-  const handleToggleAnyoneWithLink = async (nextAnyone: boolean) => {
+  const handleUpdateRole = async (permissionId: string, role: "writer" | "reader") => {
+    if (!sharedRoomId || driveBusy) return;
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      const res = await roomRequest({
+        action: "updateRole",
+        room: sharedRoomId,
+        permissionId,
+        role,
+      });
+      applyAccessResponse(res);
+    } catch (error) {
+      setDriveError(error instanceof Error ? error.message : gt`Could not update access.`);
+    }
+    setDriveBusy(false);
+  };
+
+  const handleSetLinkAccess = async (mode: LinkAccessMode) => {
     if (driveBusy || shareBlockedByPrivacy) return;
     setDriveBusy(true);
     setDriveError(null);
@@ -127,10 +158,10 @@ export function DriveAccess({
       const res = await roomRequest({
         action: "setLinkAccess",
         room: target.room,
-        anyone: nextAnyone,
+        anyone: mode !== "restricted",
+        ...(mode !== "restricted" ? { role: mode } : {}),
       });
-      if (res.permissions) setDrivePermissions(res.permissions);
-      if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
+      applyAccessResponse(res);
     } catch (error) {
       setDriveError(error instanceof Error ? error.message : gt`Could not update link access.`);
     }
@@ -160,6 +191,7 @@ export function DriveAccess({
     (p) => p.email?.toLowerCase() === roomsState.driveEmail.toLowerCase(),
   );
   const owner = self?.role === "owner";
+
   const remove = async () => {
     if (!sharedRoomId || !self?.id || driveBusy) return;
     const confirmed = await readLocalApi()?.dialogs.confirm(
@@ -179,6 +211,7 @@ export function DriveAccess({
     }
     setDriveBusy(false);
   };
+
   const handleTransferOwnership = async (permissionId: string, label: string) => {
     if (!sharedRoomId || driveBusy) return;
     const confirmed = await readLocalApi()?.dialogs.confirm(
@@ -193,12 +226,30 @@ export function DriveAccess({
         room: sharedRoomId,
         permissionId,
       });
-      if (res.permissions) setDrivePermissions(res.permissions);
+      applyAccessResponse(res);
     } catch (error) {
       setDriveError(error instanceof Error ? error.message : gt`Could not transfer ownership.`);
     }
     setDriveBusy(false);
   };
+
+  const handleCancelTransfer = async (permissionId: string) => {
+    if (!sharedRoomId || driveBusy) return;
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      const res = await roomRequest({
+        action: "cancelOwnershipTransfer",
+        room: sharedRoomId,
+        permissionId,
+      });
+      applyAccessResponse(res);
+    } catch (error) {
+      setDriveError(error instanceof Error ? error.message : gt`Could not cancel transfer.`);
+    }
+    setDriveBusy(false);
+  };
+
   const handleAcceptOwnership = async (permissionId: string) => {
     if (!sharedRoomId || driveBusy) return;
     setDriveBusy(true);
@@ -209,12 +260,26 @@ export function DriveAccess({
         room: sharedRoomId,
         permissionId,
       });
-      if (res.permissions) setDrivePermissions(res.permissions);
+      applyAccessResponse(res);
     } catch (error) {
       setDriveError(error instanceof Error ? error.message : gt`Could not accept ownership.`);
     }
     setDriveBusy(false);
   };
+
+  const currentLinkMode: LinkAccessMode = !anyoneWithLink
+    ? "restricted"
+    : linkRole === "reader"
+      ? "reader"
+      : "writer";
+
+  const linkModeLabel =
+    currentLinkMode === "restricted"
+      ? gt`Restricted`
+      : currentLinkMode === "reader"
+        ? gt`Anyone with the link can view`
+        : gt`Anyone with the link can edit`;
+
   return (
     <div className="space-y-3 rounded-xl border border-border/80 bg-muted/15 p-3.5 text-xs">
       {!roomsState.driveEmail ? (
@@ -273,18 +338,43 @@ export function DriveAccess({
               <ul className="divide-y rounded-lg border bg-background/60">
                 {drivePermissions.map((person) => {
                   const isOwner = person.role === "owner";
+                  const initial = (person.label.trim().charAt(0) || "?").toUpperCase();
+                  const roleLabel =
+                    person.role === "writer"
+                      ? gt`Editor`
+                      : person.role === "reader"
+                        ? gt`Viewer`
+                        : person.role;
+                  const canManagePerson = !isOwner && Boolean(person.id) && person !== self;
                   return (
                     <li
                       key={person.id ?? `${person.label}:${person.role}`}
                       className="flex items-center justify-between gap-2 px-2.5 py-1.5"
                     >
-                      <div className="min-w-0">
-                        <div className="truncate font-medium text-foreground">{person.label}</div>
-                        {person.email && person.email !== person.label ? (
-                          <div className="truncate text-2xs text-muted-foreground">
-                            {person.email}
-                          </div>
-                        ) : null}
+                      <div className="flex min-w-0 items-center gap-2">
+                        {person.photoLink ? (
+                          <img
+                            src={person.photoLink}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="size-6 shrink-0 rounded-full object-cover"
+                          />
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-2xs font-semibold text-primary"
+                          >
+                            {initial}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-foreground">{person.label}</div>
+                          {person.email && person.email !== person.label ? (
+                            <div className="truncate text-2xs text-muted-foreground">
+                              {person.email}
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {person.pendingOwner ? (
@@ -298,10 +388,72 @@ export function DriveAccess({
                               {gt`Accept ownership`}
                             </Button>
                           ) : (
-                            <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-2xs text-primary">
-                              {gt`Pending owner`}
-                            </span>
+                            <>
+                              <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-2xs text-primary">
+                                {gt`Pending owner`}
+                              </span>
+                              {owner && person.id ? (
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  disabled={driveBusy}
+                                  onClick={() => void handleCancelTransfer(person.id!)}
+                                >
+                                  {gt`Cancel`}
+                                </Button>
+                              ) : null}
+                            </>
                           )
+                        ) : canManagePerson ? (
+                          <Menu>
+                            <MenuTrigger
+                              render={
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  disabled={driveBusy}
+                                  aria-label={gt`Change role for ${person.label}`}
+                                  className="h-6 gap-1 px-2 text-2xs capitalize text-muted-foreground hover:text-foreground"
+                                />
+                              }
+                            >
+                              {roleLabel}
+                              <ChevronDownIcon className="size-3 opacity-70" aria-hidden />
+                            </MenuTrigger>
+                            <MenuPopup align="end" sideOffset={6} width="content">
+                              <MenuItem onClick={() => void handleUpdateRole(person.id!, "writer")}>
+                                <span className="flex-1">{gt`Editor`}</span>
+                                {person.role === "writer" ? (
+                                  <CheckIcon className="ms-2 size-3.5 text-primary" aria-hidden />
+                                ) : null}
+                              </MenuItem>
+                              <MenuItem onClick={() => void handleUpdateRole(person.id!, "reader")}>
+                                <span className="flex-1">{gt`Viewer`}</span>
+                                {person.role === "reader" ? (
+                                  <CheckIcon className="ms-2 size-3.5 text-primary" aria-hidden />
+                                ) : null}
+                              </MenuItem>
+                              {owner ? (
+                                <>
+                                  <MenuSeparator />
+                                  <MenuItem
+                                    onClick={() =>
+                                      void handleTransferOwnership(person.id!, person.label)
+                                    }
+                                  >
+                                    {gt`Transfer ownership`}
+                                  </MenuItem>
+                                </>
+                              ) : null}
+                              <MenuSeparator />
+                              <MenuItem
+                                variant="destructive"
+                                onClick={() => void handleRemoveCollaborator(person.id!)}
+                              >
+                                {gt`Remove access`}
+                              </MenuItem>
+                            </MenuPopup>
+                          </Menu>
                         ) : (
                           <span
                             title={
@@ -311,35 +463,9 @@ export function DriveAccess({
                             }
                             className="rounded-full border bg-muted/40 px-2 py-0.5 text-2xs capitalize text-muted-foreground"
                           >
-                            {person.role === "writer" ? gt`Editor` : person.role}
+                            {roleLabel}
                           </span>
                         )}
-                        {owner &&
-                        !isOwner &&
-                        !person.pendingOwner &&
-                        person.id &&
-                        person !== self &&
-                        person.role === "writer" ? (
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            disabled={driveBusy}
-                            onClick={() => void handleTransferOwnership(person.id!, person.label)}
-                          >
-                            {gt`Make owner`}
-                          </Button>
-                        ) : null}
-                        {!isOwner && person.id && person !== self ? (
-                          <button
-                            type="button"
-                            aria-label={gt`Remove ${person.label}`}
-                            disabled={driveBusy}
-                            onClick={() => void handleRemoveCollaborator(person.id!)}
-                            className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          >
-                            <XIcon className="size-3" />
-                          </button>
-                        ) : null}
                       </div>
                     </li>
                   );
@@ -349,23 +475,75 @@ export function DriveAccess({
           ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-            <label className="inline-flex min-w-0 items-center gap-1.5 text-sm">
-              {anyoneWithLink ? (
-                <GlobeIcon className="size-4 text-primary" aria-hidden />
-              ) : (
-                <LockIcon className="size-4 text-muted-foreground" aria-hidden />
-              )}
-              <select
-                className="cursor-pointer bg-transparent"
-                aria-label={gt`Access`}
-                disabled={driveBusy || shareBlockedByPrivacy}
-                value={anyoneWithLink ? "anyone" : "restricted"}
-                onChange={(e) => void handleToggleAnyoneWithLink(e.target.value === "anyone")}
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={driveBusy || shareBlockedByPrivacy}
+                    data-testid="share-link-access-trigger"
+                    aria-label={gt`General access`}
+                    className="h-8 gap-1.5 px-2 text-xs font-medium text-foreground"
+                  />
+                }
               >
-                <option value="restricted">{gt`Restricted`}</option>
-                <option value="anyone">{gt`Anyone with the link can edit`}</option>
-              </select>
-            </label>
+                {anyoneWithLink ? (
+                  <GlobeIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                ) : (
+                  <LockIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                )}
+                <span className="truncate">{linkModeLabel}</span>
+                <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" aria-hidden />
+              </MenuTrigger>
+              <MenuPopup align="start" sideOffset={6} className="min-w-60">
+                <MenuItem
+                  data-testid="share-link-access-restricted"
+                  onClick={() => void handleSetLinkAccess("restricted")}
+                >
+                  <LockIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-medium">{gt`Restricted`}</div>
+                    <div className="text-2xs text-muted-foreground">
+                      {gt`Only people added above can open`}
+                    </div>
+                  </div>
+                  {currentLinkMode === "restricted" ? (
+                    <CheckIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  ) : null}
+                </MenuItem>
+                <MenuItem
+                  data-testid="share-link-access-reader"
+                  onClick={() => void handleSetLinkAccess("reader")}
+                >
+                  <GlobeIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-medium">{gt`Anyone with the link can view`}</div>
+                    <div className="text-2xs text-muted-foreground">
+                      {gt`Read-only access via link`}
+                    </div>
+                  </div>
+                  {currentLinkMode === "reader" ? (
+                    <CheckIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  ) : null}
+                </MenuItem>
+                <MenuItem
+                  data-testid="share-link-access-writer"
+                  onClick={() => void handleSetLinkAccess("writer")}
+                >
+                  <GlobeIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-medium">{gt`Anyone with the link can edit`}</div>
+                    <div className="text-2xs text-muted-foreground">
+                      {gt`Can send messages and edit via link`}
+                    </div>
+                  </div>
+                  {currentLinkMode === "writer" ? (
+                    <CheckIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                  ) : null}
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
             <Button
               size="sm"
               variant="outline"
