@@ -5,7 +5,7 @@ import { randomUUID } from "~/lib/utils";
 import { create } from "zustand";
 import type { RoomEntry, RoomRequest, ProjectId, ThreadId } from "@t3tools/contracts";
 
-const GROUP_COLORS = [
+export const GROUP_COLORS = [
   { id: 0, label: msg("Sky"), hex: "#0284c7" },
   { id: 1, label: msg("Emerald"), hex: "#059669" },
   { id: 2, label: msg("Amber"), hex: "#d97706" },
@@ -144,6 +144,21 @@ export function resolveParticipantHex(
 ): string {
   const idx = resolveParticipantColorIndex(colors, roomId, keyValue, preferred);
   return GROUP_COLORS[idx]?.hex ?? GROUP_COLORS[0].hex;
+}
+
+export function setParticipantColor(
+  roomId: string,
+  keyValue: string,
+  colorIndex: number | null,
+): void {
+  const prev = useRooms.getState().colors;
+  const roomColors = { ...(prev[roomId] ?? {}) };
+  if (colorIndex === null) {
+    delete roomColors[keyValue];
+  } else {
+    roomColors[keyValue] = colorIndex;
+  }
+  saveRooms({ colors: { ...prev, [roomId]: roomColors } });
 }
 
 const decodeSnapshot = Schema.decodeUnknownSync(ChatArchiveSnapshot);

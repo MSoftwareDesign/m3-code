@@ -22,7 +22,6 @@ import { useGT } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
-  CopyIcon,
   MessageSquarePlusIcon,
   MessageSquareTextIcon,
   PencilIcon,
@@ -1401,21 +1400,6 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           label={gt`Switch to Private Mode by making an unshared local copy on this Mac`}
         >
           <UnlockIcon aria-hidden className="size-4" />
-        </SharedTooltipTrigger>
-        <SharedTooltipTrigger
-          render={
-            <Button
-              size="icon"
-              variant="ghost"
-              aria-label={gt`Make a copy`}
-              data-testid="shared-chat-make-copy-button"
-              className="no-drag hidden size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground @[24rem]:inline-flex"
-              onClick={() => openCopyModal("copy")}
-            />
-          }
-          label={gt`Make a local or shared copy of this chat`}
-        >
-          <CopyIcon aria-hidden className="size-4" />
         </SharedTooltipTrigger>
       </WorkspacePageHeader>
       <Dialog

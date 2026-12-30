@@ -15,7 +15,7 @@ import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/men
 import { toastManager } from "../ui/toast";
 import { readLocalApi } from "~/localApi";
 import { PRIVACY_POLICY_URL } from "~/legalLinks";
-import { leaveRoom, roomRequest, useRooms } from "./rooms";
+import { GROUP_COLORS, leaveRoom, roomRequest, setParticipantColor, useRooms } from "./rooms";
 
 type LinkAccessMode = "restricted" | "reader" | "writer";
 
@@ -198,6 +198,33 @@ export function DriveAccess({
     (p) => p.email?.toLowerCase() === roomsState.driveEmail.toLowerCase(),
   );
   const owner = self?.role === "owner";
+  const otherCollaborators = drivePermissions.filter(
+    (p) => p.role !== "owner" && Boolean(p.id) && p !== self,
+  );
+  const selfColorOverride = sharedRoomId
+    ? roomsState.colors[sharedRoomId]?.[roomsState.participantId]
+    : undefined;
+
+  const handleLeaveAndTransfer = async (target: (typeof otherCollaborators)[number]) => {
+    if (!sharedRoomId || !target.id || driveBusy) return;
+    const confirmed = await readLocalApi()?.dialogs.confirm(
+      gt`Offer ownership to ${target.label} and remove this shared folder from your app?`,
+    );
+    if (!confirmed) return;
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      await roomRequest({
+        action: "transferOwnership",
+        room: sharedRoomId,
+        permissionId: target.id,
+      });
+      leaveRoom(sharedRoomId);
+    } catch (error) {
+      setDriveError(error instanceof Error ? error.message : gt`Could not transfer ownership.`);
+    }
+    setDriveBusy(false);
+  };
 
   const remove = async () => {
     if (!sharedRoomId || !self?.id || driveBusy) return;
@@ -570,19 +597,89 @@ export function DriveAccess({
       )}
 
       {sharedRoomId ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
+          <span className="text-2xs font-medium text-muted-foreground">{gt`Your color`}</span>
+          <div className="flex items-center gap-1.5" role="radiogroup" aria-label={gt`Your color`}>
+            <button
+              type="button"
+              title={gt`Match theme`}
+              aria-label={gt`Match theme`}
+              aria-checked={selfColorOverride === undefined}
+              role="radio"
+              onClick={() => setParticipantColor(sharedRoomId, roomsState.participantId, null)}
+              className={`size-4 cursor-pointer rounded-full border transition-transform hover:scale-110 ${
+                selfColorOverride === undefined
+                  ? "ring-2 ring-foreground ring-offset-2 ring-offset-background"
+                  : "border-border"
+              }`}
+              style={{ backgroundColor: "var(--primary)" }}
+            />
+            {GROUP_COLORS.map((swatch) => {
+              const selected = selfColorOverride === swatch.id;
+              return (
+                <button
+                  key={swatch.id}
+                  type="button"
+                  title={swatch.hex}
+                  aria-label={swatch.hex}
+                  aria-checked={selected}
+                  role="radio"
+                  onClick={() =>
+                    setParticipantColor(sharedRoomId, roomsState.participantId, swatch.id)
+                  }
+                  className={`size-4 cursor-pointer rounded-full transition-transform hover:scale-110 ${
+                    selected ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""
+                  }`}
+                  style={{ backgroundColor: swatch.hex }}
+                />
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {sharedRoomId ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {self?.id ? (
-            <Button
-              variant="ghost-destructive"
-              size="xs"
-              disabled={driveBusy}
-              onClick={() => void remove()}
-            >
-              {owner ? gt`Delete shared folder` : gt`Leave`}
-            </Button>
-          ) : (
-            <span />
-          )}
+          <div className="flex flex-wrap items-center gap-1">
+            {self?.id ? (
+              <Button
+                variant="ghost-destructive"
+                size="xs"
+                disabled={driveBusy}
+                onClick={() => void remove()}
+              >
+                {owner ? gt`Delete shared folder` : gt`Remove for me`}
+              </Button>
+            ) : null}
+            {owner && otherCollaborators.length === 1 ? (
+              <Button
+                variant="ghost"
+                size="xs"
+                disabled={driveBusy}
+                onClick={() => void handleLeaveAndTransfer(otherCollaborators[0]!)}
+              >
+                {gt`Remove for me`}
+              </Button>
+            ) : owner && otherCollaborators.length > 1 ? (
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button variant="ghost" size="xs" disabled={driveBusy}>
+                      {gt`Remove for me`}
+                      <ChevronDownIcon className="ms-1 size-3 opacity-70" aria-hidden />
+                    </Button>
+                  }
+                />
+                <MenuPopup align="start" sideOffset={6} width="content">
+                  {otherCollaborators.map((person) => (
+                    <MenuItem key={person.id} onClick={() => void handleLeaveAndTransfer(person)}>
+                      {gt`Transfer to ${person.label}`}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            ) : null}
+          </div>
           <Button
             variant="ghost"
             size="xs"

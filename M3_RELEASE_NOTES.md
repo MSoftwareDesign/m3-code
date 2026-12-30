@@ -1,5 +1,5 @@
 ## What's New
 
-- **Popped-Out Chat Windows Reliably Survive Auto-Updates**: Fixed two update-time race conditions (`closeAllThreadPopouts` wiping `localStorage` on shell unmount and macOS `autoUpdater`'s `before-quit-for-update` firing before `before-quit`), plus guarded multi-window restoration so every detached chat reopens in its exact position and monitor after installing an update.
-- **Smooth Responsive Shared Chat Header**: On narrow/popped-out windows (`< 34rem`), the project prefix folds cleanly and participant pills animate smoothly into initial circles so titles and action buttons never clip at any window size.
-- **Faster Consecutive Local AI Turns**: Added a 15-second warm-model fast-path cache in LM Studio pre-flight so back-to-back local messages skip redundant HTTP round-trips.
+- **Customizable Participant Color Picker**: Right inside the **Share** dialog, pick from 8 curated high-contrast colors (or **Match theme**) to immediately update your message bubbles, AI reply rail & badge, and header pill in that shared chat.
+- **Owner "Remove for me" with Ownership Transfer**: Owners can now remove a shared folder from their own app while cleanly handing ownership to a collaborator (1-click confirm or picker if multiple collaborators), plus **Remove for me** right above **Delete for everyone** in the shared chat right-click menu.
+- **Cleaner, Unified Context Menus**: Removed redundant **Rename…**, **Snooze**, and **Settle** items from sidebar right-click menus (keeping the full list in the top title-bar `▾` dropdown), unified **"Open in new window"** wording everywhere, and removed the redundant top-right **Make a copy** button from shared chat headers.

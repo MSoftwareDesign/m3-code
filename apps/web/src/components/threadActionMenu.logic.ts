@@ -383,32 +383,20 @@ export function buildSidebarThreadMenuItems(
             : { id: "pin" as const, label: resolve(msg({ context: "verb, pin the thread" })`Pin`) },
         ]
       : []),
-    ...(state.supports.snooze
+    ...(state.supports.snooze && state.isSnoozed
       ? [
-          state.isSnoozed
-            ? {
-                id: "unsnooze" as const,
-                label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
-              }
-            : {
-                id: "snooze" as const,
-                label: resolve(msg({ context: "verb, snooze the thread" })`Snooze`),
-                disabled: !state.canSnoozeNow,
-                children: snoozeChildren(state.snoozePresets, resolve),
-              },
+          {
+            id: "unsnooze" as const,
+            label: resolve(msg({ context: "verb, wake a snoozed thread" })`Wake`),
+          },
         ]
       : []),
-    ...(state.supports.settlement
+    ...(state.supports.settlement && state.isSettled
       ? [
-          state.isSettled
-            ? {
-                id: "unsettle" as const,
-                label: resolve(msg({ context: "verb, un-settle the thread" })`Un-settle`),
-              }
-            : {
-                id: "settle" as const,
-                label: resolve(msg({ context: "verb, settle the thread" })`Settle`),
-              },
+          {
+            id: "unsettle" as const,
+            label: resolve(msg({ context: "verb, un-settle the thread" })`Un-settle`),
+          },
         ]
       : []),
     ...(state.hasCompletedRun && !state.isRunning
@@ -464,11 +452,6 @@ export function buildSidebarThreadMenuItems(
   const groupedItems = joinMenuGroups([
     status,
     [
-      {
-        id: "rename",
-        label: resolve(msg("Rename…")),
-        disabled: state.canRename === false,
-      },
       ...(state.supports.titleRegeneration
         ? [
             {

@@ -4364,22 +4364,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       [
         ...(keys.length === 1
           ? [
-              { id: "rename", label: gt`Rename` },
+              ...(popoutRef ? [{ id: "popout", label: gt`Open in new window` }] : []),
               { id: "share", label: gt`Share` },
               { id: "copy-link", label: gt`Copy link` },
               { id: "copy-chat", label: gt`Make a copy` },
-              ...(popoutRef ? [{ id: "popout", label: gt`Pop out to window` }] : []),
             ]
           : []),
         { id: "archive", label: gt`Archive` },
+        { id: "remove-for-me", label: gt`Remove for me` },
         { id: "delete", label: gt`Delete for everyone`, destructive: true },
       ],
       pos,
       "mouse",
     );
     if (!action) return;
-    if (action === "rename" && keys[0]) {
-      setRenamingSharedKey(keys[0]);
+    if (action === "remove-for-me") {
+      archiveShared(keys, true);
       return;
     }
     if (action === "popout" && popoutRef) popOutThread(popoutRef);
