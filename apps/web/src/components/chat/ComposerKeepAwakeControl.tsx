@@ -123,7 +123,7 @@ export const ComposerKeepAwakeControl = memo(function ComposerKeepAwakeControl(p
                 <ComposerControl
                   size={size}
                   aria-label={anyAwake ? gt`Keep awake: Active` : gt`Keep awake: Off`}
-                  className={cn("px-1.5", anyAwake && "text-amber-600 dark:text-amber-400")}
+                  className={cn("px-1.5", anyAwake && "text-foreground")}
                 />
               }
             />
