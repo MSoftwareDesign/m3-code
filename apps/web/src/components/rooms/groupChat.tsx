@@ -1,14 +1,18 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { MessageId, type EnvironmentId, type ThreadId, type RoomEntry } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
-import { DownloadIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { useEnvironmentThread } from "~/state/threads";
 import type { TimelineEntry } from "~/session-logic";
 import { randomUUID } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import {
+  deriveSharedChatAutoTitle,
+  formatSharedModelLabel,
   participantKey,
+  renameSharedChat,
   resolveDisplayName,
   resolveParticipantColorIndex,
   resolveParticipantHex,
@@ -39,6 +43,11 @@ export type GroupMessageMeta = {
   readonly colorHex: string;
   readonly isSelf: boolean;
   readonly isAssistant: boolean;
+  readonly at?: number | undefined;
+  readonly text?: string | undefined;
+  readonly entry?: RoomEntry | undefined;
+  readonly streaming?: boolean | undefined;
+  readonly editedAt?: number | undefined;
   readonly attachments?: readonly SharedAttachmentRef[] | undefined;
 };
 type Group = {
@@ -103,6 +112,11 @@ export function useGroupMessageMeta(
         colorHex: resolveParticipantHex(colors, group.room, pKey, entry.color),
         isSelf,
         isAssistant: entry.kind === "reply" || role === "assistant",
+        at: entry.at,
+        text: entry.text,
+        entry,
+        ...(entry.streaming ? { streaming: true } : {}),
+        ...(entry.editedAt ? { editedAt: entry.editedAt } : {}),
         ...(entry.attachments?.length ? { attachments: entry.attachments } : {}),
       };
     }
@@ -126,12 +140,63 @@ export function GroupMessageAttribution({
   readonly className?: string;
 }) {
   const gt = useGT();
+  const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draftText, setDraftText] = useState("");
+  const [saving, setSaving] = useState(false);
   const initial = (meta.author.trim().charAt(0) || "?").toUpperCase();
+  const cleanModel = formatSharedModelLabel(meta.model);
   const label = meta.isAssistant
-    ? meta.model
-      ? `${meta.author}'s agent · ${meta.model}`
+    ? cleanModel
+      ? `${meta.author}'s agent · ${cleanModel}`
       : `${meta.author}'s agent`
     : meta.author;
+  const formattedTime =
+    meta.at && Number.isFinite(meta.at)
+      ? new Date(meta.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      : null;
+  const canEditOrDelete = Boolean(meta.entry && meta.isSelf && !meta.isAssistant);
+
+  const handleCopy = () => {
+    if (!meta.text) return;
+    void navigator.clipboard?.writeText(meta.text).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!meta.entry || saving) return;
+    const trimmed = draftText.trim();
+    if (!trimmed || trimmed === meta.entry.text) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    try {
+      await roomRequest({
+        action: "write",
+        entry: { ...meta.entry, text: trimmed, editedAt: Date.now() },
+      });
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!meta.entry || saving) return;
+    setSaving(true);
+    try {
+      await roomRequest({
+        action: "write",
+        entry: { ...meta.entry, deleted: true, editedAt: Date.now() },
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div
       className={`flex max-w-full flex-col gap-1 ${meta.isSelf && !meta.isAssistant ? "items-end" : "items-start"} ${className}`}
@@ -159,7 +224,35 @@ export function GroupMessageAttribution({
           ))}
         </div>
       ) : null}
-      <div className="inline-flex max-w-[min(100%,20rem)] items-center gap-1.5 text-2xs leading-none">
+      {editing ? (
+        <div className="flex w-full max-w-md items-center gap-1.5">
+          <Input
+            value={draftText}
+            disabled={saving}
+            onChange={(e) => setDraftText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void handleSaveEdit();
+              } else if (e.key === "Escape") {
+                setEditing(false);
+              }
+            }}
+            className="h-7 text-xs"
+          />
+          <Button
+            size="xs"
+            disabled={saving || !draftText.trim()}
+            onClick={() => void handleSaveEdit()}
+          >
+            {gt`Save`}
+          </Button>
+          <Button size="xs" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
+            {gt`Cancel`}
+          </Button>
+        </div>
+      ) : null}
+      <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-2xs leading-none">
         <span
           aria-hidden="true"
           className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-3xs font-semibold text-white"
@@ -167,9 +260,59 @@ export function GroupMessageAttribution({
         >
           {initial}
         </span>
-        <span className="min-w-0 truncate font-medium" style={{ color: meta.colorHex }}>
+        <span
+          className="min-w-0 max-w-64 truncate font-medium"
+          style={{ color: meta.colorHex }}
+          title={meta.model || undefined}
+        >
           {label}
         </span>
+        {meta.streaming ? (
+          <span className="text-3xs font-medium text-primary">{gt`Streaming…`}</span>
+        ) : null}
+        {meta.editedAt ? (
+          <span className="text-3xs text-muted-foreground/80">{gt`(edited)`}</span>
+        ) : null}
+        {formattedTime ? (
+          <span className="text-3xs text-muted-foreground/75">{formattedTime}</span>
+        ) : null}
+        {meta.entry && meta.text ? (
+          <button
+            type="button"
+            aria-label={gt`Copy message`}
+            title={gt`Copy message`}
+            onClick={handleCopy}
+            className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+          >
+            {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+          </button>
+        ) : null}
+        {canEditOrDelete ? (
+          <>
+            <button
+              type="button"
+              aria-label={gt`Edit message`}
+              title={gt`Edit message`}
+              onClick={() => {
+                setDraftText(meta.entry?.text ?? "");
+                setEditing(true);
+              }}
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <PencilIcon className="size-3" />
+            </button>
+            <button
+              type="button"
+              aria-label={gt`Delete message`}
+              title={gt`Delete message`}
+              disabled={saving}
+              onClick={() => void handleDelete()}
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-destructive"
+            >
+              <Trash2Icon className="size-3" />
+            </button>
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -178,24 +321,26 @@ export function GroupMessageAttribution({
 export function useGroupTimeline(local: readonly TimelineEntry[]) {
   const group = useContext(GroupContext);
   if (!group) return local;
-  const extra: TimelineEntry[] = group.rows.map((row) => {
-    const createdAt = new Date(Math.abs(row.at) <= 8640000000000000 ? row.at : 0).toISOString();
-    const id = MessageId.make("shared-" + row.id);
-    return {
-      kind: "message",
-      id,
-      createdAt,
-      message: {
+  const extra: TimelineEntry[] = group.rows
+    .filter((row) => !row.deleted)
+    .map((row) => {
+      const createdAt = new Date(Math.abs(row.at) <= 8640000000000000 ? row.at : 0).toISOString();
+      const id = MessageId.make("shared-" + row.id);
+      return {
+        kind: "message",
         id,
         createdAt,
-        updatedAt: createdAt,
-        streaming: false,
-        runId: null,
-        role: row.kind === "reply" ? "assistant" : "user",
-        text: row.text,
-      },
-    };
-  });
+        message: {
+          id,
+          createdAt,
+          updatedAt: createdAt,
+          streaming: Boolean(row.streaming),
+          runId: null,
+          role: row.kind === "reply" ? "assistant" : "user",
+          text: row.text,
+        },
+      };
+    });
   if (!extra.length) return local;
   const merged: TimelineEntry[] = [];
   let i = 0;
@@ -285,6 +430,72 @@ function Publish({
     final?.type === "assistant_message"
       ? projection?.messages.find((m) => m.id === final.messageId && !m.streaming)?.text
       : undefined;
+  const streamingItem =
+    turn.posted && run?.status === "running"
+      ? projection?.visibleTurnItems.findLast((row) => {
+          const item = row.item;
+          return (
+            item?.type === "assistant_message" &&
+            item.runId === run.id &&
+            item.streaming &&
+            !item.delivery &&
+            (!item.phase || item.phase === "final_answer")
+          );
+        })?.item
+      : null;
+  const liveStreamingText =
+    streamingItem?.type === "assistant_message"
+      ? projection?.messages.find((m) => m.id === streamingItem.messageId)?.text
+      : undefined;
+  const lastStreamAtRef = useRef(0);
+  const lastStreamTextRef = useRef("");
+  const streamInFlightRef = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stream throttled live agent reply drafts to Drive so collaborators watch responses in near real-time
+  useEffect(() => {
+    if (
+      failed ||
+      !turn.posted ||
+      answer ||
+      !liveStreamingText ||
+      liveStreamingText.length > 200000 ||
+      liveStreamingText === lastStreamTextRef.current ||
+      streamInFlightRef.current ||
+      sending.has(turn.question)
+    ) {
+      return;
+    }
+    const elapsed = Date.now() - lastStreamAtRef.current;
+    const wait = Math.max(0, 1200 - elapsed);
+    const timer = window.setTimeout(() => {
+      if (streamInFlightRef.current || sending.has(turn.question)) return;
+      streamInFlightRef.current = true;
+      lastStreamAtRef.current = Date.now();
+      lastStreamTextRef.current = liveStreamingText;
+      const rs = useRooms.getState();
+      const color = resolveParticipantColorIndex(rs.colors, room, rs.participantId);
+      const draftEntry: RoomEntry = {
+        room,
+        chat,
+        id: turn.reply,
+        kind: "reply",
+        streaming: true,
+        author: turn.author,
+        ...(rs.driveEmail ? { email: rs.driveEmail } : {}),
+        participant: rs.participantId,
+        color,
+        at: Date.now(),
+        model: run?.modelSelection.model ?? turn.model,
+        text: liveStreamingText,
+      };
+      void roomRequest({ action: "write", entry: draftEntry })
+        .catch(() => undefined)
+        .finally(() => {
+          streamInFlightRef.current = false;
+        });
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [failed, turn, answer, liveStreamingText, room, chat, run]);
+
   const text = turn.posted ? answer : turn.prompt;
   const done = run && ["failed", "cancelled", "interrupted", "rolled_back"].includes(run.status);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush only turns explicitly submitted through the shared composer to the desktop transport
@@ -320,10 +531,12 @@ function Publish({
         chat,
         id: turn.posted ? turn.reply : turn.question,
         kind: turn.posted ? "reply" : "question",
+        ...(turn.posted ? { streaming: false } : {}),
         ...(!turn.posted && turn.newChatTitle
           ? { chats: [{ id: chat, title: turn.newChatTitle, history: "" }] }
           : {}),
         author: turn.author,
+        ...(rs.driveEmail ? { email: rs.driveEmail } : {}),
         participant: rs.participantId,
         color,
         at: turn.posted ? Date.now() : turn.at,
@@ -332,6 +545,17 @@ function Publish({
         ...(attachments?.length ? { attachments: attachments.slice(0, 20) } : {}),
       };
       await roomRequest({ action: "write", entry });
+      // Auto-title generic "New chat" / "General" shared chats from the first user prompt.
+      if (!turn.posted && !turn.newChatTitle) {
+        const invite = useRooms
+          .getState()
+          .entries.find((e) => e.kind === "invite" && e.id === room);
+        const currentTitle = invite?.chats?.find((c) => c.id === chat)?.title ?? "";
+        if (/^(new chat|general)$/i.test(currentTitle.trim())) {
+          const autoTitle = deriveSharedChatAutoTitle(text);
+          if (autoTitle) void renameSharedChat(room, chat, autoTitle).catch(() => undefined);
+        }
+      }
       if (turn.posted) completedUploads.delete(turn.question);
       update(
         room,

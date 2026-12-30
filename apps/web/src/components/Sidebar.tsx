@@ -1288,6 +1288,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [selecting, setSelecting] = useState(false);
   const [selectedFolders, setSelectedFolders] = useState<readonly string[]>([]);
   const [selectedShared, setSelectedShared] = useState<readonly string[]>([]);
+  const [renamingSharedKey, setRenamingSharedKey] = useState<string | null>(null);
   const sharedAnchor = useRef<string | null>(null);
   const folderAnchor = useRef<string | null>(null);
   const selectedCount = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
@@ -4352,7 +4353,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!api || !keys.length) return;
     const action = await api.contextMenu.show(
       [
-        ...(keys.length === 1 ? [{ id: "share", label: gt`Share` }] : []),
+        ...(keys.length === 1
+          ? [
+              { id: "rename", label: gt`Rename` },
+              { id: "share", label: gt`Share` },
+            ]
+          : []),
         { id: "archive", label: gt`Archive` },
         { id: "delete", label: gt`Delete for everyone`, destructive: true },
       ],
@@ -4360,6 +4366,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       "mouse",
     );
     if (!action) return;
+    if (action === "rename" && keys[0]) {
+      setRenamingSharedKey(keys[0]);
+      return;
+    }
     if (action === "archive") archiveShared(keys, true);
     if (action === "share") {
       const [room, chat] = keys[0]!.split(":");
@@ -5177,6 +5187,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             items.push(
                               <SharedRows
                                 selected={selectedShared}
+                                renamingKey={renamingSharedKey}
+                                onFinishRename={() => setRenamingSharedKey(null)}
                                 onMenu={(key, event) =>
                                   void sharedActions(
                                     selectedShared.includes(key) ? selectedShared : [key],

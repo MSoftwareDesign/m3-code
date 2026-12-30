@@ -1,7 +1,9 @@
 import { ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  deriveSharedChatAutoTitle,
   findSharedRouteForThread,
+  formatSharedModelLabel,
   sharedProjectRoom,
   materializeRooms,
   parseRoomHistory,
@@ -170,4 +172,110 @@ it("stops redirecting deleted and revoked shares while keeping an empty shared p
   state.entries = [];
   expect(sharedProjectRoom(project, state)).toBeUndefined();
   expect(findSharedRouteForThread(source, state)).toBeNull();
+});
+
+describe("shared chat formatting, rename, edits, streaming, and concurrent sends", () => {
+  it("formats local and cloud model slugs into clean display labels", () => {
+    expect(formatSharedModelLabel("lmstudio/qwen4-35b-a3b-mlx")).toBe("Qwen4 35B A3B");
+    expect(formatSharedModelLabel("lmstudio/google/gemma-4-12b-qat")).toBe("Gemma 4 12B");
+    expect(formatSharedModelLabel("gpt-5.4")).toBe("GPT 5.4");
+    expect(formatSharedModelLabel("")).toBe("");
+  });
+
+  it("auto-derives clean short titles from first user prompts", () => {
+    expect(deriveSharedChatAutoTitle("Testing sharing.")).toBe("Testing sharing.");
+    expect(
+      deriveSharedChatAutoTitle(
+        "Compare the options pricing spread across NVDA and AMD earnings next week",
+      ),
+    ).toBe("Compare the options pricing spread across NVDA…");
+  });
+
+  it("applies latest rename across collaborators, hides deleted messages, and orders concurrent sends deterministically", () => {
+    const invite = {
+      id: "r",
+      room: "r",
+      chat: "c1",
+      kind: "invite" as const,
+      author: "Meer",
+      email: "meer@example.com",
+      model: "",
+      at: 10,
+      text: "Test share",
+      chats: [{ id: "c1", title: "New chat", history: "" }],
+    };
+    const msgA = {
+      id: "m-b",
+      room: "r",
+      chat: "c1",
+      kind: "question" as const,
+      author: "Meer",
+      email: "meer@example.com",
+      model: "lmstudio/qwen4-35b-a3b-mlx",
+      at: 100,
+      text: "Simultaneous from Meer",
+    };
+    const msgB = {
+      id: "m-a",
+      room: "r",
+      chat: "c1",
+      kind: "question" as const,
+      author: "Johnsonchewie",
+      email: "second@example.com",
+      model: "lmstudio/qwen4-35b-a3b-mlx",
+      at: 100,
+      text: "Simultaneous from Second Account",
+    };
+    const deletedMsg = {
+      id: "m-del",
+      room: "r",
+      chat: "c1",
+      kind: "question" as const,
+      author: "Meer",
+      model: "",
+      at: 105,
+      text: "Oops",
+      deleted: true,
+    };
+    const rename1 = {
+      id: "ren-1",
+      room: "r",
+      chat: "c1",
+      kind: "rename" as const,
+      author: "Meer",
+      model: "",
+      at: 110,
+      text: "First Rename",
+    };
+    const rename2 = {
+      id: "ren-2",
+      room: "r",
+      chat: "c1",
+      kind: "rename" as const,
+      author: "Johnsonchewie",
+      model: "",
+      at: 120,
+      text: "Live Sync Test",
+    };
+    const liveReply = {
+      id: "rep-1",
+      room: "r",
+      chat: "c1",
+      kind: "reply" as const,
+      author: "Johnsonchewie",
+      email: "second@example.com",
+      model: "lmstudio/qwen4-35b-a3b-mlx",
+      at: 130,
+      streaming: true,
+      text: "Streaming half answer...",
+    };
+
+    const result = materializeRooms([invite, msgA, msgB, deletedMsg, rename1, rename2, liveReply]);
+    const matInvite = result.find((e) => e.kind === "invite");
+    expect(matInvite?.chats?.[0]?.title).toBe("Live Sync Test");
+    const messages = result.filter((e) => e.kind === "question" || e.kind === "reply");
+    // Deleted message filtered out; simultaneous messages ordered deterministically by id; rename omitted
+    expect(messages.map((m) => m.id)).toEqual(["m-a", "m-b", "rep-1"]);
+    expect(messages[2]?.streaming).toBe(true);
+  });
 });

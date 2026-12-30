@@ -69,8 +69,8 @@ export function DriveAccess({
     setDriveBusy(false);
   };
 
-  const handleShareByEmail = async () => {
-    const email = shareEmailInput.trim();
+  const handleShareByEmail = async (explicitEmail?: string) => {
+    const email = (explicitEmail ?? shareEmailInput).trim();
     if (!email || driveBusy || shareBlockedByPrivacy) return;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       setDriveError(gt`Could not share with that email.`);
@@ -88,7 +88,7 @@ export function DriveAccess({
       });
       if (res.permissions) setDrivePermissions(res.permissions);
       if (typeof res.anyoneWithLink === "boolean") setAnyoneWithLink(res.anyoneWithLink);
-      setShareEmailInput("");
+      if (!explicitEmail) setShareEmailInput("");
       toastManager.add({
         type: "success",
         title: gt`Shared with ${email}`,
@@ -227,17 +227,79 @@ export function DriveAccess({
             </Button>
           </div>
 
-          {drivePermissions.length > 0 ? (
-            <div className="space-y-1.5">
-              <div className="text-2xs font-medium text-muted-foreground">
-                {gt`People with access`}
-              </div>
-              <ul className="divide-y rounded-lg border bg-background/60">
-                {drivePermissions.map((person) => {
-                  const isOwner = person.role === "owner";
-                  return (
+          {(() => {
+            const knownEmails = new Set(
+              drivePermissions
+                .map((p) => (p.email ?? p.label).trim().toLowerCase())
+                .filter(Boolean),
+            );
+            const knownLabels = new Set(
+              drivePermissions.map((p) => p.label.trim().toLowerCase()).filter(Boolean),
+            );
+            const linkJoined: Array<{ key: string; label: string; email?: string }> = [];
+            const seenJoined = new Set<string>();
+            if (sharedRoomId) {
+              for (const entry of roomsState.entries) {
+                if (entry.room !== sharedRoomId) continue;
+                const email = entry.email?.trim();
+                const emailKey = email?.toLowerCase();
+                const authorKey = entry.author.trim().toLowerCase();
+                if (emailKey && knownEmails.has(emailKey)) continue;
+                if (!emailKey && knownLabels.has(authorKey)) continue;
+                const dedupeKey = emailKey || entry.participant || authorKey;
+                if (!dedupeKey || seenJoined.has(dedupeKey)) continue;
+                seenJoined.add(dedupeKey);
+                linkJoined.push({
+                  key: dedupeKey,
+                  label: entry.author,
+                  ...(email ? { email } : {}),
+                });
+              }
+            }
+            if (drivePermissions.length === 0 && linkJoined.length === 0) return null;
+            return (
+              <div className="space-y-1.5">
+                <div className="text-2xs font-medium text-muted-foreground">
+                  {gt`People with access`}
+                </div>
+                <ul className="divide-y rounded-lg border bg-background/60">
+                  {drivePermissions.map((person) => {
+                    const isOwner = person.role === "owner";
+                    return (
+                      <li
+                        key={person.id ?? `${person.label}:${person.role}`}
+                        className="flex items-center justify-between gap-2 px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-medium text-foreground">{person.label}</div>
+                          {person.email && person.email !== person.label ? (
+                            <div className="truncate text-2xs text-muted-foreground">
+                              {person.email}
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="rounded-full border bg-muted/40 px-2 py-0.5 text-2xs capitalize text-muted-foreground">
+                            {person.role === "writer" ? gt`Editor` : person.role}
+                          </span>
+                          {!isOwner && person.id && person !== self ? (
+                            <button
+                              type="button"
+                              aria-label={gt`Remove ${person.label}`}
+                              disabled={driveBusy}
+                              onClick={() => void handleRemoveCollaborator(person.id!)}
+                              className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            >
+                              <XIcon className="size-3" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                  {linkJoined.map((person) => (
                     <li
-                      key={person.id ?? `${person.label}:${person.role}`}
+                      key={`link-joined:${person.key}`}
                       className="flex items-center justify-between gap-2 px-2.5 py-1.5"
                     >
                       <div className="min-w-0">
@@ -249,27 +311,26 @@ export function DriveAccess({
                         ) : null}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="rounded-full border bg-muted/40 px-2 py-0.5 text-2xs capitalize text-muted-foreground">
-                          {person.role === "writer" ? gt`Editor` : person.role}
+                        <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-2xs text-primary">
+                          {gt`Joined via link`}
                         </span>
-                        {!isOwner && person.id && person !== self ? (
-                          <button
-                            type="button"
-                            aria-label={gt`Remove ${person.label}`}
-                            disabled={driveBusy}
-                            onClick={() => void handleRemoveCollaborator(person.id!)}
-                            className="cursor-pointer rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        {person.email ? (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            disabled={driveBusy || shareBlockedByPrivacy}
+                            onClick={() => void handleShareByEmail(person.email)}
                           >
-                            <XIcon className="size-3" />
-                          </button>
+                            {gt`Add`}
+                          </Button>
                         ) : null}
                       </div>
                     </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
+                  ))}
+                </ul>
+              </div>
+            );
+          })()}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
             <label className="inline-flex min-w-0 items-center gap-1.5 text-sm">

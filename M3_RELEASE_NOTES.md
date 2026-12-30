@@ -1,9 +1,9 @@
-## What's new
+## What's New
 
-- **Share a project or a chat.** Invite someone by email or copy a link. Sharing a project includes existing and new chats. Existing single-chat shares stay separate until you choose Share project.
-- **Work together with your own agents.** Drop a file into a shared chat or attach it with the paperclip. Google Drive syncs attachments and files your agent places in the shared output folder. Each person runs their own agent.
-- **Keep side chats private or share them.** Side chats start private. Turn on Share with group to include everyone. Make a copy with the conversation history and choose whether to share it with the same people.
-- **Organize the sidebar.** Use Select, Command-click or Shift-click for bulk actions. Drag projects and chats into order, find Shared in the project picker, and search Archived to restore older work.
-- **Navigate faster.** ⌘T opens a new main tab, ⇧⌘T reopens a closed tab, and ⌥⌘← or ⌥⌘→ switches tabs. Close side chats without a prompt. File links on Mac open in the default app, with Open With available from the context menu.
-
-Update both Macs before testing collaboration. Google’s verification of Drive access is still pending, so you may see a warning when connecting. Use test files while trying the new sharing flow.
+- **Instant Focus Wake-Up & Fast Shared Sync**: Switching back to an M3 Code window now cancels background sleep timers and syncs immediately (fixing the ~80s delay when one window was in the background). Active shared-chat polling tightened to 2s (15s hidden) with a 1.5s Drive cache.
+- **Live Streaming of Collaborator Agent Replies**: While a collaborator's agent is generating a reply, M3 Code now patches a single live draft in Google Drive every ~1.2s and finalizes it on completion so both Macs watch responses stream in near real-time with zero duplicate files.
+- **Link-Joined Collaborators in "People with access"**: Participants who join via an *"Anyone with the link"* share now appear in **People with access** with their name/email, a **Joined via link** badge, and a 1-click **Add** button.
+- **Shared Chat Polish & Missing Basics**:
+  - **Rename & Auto-Title**: Rename any shared chat inline from the header (`✎`) or sidebar right-click menu (synced to both Macs), and `"New chat"` now auto-titles from the first message.
+  - **Edit & Delete Messages**: Edit or delete your own messages in shared chats, synced cleanly across collaborators.
+  - **Copy, Timestamps & Clean Model Labels**: Remote collaborator and agent messages now include Copy buttons and timestamps, and model badges display friendly names (e.g. `Qwen4 35B A3B`) instead of raw slugs.

@@ -15,7 +15,14 @@ import { DriveAccess } from "./DriveAccess";
 import { reorderKeysByPlacement, type SidebarManualSortMode } from "../sidebar/sidebarFolderOrder";
 import { useEffect, useRef, useState } from "react";
 import { useGT } from "gt-react";
-import { CopyIcon, LockIcon, MessageSquarePlusIcon, ShareIcon, UsersIcon } from "lucide-react";
+import {
+  CopyIcon,
+  LockIcon,
+  MessageSquarePlusIcon,
+  PencilIcon,
+  ShareIcon,
+  UsersIcon,
+} from "lucide-react";
 
 import { useRouter, useLocation } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -52,6 +59,8 @@ import {
   bindRoom,
   invites,
   searchSharedChats,
+  formatSharedModelLabel,
+  renameSharedChat,
   roomRequest,
   sharedContext,
   createEntry,
@@ -122,6 +131,8 @@ export function SharedRows({
   selected,
   onSelect,
   onMenu,
+  renamingKey,
+  onFinishRename,
 }: {
   selected: readonly string[];
   onSelect: (key: string, event: React.MouseEvent, keys: readonly string[]) => boolean;
@@ -129,6 +140,8 @@ export function SharedRows({
   project: ProjectId;
   mode: SidebarManualSortMode;
   onManualReorder?: () => void;
+  renamingKey?: string | null;
+  onFinishRename?: () => void;
 }) {
   const openChat = useOpenSharedChat();
   const pathname = useLocation({ select: (l) => l.pathname });
@@ -141,6 +154,18 @@ export function SharedRows({
     readSharedChatOrder(project),
   );
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- seed inline rename draft when sidebar context menu triggers Rename
+  useEffect(() => {
+    if (!renamingKey) return;
+    const [rId, cId] = renamingKey.split(":");
+    const invite = entries.find((e) => e.kind === "invite" && e.id === rId);
+    const title =
+      invite?.chats?.find((c) => c.id === cId)?.title ??
+      entries.find((e) => e.kind === "side" && e.room === rId && e.id === cId)?.text ??
+      "";
+    setRenameDraft(title);
+  }, [renamingKey, entries]);
   if (sharedFilter === "personal") return null;
   if (!Object.values(memberships).some((m) => m.project === project)) return null;
   const recent = new Map<string, number>();
@@ -265,39 +290,71 @@ export function SharedRows({
     window.addEventListener("pointercancel", cleanup, true);
   };
 
-  return rows.map(({ key, room, chat, title }) => (
-    <li
-      key={key}
-      data-shared-chat-project={project}
-      data-shared-chat-key={key}
-      className={`relative list-none ${draggingKey === key ? "opacity-50" : ""}`}
-    >
-      <button
-        type="button"
-        className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md ps-9 pe-2.5 text-left text-sm aria-pressed:bg-sidebar-row-selected aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-primary text-sidebar-foreground/90 hover:bg-sidebar-row-hover aria-[current=page]:bg-primary/20 aria-[current=page]:inset-shadow-current-chat aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-primary/30 aria-[current=page]:font-medium"
-        aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
-        onPointerDown={(event) => startSharedChatDrag(key, event)}
-        aria-pressed={selected.includes(key) || undefined}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          onMenu(key, event);
-        }}
-        onClick={(event) => {
-          if (
-            !onSelect(
-              key,
-              event,
-              rows.map((row) => row.key),
-            )
-          )
-            openChat(room, chat);
-        }}
+  return rows.map(({ key, room, chat, title }) => {
+    const isRenamingRow = renamingKey === key;
+    const commitRowRename = () => {
+      const trimmed = renameDraft.trim();
+      onFinishRename?.();
+      if (trimmed && trimmed !== title) {
+        void renameSharedChat(room, chat, trimmed).catch(() => undefined);
+      }
+    };
+    return (
+      <li
+        key={key}
+        data-shared-chat-project={project}
+        data-shared-chat-key={key}
+        className={`relative list-none ${draggingKey === key ? "opacity-50" : ""}`}
       >
-        <UsersIcon className="size-3.5 shrink-0 text-primary" />
-        <span className="truncate">{title}</span>
-      </button>
-    </li>
-  ));
+        {isRenamingRow ? (
+          <div className="flex h-9 items-center gap-2 rounded-md ps-9 pe-2.5">
+            <UsersIcon className="size-3.5 shrink-0 text-primary" />
+            <Input
+              autoFocus
+              value={renameDraft}
+              maxLength={200}
+              className="h-7 flex-1 text-sm"
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={commitRowRename}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitRowRename();
+                } else if (e.key === "Escape") {
+                  onFinishRename?.();
+                }
+              }}
+            />
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-md ps-9 pe-2.5 text-left text-sm aria-pressed:bg-sidebar-row-selected aria-pressed:ring-1 aria-pressed:ring-inset aria-pressed:ring-primary text-sidebar-foreground/90 hover:bg-sidebar-row-hover aria-[current=page]:bg-primary/20 aria-[current=page]:inset-shadow-current-chat aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-primary/30 aria-[current=page]:font-medium"
+            aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
+            onPointerDown={(event) => startSharedChatDrag(key, event)}
+            aria-pressed={selected.includes(key) || undefined}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              onMenu(key, event);
+            }}
+            onClick={(event) => {
+              if (
+                !onSelect(
+                  key,
+                  event,
+                  rows.map((row) => row.key),
+                )
+              )
+                openChat(room, chat);
+            }}
+          >
+            <UsersIcon className="size-3.5 shrink-0 text-primary" />
+            <span className="truncate">{title}</span>
+          </button>
+        )}
+      </li>
+    );
+  });
 }
 export function SharedSearchResults({ query }: { readonly query: string }) {
   const gt = useGT();
@@ -358,20 +415,42 @@ export function SharedRooms() {
   const openChat = useOpenSharedChat();
   const enabled = !!window.desktopBridge?.sharedRooms;
   const [connectingDrive, setConnectingDrive] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the desktop folder only while connected
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronize the desktop folder while connected and wake immediately on focus/visibility
   useEffect(() => {
     if (!enabled) return;
     let stop = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let inFlight = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (stop || !useRooms.getState().folder) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(poll, document.hidden ? 15000 : 2000);
+    };
     async function poll() {
-      await roomRequest({ action: "sync" }).catch(() => undefined);
-      if (!stop && state.folder && useRooms.getState().folder)
-        timer = setTimeout(poll, document.hidden ? 60000 : 5000);
+      if (stop || inFlight) return;
+      inFlight = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      try {
+        await roomRequest({ action: "sync" }).catch(() => undefined);
+      } finally {
+        inFlight = false;
+        schedule();
+      }
     }
+    const wake = () => {
+      if (!document.hidden) void poll();
+    };
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
     void poll();
     return () => {
       stop = true;
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
     };
   }, [enabled, state.folder]);
   if (!enabled || !env) return null;
@@ -919,6 +998,16 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
     });
     openRooms(null);
   };
+  const [renamingChat, setRenamingChat] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+  const commitHeaderRename = async () => {
+    const trimmed = renameDraft.trim();
+    setRenamingChat(false);
+    if (!trimmed || trimmed === row.title) return;
+    await run(async () => {
+      await renameSharedChat(room.id, chat, trimmed);
+    });
+  };
   return (
     <>
       <WorkspacePageHeader electron={isElectron} className="border-b">
@@ -930,36 +1019,75 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           {room.text}
         </SharedTooltipTrigger>
         <span className="shrink-0 text-muted-foreground">/</span>
-        <select
-          className="min-w-0 max-w-44 truncate bg-transparent text-sm font-medium"
-          aria-label={gt`Shared chat`}
-          value={chat}
-          onChange={(e) => {
-            const side = privateSides.find((p) => "local:" + p.thread === e.target.value);
-            if (side)
-              void router.navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
-              });
-            else openChat(room.id, e.target.value);
-          }}
-        >
-          {room.chats!.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.title}
-            </option>
-          ))}
-          {sideChatList.map((sc) => (
-            <option key={sc.id} value={sc.id}>
-              {"↳ " + sc.text}
-            </option>
-          ))}
-          {privateSides.map((side) => (
-            <option key={side.thread} value={"local:" + side.thread}>
-              {side.title} · {gt`Only me`}
-            </option>
-          ))}
-        </select>
+        {renamingChat ? (
+          <Input
+            autoFocus
+            aria-label={gt`Rename shared chat`}
+            value={renameDraft}
+            maxLength={200}
+            className="h-7 w-48 text-sm"
+            onChange={(e) => setRenameDraft(e.target.value)}
+            onBlur={() => void commitHeaderRename()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void commitHeaderRename();
+              } else if (e.key === "Escape") {
+                setRenamingChat(false);
+              }
+            }}
+          />
+        ) : (
+          <>
+            <select
+              className="min-w-0 max-w-44 truncate bg-transparent text-sm font-medium"
+              aria-label={gt`Shared chat`}
+              value={chat}
+              onChange={(e) => {
+                const side = privateSides.find((p) => "local:" + p.thread === e.target.value);
+                if (side)
+                  void router.navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(scopeThreadRef(env, side.thread)),
+                  });
+                else openChat(room.id, e.target.value);
+              }}
+            >
+              {room.chats!.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.title}
+                </option>
+              ))}
+              {sideChatList.map((sc) => (
+                <option key={sc.id} value={sc.id}>
+                  {"↳ " + sc.text}
+                </option>
+              ))}
+              {privateSides.map((side) => (
+                <option key={side.thread} value={"local:" + side.thread}>
+                  {side.title} · {gt`Only me`}
+                </option>
+              ))}
+            </select>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={gt`Rename shared chat`}
+                  onClick={() => {
+                    setRenameDraft(row.title);
+                    setRenamingChat(true);
+                  }}
+                />
+              }
+              label={gt`Rename chat`}
+            >
+              <PencilIcon className="size-3.5" />
+            </SharedTooltipTrigger>
+          </>
+        )}
         <Popover
           open={sideMenuOpen}
           onOpenChange={(open) => {
@@ -1045,7 +1173,9 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                   {person.isSelf ? gt`You` : person.author}
                 </span>
                 {person.model ? (
-                  <span className="max-w-24 truncate text-muted-foreground">{person.model}</span>
+                  <span className="max-w-28 truncate text-muted-foreground" title={person.model}>
+                    {formatSharedModelLabel(person.model)}
+                  </span>
                 ) : null}
               </span>
             );

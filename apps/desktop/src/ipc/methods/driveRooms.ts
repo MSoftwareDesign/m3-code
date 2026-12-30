@@ -286,7 +286,7 @@ export class DriveRooms {
     }
     if ((input.action !== "sync" && input.action !== "stage") || performance.now() >= this.next) {
       await this.refresh();
-      this.next = performance.now() + 4000;
+      this.next = performance.now() + 1500;
     }
     const base = { folder, driveEmail: email };
     const readPermissions = async (parent: string) => {
@@ -554,11 +554,20 @@ export class DriveRooms {
       }
       if (!parent || !valid(parent)) throw DriveError.fromMessage("Shared project unavailable.");
       const name = entry.id + ".json";
-      if (
-        !this.items.some(
-          (f) => this.belongs(f) && f.appProperties?.m3Room === entry.room && f.name === name,
-        )
-      ) {
+      const existingFile = this.items.find(
+        (f) => this.belongs(f) && f.appProperties?.m3Room === entry.room && f.name === name,
+      );
+      if (existingFile) {
+        // Update existing entry in-place (live streaming drafts, message edits/deletes, renames).
+        await this.fetchDrive(
+          "/upload" + root + "/" + existingFile.id + "?uploadType=media&supportsAllDrives=true",
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: new Blob([new Uint8Array(encoded)]),
+          },
+        );
+      } else {
         await upload(
           this.fetchDrive,
           await this.destination(parent, entry),

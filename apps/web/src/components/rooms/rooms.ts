@@ -359,11 +359,59 @@ export function roomSideChats(state: Pick<Rooms, "entries">, roomId: string): Ro
   return state.entries.filter((e) => e.room === roomId && e.kind === "side" && e.chat === e.id);
 }
 
+export function formatSharedModelLabel(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  // Strip provider/vendor prefixes like "lmstudio/", "google/", "anthropic/", "openai/"
+  const leaf = trimmed.split("/").pop() ?? trimmed;
+  // Strip common local quantization/runtime suffixes (-mlx, -qat, -gguf, -4bit, -8bit)
+  const cleaned = leaf
+    .replace(/-(mlx|qat|gguf|fp16|bf16|int4|int8|q\d[_a-z0-9]*)$/i, "")
+    .replace(/-(mlx|qat|gguf)$/i, "");
+  return cleaned
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => {
+      if (/^gpt$/i.test(part)) return "GPT";
+      if (/^\d+(\.\d+)?[bm]$/i.test(part)) return part.toUpperCase();
+      if (/^a\d+[bm]$/i.test(part)) return part.toUpperCase();
+      return part.charAt(0).toUpperCase() + part.slice(1);
+    })
+    .join(" ");
+}
+
+export function deriveSharedChatAutoTitle(prompt: string): string {
+  const firstLine = prompt
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^["'`#>*\-\s]+/, "");
+  if (!firstLine) return "";
+  if (firstLine.length <= 48) return firstLine;
+  const clipped = firstLine
+    .slice(0, 48)
+    .replace(/\s+\S*$/, "")
+    .trim();
+  return (clipped || firstLine.slice(0, 48)).trim() + "…";
+}
+
+export async function renameSharedChat(roomId: string, chatId: string, rawTitle: string) {
+  const title = rawTitle.trim().slice(0, 200);
+  if (!title) return;
+  const entry = createEntry(roomId, chatId, "rename", title, "");
+  await roomRequest({ action: "write", entry });
+}
+
 export function materializeRooms(entries: readonly RoomEntry[]) {
   const ordered = [...entries].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   const deleted = new Set(
     ordered.filter((e) => e.kind === "delete").map((e) => e.room + ":" + e.chat),
   );
+  const renames = new Map<string, string>();
+  for (const entry of ordered) {
+    if (entry.kind === "rename" && entry.text.trim()) {
+      renames.set(entry.room + ":" + entry.chat, entry.text.trim());
+    }
+  }
   const rooms = new Map<string, Map<string, NonNullable<RoomEntry["chats"]>[number]>>();
   for (const entry of ordered) {
     if (entry.kind !== "invite" || entry.id !== entry.room) continue;
@@ -379,13 +427,22 @@ export function materializeRooms(entries: readonly RoomEntry[]) {
       (e) =>
         e.kind !== "delete" &&
         e.kind !== "chat" &&
+        e.kind !== "rename" &&
+        !e.deleted &&
         (e.kind === "invite" || !deleted.has(e.room + ":" + e.chat)),
     )
     .map((e) => {
+      if (e.kind === "side") {
+        const renamed = renames.get(e.room + ":" + e.id);
+        return renamed ? { ...e, text: renamed } : e;
+      }
       if (e.kind !== "invite") return e;
-      const chats = [...(rooms.get(e.id)?.values() ?? [])].filter(
-        (c) => !deleted.has(e.id + ":" + c.id),
-      );
+      const chats = [...(rooms.get(e.id)?.values() ?? [])]
+        .filter((c) => !deleted.has(e.id + ":" + c.id))
+        .map((c) => {
+          const renamed = renames.get(e.id + ":" + c.id);
+          return renamed ? { ...c, title: renamed } : c;
+        });
       return { ...e, chats, chat: chats[0]?.id ?? e.chat };
     });
 }
@@ -501,6 +558,7 @@ export function createEntry(
     kind,
     text,
     author,
+    ...(state.driveEmail ? { email: state.driveEmail } : {}),
     participant: state.participantId,
     color,
     ...(parentChat ? { parentChat } : {}),
