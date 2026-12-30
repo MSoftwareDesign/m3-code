@@ -17,24 +17,86 @@ export class DriveError extends Schema.TaggedError<DriveError>()("DriveError", {
 }
 const scope = "https://www.googleapis.com/auth/drive";
 type Client = { client_id: string; client_secret: string };
-type Session = Client & { refresh_token: string; account: string; email: string };
+export type Session = Client & {
+  refresh_token: string;
+  account: string;
+  email: string;
+  defaultFolder?: string;
+};
+type StoredDriveAuth = {
+  activeAccount: string;
+  accounts: Session[];
+};
 const location = () => NodePath.join(Electron.app.getPath("userData"), "m3-drive.bin");
-let session: Session | null | undefined;
+let store: StoredDriveAuth | null | undefined;
 let needsSignIn = false;
-let access = { token: "", expires: 0 };
-export async function currentDrive() {
-  if (session !== undefined) return session;
+let access = { token: "", expires: 0, account: "" };
+
+async function readStore(): Promise<StoredDriveAuth | null> {
+  if (store !== undefined) return store;
   const bytes = await NodeFSP.readFile(location()).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return null;
     throw e;
   });
-  if (!bytes) return (session = null);
+  if (!bytes) return (store = null);
   try {
-    return (session = JSON.parse(Electron.safeStorage.decryptString(bytes)) as Session);
+    const parsed = JSON.parse(Electron.safeStorage.decryptString(bytes)) as
+      | StoredDriveAuth
+      | Session;
+    if ("accounts" in parsed && Array.isArray(parsed.accounts)) {
+      return (store = parsed.accounts.length > 0 ? parsed : null);
+    }
+    if ("account" in parsed && parsed.account) {
+      return (store = { activeAccount: parsed.account, accounts: [parsed] });
+    }
+    return (store = null);
   } catch {
     throw DriveError.fromMessage("Unlock your Mac keychain to reconnect Google Drive.");
   }
 }
+
+async function writeStore(next: StoredDriveAuth | null): Promise<void> {
+  if (!next || next.accounts.length === 0) {
+    await NodeFSP.rm(location(), { force: true });
+    store = null;
+    return;
+  }
+  const tmp = location() + "." + NodeCrypto.randomUUID();
+  await NodeFSP.writeFile(tmp, Electron.safeStorage.encryptString(JSON.stringify(next)), {
+    mode: 0o600,
+    flag: "wx",
+  });
+  await NodeFSP.rename(tmp, location());
+  store = next;
+}
+
+export async function currentDrive(): Promise<Session | null> {
+  const saved = await readStore();
+  if (!saved || saved.accounts.length === 0) return null;
+  return saved.accounts.find((a) => a.account === saved.activeAccount) ?? saved.accounts[0] ?? null;
+}
+
+export async function listDriveAccounts(): Promise<
+  ReadonlyArray<{
+    readonly account: string;
+    readonly email: string;
+    readonly active: boolean;
+    readonly defaultFolder?: string;
+  }>
+> {
+  const saved = await readStore();
+  if (!saved) return [];
+  const active =
+    saved.accounts.find((a) => a.account === saved.activeAccount)?.account ??
+    saved.accounts[0]?.account;
+  return saved.accounts.map((a) => ({
+    account: a.account,
+    email: a.email,
+    active: a.account === active,
+    ...(a.defaultFolder ? { defaultFolder: a.defaultFolder } : {}),
+  }));
+}
+
 async function client() {
   const local = NodePath.join(Electron.app.getPath("appData"), "M3 Drive", "desktop-client.json");
   const json = await NodeFSP.readFile(local, "utf8").catch((error: NodeJS.ErrnoException) => {
@@ -118,7 +180,7 @@ async function authorize(id: string, verifier: string) {
     server.closeIdleConnections();
   }
 }
-async function exchange(fields: Record<string, string>) {
+async function exchange(fields: Record<string, string>, account = "") {
   const res = await Electron.net.fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     redirect: "error",
@@ -132,7 +194,7 @@ async function exchange(fields: Record<string, string>) {
       needsSignIn = true;
     throw DriveError.fromMessage(
       needsSignIn
-        ? "Google sign-in expired. Reconnect Google Drive in Shared with me."
+        ? "Google sign-in expired. Reconnect Google Drive in Settings → Connections."
         : "Google could not finish sign-in. Try again.",
     );
   }
@@ -152,20 +214,27 @@ async function exchange(fields: Record<string, string>) {
   access = {
     token: token.access_token,
     expires: performance.now() + 1000 * token.expires_in - 60000,
+    account,
   };
   return token.refresh_token;
 }
 export async function driveFetch(path: string, init: RequestInit = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (access.expires <= performance.now()) {
+    const saved = await currentDrive();
+    if (
+      access.expires <= performance.now() ||
+      (saved && access.account && access.account !== saved.account)
+    ) {
       if (needsSignIn)
         throw DriveError.fromMessage(
-          "Google sign-in expired. Reconnect Google Drive in Shared with me.",
+          "Google sign-in expired. Reconnect Google Drive in Settings → Connections.",
         );
-      const saved = await currentDrive();
       if (!saved) throw DriveError.fromMessage("Connect Google Drive first.");
-      const { client_id, client_secret, refresh_token } = saved;
-      await exchange({ client_id, client_secret, refresh_token, grant_type: "refresh_token" });
+      const { client_id, client_secret, refresh_token, account } = saved;
+      await exchange(
+        { client_id, client_secret, refresh_token, grant_type: "refresh_token" },
+        account,
+      );
     }
     const response = await Electron.net.fetch("https://www.googleapis.com" + path, {
       ...init,
@@ -185,7 +254,8 @@ export async function driveFetch(path: string, init: RequestInit = {}) {
   }
   throw DriveError.fromMessage("Please reconnect Google Drive.");
 }
-export async function connectDrive() {
+export async function connectDrive(options?: { readonly addAccount?: boolean }) {
+  const priorStore = await readStore();
   const prior = await currentDrive();
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Only allow Keychain-backed storage in this native Mac adapter.
   if (NodeOS.platform() !== "darwin" || !Electron.safeStorage.isEncryptionAvailable())
@@ -204,39 +274,88 @@ export async function connectDrive() {
       grant_type: "authorization_code",
     });
     if (!refresh_token) throw DriveError.fromMessage("Google did not grant offline access.");
-    const { user } = (await (
-      await driveFetch("/drive/v3/about?fields=user(permissionId,emailAddress)")
-    ).json()) as { user: { permissionId: string; emailAddress: string } };
+    const aboutRes = await Electron.net.fetch(
+      "https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress)",
+      {
+        headers: { Authorization: "Bearer " + access.token },
+        redirect: "error",
+        credentials: "omit",
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+    if (!aboutRes.ok) throw DriveError.fromMessage("Could not read Google account profile.");
+    const { user } = (await aboutRes.json()) as {
+      user: { permissionId: string; emailAddress: string };
+    };
     if (!user.permissionId) throw new Error();
-    if (prior && prior.account !== user.permissionId)
-      throw DriveError.fromMessage(
-        "Choose the same Google account to reconnect. Your previous connection is unchanged.",
-      );
-    const saved = { ...app, refresh_token, account: user.permissionId, email: user.emailAddress };
-    const tmp = location() + "." + NodeCrypto.randomUUID();
-    await NodeFSP.writeFile(tmp, Electron.safeStorage.encryptString(JSON.stringify(saved)), {
-      mode: 0o600,
-      flag: "wx",
-    });
-    await NodeFSP.rename(tmp, location());
-    session = saved;
+    const existing = priorStore?.accounts.find((a) => a.account === user.permissionId);
+    const entry: Session = {
+      ...app,
+      refresh_token,
+      account: user.permissionId,
+      email: user.emailAddress,
+      ...(existing?.defaultFolder ? { defaultFolder: existing.defaultFolder } : {}),
+    };
+    const nextAccounts =
+      options?.addAccount || priorStore
+        ? [...(priorStore?.accounts.filter((a) => a.account !== user.permissionId) ?? []), entry]
+        : [entry];
+    await writeStore({ activeAccount: user.permissionId, accounts: nextAccounts });
+    access = { ...access, account: user.permissionId };
     needsSignIn = false;
   } catch (error) {
     access = previousAccess;
     throw error;
   }
 }
-export async function disconnectDrive() {
-  const saved = await currentDrive();
-  await NodeFSP.rm(location(), { force: true });
-  session = null;
+
+export async function switchDriveAccount(accountId: string): Promise<void> {
+  const saved = await readStore();
+  if (!saved || !saved.accounts.some((a) => a.account === accountId)) {
+    throw DriveError.fromMessage("That Google account is no longer connected.");
+  }
+  await writeStore({ ...saved, activeAccount: accountId });
+  access = { token: "", expires: 0, account: "" };
   needsSignIn = false;
-  access = { expires: 0, token: "" };
+}
+
+export async function setDriveDefaultFolder(defaultFolder: string): Promise<void> {
+  const saved = await readStore();
+  const active = await currentDrive();
+  if (!saved || !active) throw DriveError.fromMessage("Connect Google Drive first.");
+  const trimmed = defaultFolder.trim().slice(0, 500);
+  const nextAccounts = saved.accounts.map((a) =>
+    a.account === active.account
+      ? {
+          client_id: a.client_id,
+          client_secret: a.client_secret,
+          refresh_token: a.refresh_token,
+          account: a.account,
+          email: a.email,
+          ...(trimmed ? { defaultFolder: trimmed } : {}),
+        }
+      : a,
+  );
+  await writeStore({ ...saved, accounts: nextAccounts });
+}
+
+export async function removeDriveAccount(accountId: string): Promise<boolean> {
+  const saved = await readStore();
   if (!saved) return true;
+  const target = saved.accounts.find((a) => a.account === accountId);
+  const remaining = saved.accounts.filter((a) => a.account !== accountId);
+  const nextActive =
+    saved.activeAccount === accountId ? (remaining[0]?.account ?? "") : saved.activeAccount;
+  await writeStore(
+    remaining.length > 0 ? { activeAccount: nextActive, accounts: remaining } : null,
+  );
+  access = { token: "", expires: 0, account: "" };
+  needsSignIn = false;
+  if (!target) return true;
   return Electron.net
     .fetch("https://oauth2.googleapis.com/revoke", {
       method: "POST",
-      body: new URLSearchParams({ token: saved.refresh_token }),
+      body: new URLSearchParams({ token: target.refresh_token }),
       redirect: "error",
       credentials: "omit",
       signal: AbortSignal.timeout(8000),
@@ -245,4 +364,13 @@ export async function disconnectDrive() {
       (r) => r.ok,
       () => false,
     );
+}
+
+export async function disconnectDrive() {
+  const saved = await currentDrive();
+  if (!saved) {
+    await writeStore(null);
+    return true;
+  }
+  return removeDriveAccount(saved.account);
 }

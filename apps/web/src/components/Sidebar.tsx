@@ -1292,6 +1292,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sharedAnchor = useRef<string | null>(null);
   const folderAnchor = useRef<string | null>(null);
   const selectedCount = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
+  const selectionModeActive =
+    selecting || selectedCount > 0 || selectedShared.length > 0 || selectedFolders.length > 0;
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace);
   const removeProject = useProjectRemoval();
   const clearSelection = useStableCallback(() => {
@@ -2240,8 +2242,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       routeRowThreadKey !== null && orderedThreadKeysRef.current.includes(routeRowThreadKey)
         ? routeRowThreadKey
         : null;
-    setSelectedShared([]);
-    setSelectedFolders([]);
     if (isModClick || (selecting && !event.shiftKey)) {
       event.preventDefault();
       toggleThreadSelection(threadKey, selecting ? null : openThreadKey);
@@ -2252,6 +2252,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       rangeSelectTo(threadKey, orderedThreadKeysRef.current, openThreadKey);
       return;
     }
+    setSelectedShared([]);
+    setSelectedFolders([]);
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
       return;
@@ -4324,8 +4326,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       toggleProjectFolder(group);
       return;
     }
-    useThreadSelectionStore.getState().clearSelection();
-    setSelectedShared([]);
     const key = group.projectKey;
     const keys = (projectFolders ?? [])
       .filter((f) => !f.group.isScratch && (!sharedOnly || sharedProjectIds.has(f.group.id)))
@@ -4433,36 +4433,157 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const selectionActions = async (event: ReactMouseEvent) => {
     const pos = { x: event.clientX, y: event.clientY };
-    if (selectedShared.length) return sharedActions(selectedShared, pos);
-    if (!selectedFolders.length) return handleMultiSelectContextMenu(pos, "mouse");
+    const selectedThreadKeys = [...useThreadSelectionStore.getState().selectedThreadKeys].filter(
+      (key) => threadByKeyRef.current.has(key),
+    );
+    const hasThreads = selectedThreadKeys.length > 0;
+    const hasFolders = selectedFolders.length > 0;
+    const hasShared = selectedShared.length > 0;
+    const typeCount = Number(hasThreads) + Number(hasFolders) + Number(hasShared);
+    if (typeCount === 0) return;
+
+    // Single-type selections preserve their full specialized menus.
+    if (typeCount === 1 && hasShared) return sharedActions(selectedShared, pos);
+    if (typeCount === 1 && hasThreads) return handleMultiSelectContextMenu(pos, "mouse");
+
+    const api = readLocalApi();
+    if (!api) return;
+
     const groups = (projectFolders ?? [])
       .map((folder) => folder.group)
       .filter((group) => selectedFolders.includes(group.projectKey));
-    const api = readLocalApi();
-    if (!api || !groups.length) return;
     const members = groups.flatMap((group) => group.memberProjects);
-    const action = await api.contextMenu.show(
-      [
-        { id: "top", label: gt`Move to top` },
-        { id: "bottom", label: gt`Move to bottom` },
-        { id: "archive", label: gt`Archive`, disabled: !canOrganizeProjectGroup(members) },
-        {
-          id: "delete",
-          label: gt`Delete`,
-          destructive: true,
-          disabled: !canOrganizeProjectGroup(members),
-        },
-      ],
-      pos,
-      "mouse",
-    );
-    if (!action) return;
-    if (action === "archive")
-      await updateProjectGroup(members, { archived: true }, gt`Failed to archive project`);
-    if (action === "delete")
-      for (const group of groups) {
-        if (!(await removeProject(group))) break;
+    const selectedThreads = selectedThreadKeys.flatMap((key) => {
+      const thread = threadByKeyRef.current.get(key);
+      return thread ? [thread] : [];
+    });
+
+    // Collect movable threads from both directly selected threads and selected projects (deduplicated).
+    const folderProjectIds = new Set(members.map((m) => `${m.environmentId}:${m.id}`));
+    const movableThreadMap = new Map<string, EnvironmentThreadShell>();
+    for (const thread of selectedThreads) {
+      if (canMoveThreadWorkspace(thread) && threadRuntimeCanArchive(thread.runtime)) {
+        movableThreadMap.set(threadShellKey(thread), thread);
       }
+    }
+    if (folderProjectIds.size > 0) {
+      for (const thread of threadByKeyRef.current.values()) {
+        if (
+          folderProjectIds.has(`${thread.environmentId}:${thread.projectId}`) &&
+          canMoveThreadWorkspace(thread) &&
+          threadRuntimeCanArchive(thread.runtime)
+        ) {
+          movableThreadMap.set(threadShellKey(thread), thread);
+        }
+      }
+    }
+    const movableThreads = [...movableThreadMap.values()];
+    const moveDestinations =
+      movableThreads.length > 0
+        ? projects.filter(
+            (p) =>
+              !p.archivedAt &&
+              !p.isScratch &&
+              movableThreads.some(
+                (t) => t.environmentId === p.environmentId && t.projectId !== p.id,
+              ),
+          )
+        : [];
+
+    const totalCount = selectedThreads.length + groups.length + selectedShared.length;
+    const canArchiveThreads =
+      !hasThreads ||
+      (canOperateThreads(selectedThreads) &&
+        selectedThreads.every((t) => threadRuntimeCanArchive(t.runtime)));
+    const canArchiveFolders = !hasFolders || canOrganizeProjectGroup(members);
+    const canDeleteThreads = !hasThreads || canOperateThreads(selectedThreads);
+
+    const menuItems =
+      typeCount === 1 && hasFolders
+        ? [
+            { id: "top", label: gt`Move to top` },
+            { id: "bottom", label: gt`Move to bottom` },
+            ...(moveDestinations.length > 0
+              ? [
+                  {
+                    id: "move",
+                    label: gt`Move chats to project`,
+                    children: moveDestinations.map((p) => ({
+                      id: "move:" + p.id,
+                      label: p.title,
+                    })),
+                  },
+                ]
+              : []),
+            { id: "archive", label: gt`Archive`, disabled: !canArchiveFolders },
+            {
+              id: "delete",
+              label: gt`Delete`,
+              destructive: true,
+              disabled: !canArchiveFolders,
+            },
+          ]
+        : [
+            ...(moveDestinations.length > 0
+              ? [
+                  {
+                    id: "move",
+                    label: gt`Move chats to project`,
+                    children: moveDestinations.map((p) => ({
+                      id: "move:" + p.id,
+                      label: p.title,
+                    })),
+                  },
+                ]
+              : []),
+            {
+              id: "archive",
+              label: gt`Archive (${{ count: totalCount }})`,
+              disabled: !canArchiveThreads || !canArchiveFolders,
+            },
+            {
+              id: "delete",
+              label: gt`Delete (${{ count: totalCount }})`,
+              destructive: true,
+              disabled: !canDeleteThreads || !canArchiveFolders,
+            },
+          ];
+
+    const action = await api.contextMenu.show(menuItems, pos, "mouse");
+    if (!action) return;
+
+    const destination = moveDestinations.find((p) => "move:" + p.id === action);
+    if (destination) {
+      let moved = 0;
+      for (const thread of movableThreads) {
+        if (
+          thread.environmentId !== destination.environmentId ||
+          thread.projectId === destination.id
+        )
+          continue;
+        const result = await moveWorkspace({
+          environmentId: thread.environmentId,
+          input: {
+            threadId: thread.id,
+            target: { type: "project", projectId: destination.id },
+          },
+        });
+        if (result._tag === "Failure") {
+          toastManager.add({ type: "error", title: gt`Could not change the workspace.` });
+          break;
+        }
+        moved += 1;
+      }
+      if (moved > 0) {
+        toastManager.add({
+          type: "success",
+          title: gt`Moved ${{ count: moved }} chats to ${{ project: destination.title }}`,
+        });
+      }
+      clearSelection();
+      return;
+    }
+
     if (action === "top" || action === "bottom") {
       const keys = groups.map((g) => g.projectKey);
       const rest = (projectFolders ?? [])
@@ -4470,8 +4591,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         .filter((k) => !keys.includes(k));
       setFolderOrder(action === "top" ? [...keys, ...rest] : [...rest, ...keys]);
       setFolderSortMode("manual");
+      clearSelection();
+      return;
     }
-    clearSelection();
+
+    if (action === "archive") {
+      if (groups.length > 0) {
+        await updateProjectGroup(members, { archived: true }, gt`Failed to archive project`);
+      }
+      for (const thread of selectedThreads) {
+        await archiveThread(scopeThreadRef(thread.environmentId, thread.id));
+      }
+      if (selectedShared.length > 0) {
+        archiveShared(selectedShared, true);
+      }
+      clearSelection();
+      return;
+    }
+
+    if (action === "delete") {
+      if (typeCount > 1) {
+        const confirmed = await api.dialogs.confirm(
+          gt`Delete ${{ count: totalCount }} selected items?`,
+          { variant: "destructive" },
+        );
+        if (!confirmed) return;
+      }
+      const deletedThreadKeys = new Set(selectedThreads.map((thread) => threadShellKey(thread)));
+      for (const thread of selectedThreads) {
+        await deleteThread(scopeThreadRef(thread.environmentId, thread.id), {
+          deletedThreadKeys,
+        });
+      }
+      for (const key of selectedShared) {
+        const [room, chat] = key.split(":");
+        if (!room || !chat) continue;
+        await roomRequest({
+          action: "write",
+          entry: createEntry(room, chat, "delete", ""),
+        }).catch(() => undefined);
+      }
+      for (const group of groups) {
+        if (!(await removeProject(group))) break;
+      }
+      clearSelection();
+    }
   };
   const instantFolderItems = isElectron
     ? [
@@ -5027,6 +5191,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           }
                           timestampFormat={timestampFormat}
                           onThreadClick={handleThreadClickStable}
+                          selectionMode={selectionModeActive}
                           onThreadActivate={navigateToThread}
                           onStartRename={startThreadRename}
                           onRenameTitleChange={setRenamingTitle}
@@ -5195,6 +5360,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   : ""
                               }
                               selected={selectedFolders.includes(folder.group.projectKey)}
+                              selectionMode={selectionModeActive}
                               onToggle={toggleFolderSelection}
                               onNewThread={startThreadInProjectFolder}
                               onPointerDown={handleFolderPointerDown}
@@ -5222,6 +5388,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             items.push(
                               <SharedRows
                                 selected={selectedShared}
+                                selectionMode={selectionModeActive}
                                 renamingKey={renamingSharedKey}
                                 onStartRename={setRenamingSharedKey}
                                 onFinishRename={() => setRenamingSharedKey(null)}
@@ -5241,8 +5408,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     clearSelection();
                                     return false;
                                   }
-                                  useThreadSelectionStore.getState().clearSelection();
-                                  setSelectedFolders([]);
                                   const start = keys.indexOf(sharedAnchor.current ?? "");
                                   const end = keys.indexOf(key);
                                   if (event.shiftKey && start >= 0)

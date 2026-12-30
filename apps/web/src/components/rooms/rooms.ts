@@ -29,6 +29,12 @@ type Membership = {
 };
 type View = { page: "share"; project: ProjectId; room?: string; chat?: string };
 export type SharedSidebarFilter = "all" | "personal" | "shared";
+export type DriveAccountSummary = {
+  readonly account: string;
+  readonly email: string;
+  readonly active: boolean;
+  readonly defaultFolder?: string | undefined;
+};
 interface Rooms {
   folder: string | null;
   entries: readonly RoomEntry[];
@@ -45,6 +51,8 @@ interface Rooms {
   issue: boolean;
   detail: string;
   driveEmail: string;
+  driveAccounts: readonly DriveAccountSummary[];
+  defaultDriveFolder: string;
   attachments: readonly { room: string; id: string; name: string }[];
   cursor?: string | undefined;
 }
@@ -217,6 +225,8 @@ export const useRooms = create<Rooms>(() => ({
   sharedFilter: "all",
   detail: "",
   driveEmail: "",
+  driveAccounts: [],
+  defaultDriveFolder: "",
   attachments: [],
   issue: false,
   participantId: loadParticipantId(),
@@ -520,6 +530,18 @@ export async function roomRequest(input: LocalRequest<RoomRequest>) {
       });
     } else if (!useRooms.getState().name && res.driveEmail) {
       useRooms.setState({ name: formatEmailDisplayName(res.driveEmail) });
+    }
+    if (res.driveAccounts !== undefined || res.defaultDriveFolder !== undefined) {
+      useRooms.setState({
+        ...(res.driveAccounts !== undefined ? { driveAccounts: res.driveAccounts } : {}),
+        ...(res.defaultDriveFolder !== undefined
+          ? { defaultDriveFolder: res.defaultDriveFolder }
+          : res.driveAccounts !== undefined
+            ? {
+                defaultDriveFolder: res.driveAccounts.find((a) => a.active)?.defaultFolder ?? "",
+              }
+            : {}),
+      });
     }
     if (!res.unchanged) {
       useRooms.setState({

@@ -710,6 +710,7 @@ type SidebarThreadRowProps = {
   snoozeWakeLabelText: string | null;
   wokeAt: string | null;
   isActive: boolean;
+  selectionMode?: boolean | undefined;
   // Set on the active row only; scrolls it into view when a reveal is owed.
   revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
   // Unlike isActive, never true for the ancestor standing in for an open
@@ -950,54 +951,63 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 : gt({ context: "thread status" })`Working`,
           icon: "working" as const,
           className: "text-info-foreground",
+          pillClassName: "m3-status-pill-working",
         }
       : status === "waiting"
         ? {
             label: gt({ context: "thread status" })`Waiting`,
             icon: "waiting" as const,
-            className: "text-muted-foreground",
+            className: "text-warning-foreground",
+            pillClassName: "m3-status-pill-waiting",
           }
         : status === "approval"
           ? {
               label: gt({ context: "thread status: needs approval" })`Approval`,
               icon: "approval" as const,
               className: "text-warning-foreground",
+              pillClassName: "m3-status-pill-waiting",
             }
           : status === "input"
             ? {
                 label: gt({ context: "thread status: needs user input" })`Input`,
                 icon: "input" as const,
                 className: "text-indigo-600 dark:text-indigo-300",
+                pillClassName: "m3-status-pill-input",
               }
             : status === "request"
               ? {
                   label: gt({ context: "thread status: guest request" })`Request`,
                   icon: "request" as const,
                   className: "text-guest-foreground",
+                  pillClassName: "m3-status-pill-request",
                 }
               : status === "limited"
                 ? {
                     label: gt({ context: "thread status: usage limited" })`Limited`,
                     icon: "failed" as const,
                     className: "text-warning-foreground",
+                    pillClassName: "m3-status-pill-waiting",
                   }
                 : status === "failed"
                   ? {
                       label: gt({ context: "thread status" })`Failed`,
                       icon: "failed" as const,
                       className: "text-error-foreground",
+                      pillClassName: "m3-status-pill-failed",
                     }
                   : isWoke
                     ? {
                         label: gt({ context: "thread status: woke from snooze" })`Woke`,
                         icon: "woke" as const,
                         className: "text-warning-foreground",
+                        pillClassName: "m3-status-pill-waiting",
                       }
                     : isUnread
                       ? {
                           label: gt({ context: "thread status" })`Done`,
                           icon: "done" as const,
                           className: "text-success-foreground",
+                          pillClassName: "m3-status-pill-done",
                         }
                       : null;
   const topStatus =
@@ -1011,6 +1021,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 : gt`Offline`,
           icon: "connection" as const,
           className: "text-muted-foreground",
+          pillClassName: "m3-status-pill-connection",
         }
       : runStatus;
   const isWokeStatus = topStatus?.icon === "woke";
@@ -1187,9 +1198,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction === "unsettle" &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
-    props.isActive
-      ? "bg-primary/20 text-sidebar-foreground inset-shadow-current-chat ring-1 ring-inset ring-primary/30 forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
-      : isSelected || props.sweepAction !== null
+    props.isActive || isSelected
+      ? "m3-active-chat-surface text-sidebar-foreground forced-colors:outline-2 forced-colors:outline-solid forced-colors:-outline-offset-2"
+      : props.sweepAction !== null
         ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
         : hasUnsentDraft
           ? cn(draftSurfaceClassName, "text-sidebar-foreground")
@@ -1259,8 +1270,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const selectionBubble = props.selectionMode ? (
+    <span
+      aria-hidden="true"
+      data-testid="sidebar-thread-select-bubble"
+      className={cn(
+        "m3-select-bubble inline-flex size-4 shrink-0 items-center justify-center rounded-full",
+        isSelected && "m3-select-bubble-checked",
+        variant === "card" && titleWraps && "mt-0.5",
+      )}
+    >
+      {isSelected ? <CheckIcon className="size-2.5 stroke-[3]" /> : null}
+    </span>
+  ) : null;
   const threadRenameIcon =
-    !isRenaming && !props.preview && canOperateThread ? (
+    !isRenaming && !props.preview && canOperateThread && !props.selectionMode ? (
       <span
         role="button"
         tabIndex={-1}
@@ -1276,8 +1300,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         }}
         className={cn(
-          "group/thread-rename relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-sidebar-muted-foreground/55 transition-colors hover:bg-primary/15 hover:text-primary",
-          variant !== "card" && "-mr-1",
+          "m3-chat-icon-vessel group/thread-rename relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground/75 transition-colors hover:bg-primary/15 hover:text-primary",
+          variant !== "card" && "-mr-0.5",
           variant === "card" && titleWraps && "mt-0.5",
         )}
       >
@@ -1603,8 +1627,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }
       />
     ) : (
-      <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
-        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+      <span
+        className={cn(
+          "m3-status-pill inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] leading-none font-medium tracking-[-0.01em]",
+          topStatus.pillClassName,
+          topStatus.className,
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "m3-status-pill-dot size-1.5 shrink-0 rounded-full",
+            topStatus.icon === "working" && "m3-soft-pulse",
+          )}
+        />
         {/* Not a live region: a collapsed sidebar is inert, so
             BackgroundThreadAnnouncer and the open thread's
             timeline speak status changes instead. */}
@@ -1706,6 +1742,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       case "title":
         return (
           <>
+            {selectionBubble}
             {threadRenameIcon}
             {title}
             {isRegeneratingTitle ? (
@@ -1939,6 +1976,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 ) : null}
               </span>
             )}
+            {(props.isActive || isSelected) && !(inFolder && !outline && jumpHintLabel) ? (
+              <span
+                aria-hidden="true"
+                className="m3-active-light-pipe pointer-events-none absolute start-1.5 top-1.5 bottom-1.5 w-[3.5px] rounded-full"
+              />
+            ) : null}
             {inFolder && !outline && jumpHintLabel ? (
               <span className="pointer-events-none absolute start-1.5 top-1/2 -translate-y-1/2">
                 <JumpHintBadge label={jumpHintLabel} />
@@ -1946,6 +1989,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
             {outline ? projectFavicon : null}
             {draftIndicator}
+            {selectionBubble}
             {threadRenameIcon}
             {title}
             {outline ? (
@@ -2024,16 +2068,40 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     />
                   ) : inFolder && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
-                    // Outline rows keep the room for the title and show the icon alone.
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 text-xs font-medium",
-                        topStatus.className,
-                      )}
-                    >
-                      <TopStatusIcon icon={topStatus.icon} className="size-3" />
-                      {outline ? null : topStatus.label}
-                    </span>
+                    // Outline rows keep the room for the title and show the glowing dot alone.
+                    outline ? (
+                      <span
+                        className={cn(
+                          "inline-flex items-center justify-center",
+                          topStatus.pillClassName,
+                        )}
+                      >
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "m3-status-pill-dot size-2 shrink-0 rounded-full",
+                            topStatus.icon === "working" && "m3-soft-pulse",
+                          )}
+                        />
+                      </span>
+                    ) : (
+                      <span
+                        className={cn(
+                          "m3-status-pill inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] leading-none font-medium tracking-[-0.01em]",
+                          topStatus.pillClassName,
+                          topStatus.className,
+                        )}
+                      >
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "m3-status-pill-dot size-1.5 shrink-0 rounded-full",
+                            topStatus.icon === "working" && "m3-soft-pulse",
+                          )}
+                        />
+                        {topStatus.label}
+                      </span>
+                    )
                   ) : outline ? null : (
                     <span className="text-xs">
                       <RelativeTimeLabel

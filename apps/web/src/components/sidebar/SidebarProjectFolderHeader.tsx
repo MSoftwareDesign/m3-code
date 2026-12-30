@@ -4,6 +4,7 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import {
+  CheckIcon,
   ChevronDownIcon,
   FolderClosedIcon,
   FolderOpenIcon,
@@ -111,6 +112,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   isDragging?: boolean | undefined;
   renamingTitle?: string | undefined;
   selected?: boolean;
+  selectionMode?: boolean;
   onToggle: (
     group: SidebarProjectSnapshot,
     event?: Pick<ReactMouseEvent, "shiftKey" | "metaKey" | "ctrlKey">,
@@ -213,11 +215,30 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
               contextMenuSourceOf(event),
             );
           }}
-          className={
-            props.selected ? headerClassName + " ring-2 ring-inset ring-primary" : headerClassName
-          }
+          className={cn(
+            headerClassName,
+            "relative overflow-hidden",
+            props.selected && "m3-active-chat-surface text-sidebar-foreground",
+          )}
         >
-          {props.onStartRename ? (
+          {props.selected ? (
+            <span
+              aria-hidden="true"
+              className="m3-active-light-pipe pointer-events-none absolute start-1 top-1.5 bottom-1.5 w-[3px] rounded-full"
+            />
+          ) : null}
+          {props.selectionMode && !group.isScratch ? (
+            <span
+              aria-hidden="true"
+              data-testid="sidebar-folder-select-bubble"
+              className={cn(
+                "m3-select-bubble inline-flex size-4 shrink-0 items-center justify-center rounded-full",
+                props.selected && "m3-select-bubble-checked",
+              )}
+            >
+              {props.selected ? <CheckIcon className="size-2.5 stroke-[3]" /> : null}
+            </span>
+          ) : props.onStartRename ? (
             <button
               type="button"
               data-folder-rename-icon="true"

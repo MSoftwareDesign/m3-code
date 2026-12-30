@@ -314,6 +314,18 @@ export function DriveAccess({
         ? gt`Anyone with the link can view`
         : gt`Anyone with the link can edit`;
 
+  const handleSwitchDriveAccount = async (accountId: string) => {
+    if (driveBusy) return;
+    setDriveBusy(true);
+    setDriveError(null);
+    try {
+      await roomRequest({ action: "switchDriveAccount", account: accountId });
+    } catch (error) {
+      setDriveError(error instanceof Error ? error.message : gt`Could not switch account.`);
+    }
+    setDriveBusy(false);
+  };
+
   return (
     <div className="space-y-3 rounded-xl border border-border/80 bg-muted/15 p-3.5 text-xs">
       {!roomsState.driveEmail ? (
@@ -337,6 +349,39 @@ export function DriveAccess({
         </div>
       ) : (
         <>
+          {roomsState.driveAccounts.length > 1 ? (
+            <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
+              <span>{gt`Sharing from`}</span>
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={driveBusy}
+                      className="h-6 max-w-56 gap-1 px-2 text-2xs font-medium text-foreground"
+                    />
+                  }
+                >
+                  <span className="truncate">{roomsState.driveEmail}</span>
+                  <ChevronDownIcon className="size-3 shrink-0 opacity-70" aria-hidden />
+                </MenuTrigger>
+                <MenuPopup align="end" sideOffset={6} width="content">
+                  {roomsState.driveAccounts.map((acct) => (
+                    <MenuItem
+                      key={acct.account}
+                      onClick={() => void handleSwitchDriveAccount(acct.account)}
+                    >
+                      <span className="flex-1 truncate">{acct.email}</span>
+                      {acct.active ? (
+                        <CheckIcon className="ms-2 size-3.5 text-primary" aria-hidden />
+                      ) : null}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
+            </div>
+          ) : null}
           <div className="flex items-center gap-2">
             <Input
               type="email"

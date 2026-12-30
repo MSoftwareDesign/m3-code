@@ -139,6 +139,7 @@ export function SharedRows({
   mode,
   onManualReorder,
   selected,
+  selectionMode,
   onSelect,
   onMenu,
   renamingKey,
@@ -146,6 +147,7 @@ export function SharedRows({
   onFinishRename,
 }: {
   selected: readonly string[];
+  selectionMode?: boolean;
   onSelect: (key: string, event: React.MouseEvent, keys: readonly string[]) => boolean;
   onMenu: (key: string, event: React.MouseEvent) => void;
   project: ProjectId;
@@ -337,7 +339,7 @@ export function SharedRows({
           <>
             <button
               type="button"
-              className="flex h-9 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.625rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-pressed:bg-sidebar-row-selected aria-[current=page]:bg-primary/20 aria-[current=page]:inset-shadow-current-chat aria-[current=page]:ring-1 aria-[current=page]:ring-inset aria-[current=page]:ring-primary/30"
+              className={`relative flex h-9 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.625rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
               aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
               onPointerDown={(event) => startSharedChatDrag(key, event)}
               aria-pressed={selected.includes(key) || undefined}
@@ -356,6 +358,12 @@ export function SharedRows({
                   openChat(room, chat);
               }}
             >
+              {pathname === "/shared/" + room + "/" + chat || selected.includes(key) ? (
+                <span
+                  aria-hidden="true"
+                  className="m3-active-light-pipe pointer-events-none absolute start-1.5 top-1.5 bottom-1.5 w-[3.5px] rounded-full"
+                />
+              ) : null}
               <span className="min-w-0 flex-1 truncate">{title}</span>
               <span
                 aria-hidden
@@ -364,18 +372,28 @@ export function SharedRows({
                 <RelativeTimeLabel timestamp={new Date(at).toISOString()} />
               </span>
             </button>
-            <button
-              type="button"
-              aria-label={gt`Rename ${title}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onStartRename?.(key);
-              }}
-              className="group/rename absolute inset-y-0 start-[1.875rem] flex w-6 cursor-pointer items-center justify-center rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <UsersIcon className="size-3 group-hover/rename:hidden group-focus-visible/rename:hidden" />
-              <PencilIcon className="hidden size-3 group-hover/rename:block group-focus-visible/rename:block" />
-            </button>
+            {selectionMode ? (
+              <span
+                aria-hidden="true"
+                data-testid="sidebar-shared-select-bubble"
+                className={`m3-select-bubble pointer-events-none absolute top-1/2 start-[2.05rem] inline-flex size-4 -translate-y-1/2 items-center justify-center rounded-full ${selected.includes(key) ? "m3-select-bubble-checked" : ""}`}
+              >
+                {selected.includes(key) ? <CheckIcon className="size-2.5 stroke-[3]" /> : null}
+              </span>
+            ) : (
+              <button
+                type="button"
+                aria-label={gt`Rename ${title}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onStartRename?.(key);
+                }}
+                className="m3-chat-icon-vessel group/rename absolute top-1/2 start-[1.95rem] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <UsersIcon className="size-3 group-hover/rename:hidden group-focus-visible/rename:hidden" />
+                <PencilIcon className="hidden size-3 group-hover/rename:block group-focus-visible/rename:block" />
+              </button>
+            )}
           </>
         )}
       </li>

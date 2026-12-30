@@ -364,7 +364,55 @@ export class DriveRooms {
           this.historyFolders.get(file.parents[0]) === room))
     );
   }
-  async request(input: RoomRequest, account: string, email: string): Promise<RoomResponse> {
+  private async resolveDefaultParentFolder(spec?: string): Promise<string | undefined> {
+    const trimmed = spec?.trim();
+    if (!trimmed) return undefined;
+    const urlId = trimmed.match(/\/folders\/([-_a-zA-Z0-9]{1,200})/)?.[1];
+    if (urlId && valid(urlId)) return urlId;
+    const segments = trimmed
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    if (segments.length === 0) return undefined;
+    let parentId = "root";
+    for (const seg of segments) {
+      const escaped = seg.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const q = new URLSearchParams({
+        q: `trashed = false and mimeType = '${folderType}' and '${parentId}' in parents and name = '${escaped}'`,
+        fields: "files(id)",
+        pageSize: "1",
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+      });
+      const found = (await (await this.fetchDrive(root + "?" + q)).json()) as {
+        files: { id: string }[];
+      };
+      if (found.files[0]?.id && valid(found.files[0].id)) {
+        parentId = found.files[0].id;
+        continue;
+      }
+      const created = await this.fetchDrive(root + "?fields=id&supportsAllDrives=true", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: seg.slice(0, 180),
+          mimeType: folderType,
+          parents: [parentId],
+        }),
+      });
+      const { id } = (await created.json()) as { id: string };
+      if (!valid(id)) return undefined;
+      parentId = id;
+    }
+    return parentId === "root" ? undefined : parentId;
+  }
+  async request(
+    input: RoomRequest,
+    account: string,
+    email: string,
+    defaultParentFolder?: string,
+  ): Promise<RoomResponse> {
     const folder = "drive:" + account;
     if ("folder" in input && input.folder !== folder)
       throw DriveError.fromMessage("Drive account changed. Reopen sharing.");
@@ -759,12 +807,16 @@ export class DriveRooms {
         throw DriveError.fromMessage("This history exceeds 25 MB. Share a smaller conversation.");
       let parent = this.folder(entry.room);
       if (entry.kind === "invite" && entry.room === entry.id && !parent) {
-        const created = await this.fetchDrive(root + "?fields=id", {
+        const targetParentId = await this.resolveDefaultParentFolder(defaultParentFolder).catch(
+          () => undefined,
+        );
+        const created = await this.fetchDrive(root + "?fields=id&supportsAllDrives=true", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: "M3 · " + entry.text.slice(0, 150),
             mimeType: folderType,
+            ...(targetParentId ? { parents: [targetParentId] } : {}),
             appProperties: metadata(entry.room, "room"),
           }),
         });

@@ -205,7 +205,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --text-5xs--line-height: 1;
   /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
      (composer context, pills). */
-  --inset-shadow-current-chat: 3px 0 var(--primary);
+  --inset-shadow-current-chat: 0 0 0 0 transparent;
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
@@ -3152,4 +3152,130 @@ code {
 :is(header, [data-slot="sidebar-header"], [data-composer-footer])
   button[data-slot="button"][data-variant="ghost"]:active:not(:disabled) {
   transform: scale(0.95);
+}
+
+/* Floating Glass Light-Pipe active chat row treatment (clean corners, specular top bevel). */
+.m3-active-chat-surface {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary) 20%, transparent),
+    color-mix(in srgb, var(--primary) 12%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+.m3-active-light-pipe {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, white 35%, var(--primary)),
+    var(--primary)
+  );
+  box-shadow: 0 0 10px color-mix(in srgb, var(--primary) 75%, transparent);
+}
+
+/* Liquid Glass sidebar thread status pills (Working = blue, Waiting = yellow, Done = green). */
+.m3-status-pill {
+  --m3-pill-color: var(--muted-foreground);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--m3-pill-color) 18%, transparent),
+    color-mix(in srgb, var(--m3-pill-color) 10%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 18%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--m3-pill-color) 30%, transparent);
+}
+
+.m3-status-pill-dot {
+  background: var(--m3-pill-color);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--m3-pill-color) 75%, transparent);
+}
+
+.m3-status-pill-working {
+  --m3-pill-color: var(--info);
+}
+
+.m3-status-pill-waiting {
+  --m3-pill-color: var(--warning);
+}
+
+.m3-status-pill-done {
+  --m3-pill-color: var(--success);
+}
+
+.m3-status-pill-input {
+  --m3-pill-color: var(--color-indigo-500);
+}
+
+.m3-status-pill-request {
+  --m3-pill-color: var(--guest);
+}
+
+.m3-status-pill-failed {
+  --m3-pill-color: var(--error);
+}
+
+.m3-status-pill-connection {
+  --m3-pill-color: var(--muted-foreground);
+}
+
+/* Liquid Glass jewel tile for project monograms. */
+.m3-monogram-tile {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, currentColor 22%, transparent),
+    color-mix(in srgb, currentColor 11%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 26%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent),
+    0 1px 2px rgb(0 0 0 / 16%);
+}
+
+/* Subtle frosted glass vessel for sidebar chat icons. */
+.m3-chat-icon-vessel {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--foreground) 7%, transparent),
+    color-mix(in srgb, var(--foreground) 3%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 14%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.m3-active-chat-surface .m3-chat-icon-vessel {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary) 26%, transparent),
+    color-mix(in srgb, var(--primary) 14%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 22%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--primary) 34%, transparent);
+  color: color-mix(in srgb, var(--primary) 82%, var(--foreground));
+}
+
+/* Liquid Glass circular multi-select bubble (unchecked ring → filled glowing accent). */
+.m3-select-bubble {
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+  box-shadow: inset 0 0 0 1.25px color-mix(in srgb, var(--foreground) 28%, transparent);
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.m3-select-bubble-checked {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, white 22%, var(--primary)),
+    var(--primary)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 32%, transparent),
+    0 0 8px color-mix(in srgb, var(--primary) 65%, transparent);
+  color: var(--primary-foreground);
 }

@@ -23,12 +23,9 @@ export function ProjectMonogram({
       <svg
         viewBox="0 0 16 16"
         className={cn(
-          "size-full overflow-hidden rounded-[25%] font-mono select-none",
+          "m3-monogram-tile size-full overflow-hidden rounded-[28%] font-mono select-none",
           projectIconColorClassName(color),
         )}
-        style={{
-          backgroundColor: "color-mix(in srgb, currentColor 14%, transparent)",
-        }}
       >
         <text
           x="8"

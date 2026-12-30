@@ -10,7 +10,16 @@ import * as Channels from "../channels.ts";
 import { RoomFiles, safeFolder } from "./roomFiles.ts";
 
 import { DriveRooms } from "./driveRooms.ts";
-import { connectDrive, currentDrive, disconnectDrive, DriveError } from "./driveAuth.ts";
+import {
+  connectDrive,
+  currentDrive,
+  disconnectDrive,
+  DriveError,
+  listDriveAccounts,
+  removeDriveAccount,
+  setDriveDefaultFolder,
+  switchDriveAccount,
+} from "./driveAuth.ts";
 const isDriveError = Schema.is(DriveError);
 let drive = new DriveRooms();
 let queue = Promise.resolve();
@@ -18,8 +27,27 @@ let files: RoomFiles | null = null;
 async function request(input: RoomRequest): Promise<RoomResponse> {
   const home = Electron.app.getPath("userData");
   const config = NodePath.join(home, "m3-shared-directory.txt");
-  if (input.action === "drive") await connectDrive();
+  if (input.action === "drive") {
+    await connectDrive();
+    drive = new DriveRooms();
+  }
+  if (input.action === "addDriveAccount") {
+    await connectDrive({ addAccount: true });
+    drive = new DriveRooms();
+  }
+  if (input.action === "switchDriveAccount") {
+    await switchDriveAccount(input.account);
+    drive = new DriveRooms();
+  }
+  if (input.action === "removeDriveAccount") {
+    await removeDriveAccount(input.account);
+    drive = new DriveRooms();
+  }
+  if (input.action === "setDefaultDriveFolder") {
+    await setDriveDefaultFolder(input.defaultFolder);
+  }
   const account = await currentDrive();
+  const driveAccounts = await listDriveAccounts();
   if (account) {
     if (input.action === "disconnect") {
       drive = new DriveRooms();
@@ -29,6 +57,17 @@ async function request(input: RoomRequest): Promise<RoomResponse> {
           detail:
             "Google could not confirm revocation. Remove M3 Code in your Google Account connections.",
         });
+      const remaining = await currentDrive();
+      const updatedAccounts = await listDriveAccounts();
+      if (!remaining) {
+        return { folder: null, entries: [], driveAccounts: updatedAccounts };
+      }
+      const synced = await drive.request({ action: "sync" }, remaining.account, remaining.email);
+      return {
+        ...synced,
+        driveAccounts: updatedAccounts,
+        ...(remaining.defaultFolder ? { defaultDriveFolder: remaining.defaultFolder } : {}),
+      };
     } else {
       if (input.action === "workspace") {
         if (input.folder !== "drive:" + account.account)
@@ -37,16 +76,39 @@ async function request(input: RoomRequest): Promise<RoomResponse> {
           await safeFolder(Electron.app.getPath("home"), "M3 Shared Workspaces"),
           input.room,
         );
-        return { folder: input.folder, path, entries: [], unchanged: true };
+        return {
+          folder: input.folder,
+          path,
+          entries: [],
+          unchanged: true,
+          driveAccounts,
+          ...(account.defaultFolder ? { defaultDriveFolder: account.defaultFolder } : {}),
+        };
       }
-      return drive.request(input, account.account, account.email).catch((err: unknown) => ({
-        folder: "drive:" + account.account,
-        driveEmail: account.email,
-        entries: [],
-        error: isDriveError(err)
-          ? err.message
-          : "Drive is unavailable. Check your network and try again.",
-      }));
+      const effectiveInput: RoomRequest =
+        input.action === "addDriveAccount" ||
+        input.action === "switchDriveAccount" ||
+        input.action === "removeDriveAccount" ||
+        input.action === "setDefaultDriveFolder"
+          ? { action: "sync" }
+          : input;
+      return drive
+        .request(effectiveInput, account.account, account.email, account.defaultFolder)
+        .then((res) => ({
+          ...res,
+          driveAccounts,
+          ...(account.defaultFolder ? { defaultDriveFolder: account.defaultFolder } : {}),
+        }))
+        .catch((err: unknown) => ({
+          folder: "drive:" + account.account,
+          driveEmail: account.email,
+          driveAccounts,
+          ...(account.defaultFolder ? { defaultDriveFolder: account.defaultFolder } : {}),
+          entries: [],
+          error: isDriveError(err)
+            ? err.message
+            : "Drive is unavailable. Check your network and try again.",
+        }));
     }
   } else if (input.action === "disconnect") {
     await NodeFSP.rm(config, { force: true });
@@ -89,7 +151,9 @@ async function request(input: RoomRequest): Promise<RoomResponse> {
     if (input.bytes.byteLength > 25 * 1024 * 1024) throw new Error("File too large");
     const filesDir = await safeFolder(await safeFolder(store.directory, "M3 Files"), input.room);
     const safeName =
-      NodePath.basename(input.name).replace(/^[.]+|[\x00-\x1f:/\\]/g, "_").slice(0, 180) || "file";
+      NodePath.basename(input.name)
+        .replace(/^[.]+|[\x00-\x1f:/\\]/g, "_")
+        .slice(0, 180) || "file";
     const filePath = NodePath.join(filesDir, safeName);
     await NodeFSP.writeFile(filePath, Buffer.from(input.bytes), { mode: 0o600 });
     path = filePath;

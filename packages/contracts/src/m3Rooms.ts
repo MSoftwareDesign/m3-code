@@ -49,7 +49,17 @@ export const RoomEntry = Schema.Struct({
 });
 export type RoomEntry = typeof RoomEntry.Type;
 export const RoomRequest = Schema.Union([
-  Schema.Struct({ action: Schema.Literals(["connect", "drive", "disconnect", "trash"]) }),
+  Schema.Struct({
+    action: Schema.Literals(["connect", "drive", "addDriveAccount", "disconnect", "trash"]),
+  }),
+  Schema.Struct({
+    action: Schema.Literals(["switchDriveAccount", "removeDriveAccount"]),
+    account: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({
+    action: Schema.Literal("setDefaultDriveFolder"),
+    defaultFolder: Schema.String.check(Schema.isMaxLength(500)),
+  }),
   Schema.Struct({
     action: Schema.Literals(["prepareOutputs", "publishOutputs"]),
     folder: Schema.String,
@@ -136,6 +146,17 @@ export const RoomResponse = Schema.Struct({
   cursor: Schema.optional(Schema.String),
   unchanged: Schema.optional(Schema.Boolean),
   driveEmail: Schema.optional(Schema.String),
+  driveAccounts: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        account: Schema.String,
+        email: Schema.String,
+        active: Schema.Boolean,
+        defaultFolder: Schema.optional(Schema.String),
+      }),
+    ),
+  ),
+  defaultDriveFolder: Schema.optional(Schema.String),
   attachments: Schema.optional(
     Schema.Array(Schema.Struct({ room: id, id: Schema.String, name: Schema.String })),
   ),
