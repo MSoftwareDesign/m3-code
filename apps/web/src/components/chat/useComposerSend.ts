@@ -492,6 +492,24 @@ export function useComposerSend(input: ComposerSendInput) {
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
+    if (group?.humanOnlyMode && group.postNote && !directAnnotation && !queuedRunEdit.isEditing) {
+      const trimmedNote = promptAtSend.trim();
+      if (!trimmedNote || group.postingNote) return;
+      try {
+        await group.postNote(trimmedNote);
+        setComposerDraftPrompt(composerDraftTarget, "");
+        if (currentRouteThreadKeyRef.current === routeThreadKey) {
+          promptRef.current = "";
+          composerRef.current?.resetCursorState();
+        }
+      } catch {
+        toastManager.add({
+          type: "error",
+          title: m(msg("Could not send message.")),
+        });
+      }
+      return;
+    }
     if (
       usageLimitsOffered &&
       usageLimitsKey !== null &&

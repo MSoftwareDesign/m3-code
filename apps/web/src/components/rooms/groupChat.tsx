@@ -14,8 +14,10 @@ import {
 import { useEnvironmentThread } from "~/state/threads";
 import type { TimelineEntry } from "~/session-logic";
 import { randomUUID } from "~/lib/utils";
+import { readLocalApi } from "~/localApi";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Spinner } from "../ui/spinner";
 import {
   deriveSharedChatAutoTitle,
   formatSharedModelLabel,
@@ -67,6 +69,9 @@ type Group = {
   context: string;
   sent: (id: string, text: string, model: string, files?: readonly File[]) => void;
   postNote?: (text: string, quote?: string) => Promise<void>;
+  humanOnlyMode?: boolean;
+  setHumanOnlyMode?: (next: boolean) => void;
+  postingNote?: boolean;
 };
 export const GroupContext = createContext<Group | null>(null);
 
@@ -405,6 +410,13 @@ export function GroupMessageAttribution({
 
   const handleDelete = async () => {
     if (!meta.entry || saving) return;
+    const api = readLocalApi();
+    const confirmed = api
+      ? await api.dialogs.confirm(gt`Delete this message for everyone?`, {
+          variant: "destructive",
+        })
+      : window.confirm(gt`Delete this message for everyone?`);
+    if (!confirmed) return;
     setSaving(true);
     try {
       await roomRequest({
@@ -464,7 +476,7 @@ export function GroupMessageAttribution({
             disabled={saving || !draftText.trim()}
             onClick={() => void handleSaveEdit()}
           >
-            {gt`Save`}
+            {saving ? gt`Saving…` : gt`Save`}
           </Button>
           <Button size="xs" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
             {gt`Cancel`}
@@ -593,9 +605,9 @@ export function GroupMessageAttribution({
               title={gt`Delete message`}
               disabled={saving}
               onClick={() => void handleDelete()}
-              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-destructive"
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-destructive disabled:opacity-50"
             >
-              <Trash2Icon className="size-3" />
+              {saving ? <Spinner size="xs" /> : <Trash2Icon className="size-3" />}
             </button>
           </>
         ) : null}

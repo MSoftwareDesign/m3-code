@@ -1134,28 +1134,20 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
       params: buildThreadRouteParams(threadRef),
     });
   }
-  const [noteMenuOpen, setNoteMenuOpen] = useState(false);
-  const [noteDraft, setNoteDraft] = useState("");
+  const [humanOnlyMode, setHumanOnlyMode] = useState(false);
   const [postingNote, setPostingNote] = useState(false);
+  const [creatingSideChat, setCreatingSideChat] = useState(false);
   const postNote = async (text: string, quote?: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || postingNote) return;
     const cleanQuote = quote?.replace(/\s+/g, " ").trim().slice(0, 280);
     const body = cleanQuote ? `> ${cleanQuote}\n\n${trimmed}` : trimmed;
-    await roomRequest({
-      action: "write",
-      entry: createEntry(room.id, chat, "message", body),
-    });
-  };
-  const submitHeaderNote = async () => {
-    if (!noteDraft.trim() || postingNote) return;
     setPostingNote(true);
     try {
-      await postNote(noteDraft);
-      setNoteDraft("");
-      setNoteMenuOpen(false);
-    } catch {
-      toastManager.add({ type: "error", title: gt`Could not send note.` });
+      await roomRequest({
+        action: "write",
+        entry: createEntry(room.id, chat, "message", body),
+      });
     } finally {
       setPostingNote(false);
     }
@@ -1179,6 +1171,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
               type="button"
               size="xs"
               variant="ghost"
+              data-header-icon=""
               aria-label={gt`Shared chat`}
               data-testid="shared-chat-switcher-trigger"
               className="no-drag min-w-0 max-w-44 shrink gap-1 px-1.5 text-sm font-medium text-foreground"
@@ -1267,16 +1260,17 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
           );
         })}
       </div>
-      {/* Consistent order matching regular chats: Lock/Unlock → Share → Side chat → Note */}
+      {/* Exact same controls and order as regular chats: Lock/Unlock → Share → Side chat */}
       <div className="ms-auto flex shrink-0 items-center gap-1 @[30rem]:ms-0">
         <SharedTooltipTrigger
           render={
             <Button
               size="icon"
               variant="ghost"
+              data-header-icon=""
               aria-label={gt`Make a private local copy`}
               data-testid="shared-chat-lock-copy-button"
-              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
+              className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
               onClick={() => openCopyModal("lock")}
             />
           }
@@ -1290,9 +1284,10 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
               <Button
                 size="icon"
                 variant="ghost"
+                data-header-icon=""
                 aria-label={gt`Share chat`}
                 data-testid="shared-chat-share-button"
-                className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
+                className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
                 onClick={() =>
                   openRooms({ page: "share", project: member.project, room: room.id, chat })
                 }
@@ -1321,8 +1316,9 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                     type="button"
                     size="icon"
                     variant="ghost"
+                    data-header-icon=""
                     aria-label={gt`New side chat`}
-                    className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
+                    className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
                   />
                 }
               />
@@ -1339,8 +1335,10 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                 placeholder={gt`e.g. Risk check`}
                 value={sideTitle}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && local && sideTitle.trim())
-                    void run(createSharedSideChat);
+                  if (e.key === "Enter" && local && sideTitle.trim() && !creatingSideChat) {
+                    setCreatingSideChat(true);
+                    void run(createSharedSideChat).finally(() => setCreatingSideChat(false));
+                  }
                 }}
                 maxLength={100}
                 onChange={(e) => setSideTitle(e.target.value)}
@@ -1359,68 +1357,14 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
                 </Button>
                 <Button
                   size="xs"
-                  disabled={!sideTitle.trim() || !local}
-                  onClick={() => run(createSharedSideChat)}
+                  disabled={!sideTitle.trim() || !local || creatingSideChat}
+                  onClick={() => {
+                    if (creatingSideChat) return;
+                    setCreatingSideChat(true);
+                    void run(createSharedSideChat).finally(() => setCreatingSideChat(false));
+                  }}
                 >
-                  {gt`Create side chat`}
-                </Button>
-              </div>
-            </div>
-          </PopoverPopup>
-        </Popover>
-        <Popover
-          open={noteMenuOpen}
-          onOpenChange={(open) => {
-            setNoteMenuOpen(open);
-            if (open) setNoteDraft("");
-          }}
-        >
-          <SharedTooltipTrigger
-            render={
-              <PopoverTrigger
-                render={
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label={gt`Send note without AI`}
-                    data-testid="shared-chat-note-button"
-                    className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
-                  />
-                }
-              />
-            }
-            label={gt`Send a note to people (no AI reply)`}
-          >
-            <MessageSquareTextIcon aria-hidden className="size-4" />
-          </SharedTooltipTrigger>
-          <PopoverPopup align="end" className="w-80">
-            <div className="space-y-2.5 text-xs">
-              <div className="font-medium text-foreground">{gt`Message people (no AI)`}</div>
-              <Input
-                autoFocus
-                aria-label={gt`Note message`}
-                placeholder={gt`Write a note for collaborators…`}
-                value={noteDraft}
-                maxLength={2000}
-                onChange={(e) => setNoteDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && noteDraft.trim()) {
-                    e.preventDefault();
-                    void submitHeaderNote();
-                  }
-                }}
-              />
-              <div className="flex justify-end gap-1.5">
-                <Button size="xs" variant="ghost" onClick={() => setNoteMenuOpen(false)}>
-                  {gt`Cancel`}
-                </Button>
-                <Button
-                  size="xs"
-                  disabled={!noteDraft.trim() || postingNote}
-                  onClick={() => void submitHeaderNote()}
-                >
-                  {postingNote ? gt`Sending…` : gt`Send note`}
+                  {creatingSideChat ? gt`Creating…` : gt`Create side chat`}
                 </Button>
               </div>
             </div>
@@ -1527,6 +1471,9 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
               queueGroupTurn(room.id, chat, local, id, prompt, model, files);
             },
             postNote,
+            humanOnlyMode,
+            setHumanOnlyMode,
+            postingNote,
           }}
         >
           <div className="flex min-h-0 flex-1 flex-col">

@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import { UsersIcon } from "lucide-react";
+import { GroupContext } from "../rooms/groupChat";
 import { copySnapshot } from "./copySnapshot";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -791,6 +794,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activePendingUserInput: incomingPendingUserInputs[0] ?? null,
     supportsQuestionAttachments,
   });
+  const group = useContext(GroupContext);
+  const isHumanOnlyMode = Boolean(group?.humanOnlyMode && group.postNote);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
   const {
@@ -4809,21 +4814,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       citationVoiceDraft={citationVoiceDraft}
                       onPaste={onComposerPasteStable}
                       placeholder={
-                        isComposerApprovalState
-                          ? activePendingApproval?.supportsFeedback
-                            ? gt`Send feedback to decline this request`
-                            : gt`Send a message to decline and redirect the agent`
-                          : activePendingProgress
-                            ? isChoiceOnlyPendingQuestion
-                              ? gt`Choose an option above`
-                              : activePendingProgress.activeQuestion?.options.length === 0
-                                ? gt`Type your answer`
-                                : gt`Type your own answer, or leave this blank to use the selected option`
-                            : projectSelectionRequired
-                              ? gt`Choose a project above to start a thread`
-                              : showProviderUnavailable
-                                ? gt`Enable a provider in Settings to send a message`
-                                : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
+                        isHumanOnlyMode
+                          ? gt`Message people directly (no AI reply)…`
+                          : isComposerApprovalState
+                            ? activePendingApproval?.supportsFeedback
+                              ? gt`Send feedback to decline this request`
+                              : gt`Send a message to decline and redirect the agent`
+                            : activePendingProgress
+                              ? isChoiceOnlyPendingQuestion
+                                ? gt`Choose an option above`
+                                : activePendingProgress.activeQuestion?.options.length === 0
+                                  ? gt`Type your answer`
+                                  : gt`Type your own answer, or leave this blank to use the selected option`
+                              : projectSelectionRequired
+                                ? gt`Choose a project above to start a thread`
+                                : showProviderUnavailable
+                                  ? gt`Enable a provider in Settings to send a message`
+                                  : (offeredPromptSuggestion ?? m(DEFAULT_COMPOSER_PLACEHOLDER))
                       }
                       placeholderSuffix={
                         offeredPromptSuggestion !== null ? (
@@ -4913,7 +4920,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 {composerAttachButton ? (
                   <div className="me-1.5 shrink-0">{composerAttachButton}</div>
                 ) : null}
-                {props.footerUsageSlot ? (
+                {props.footerUsageSlot && !isHumanOnlyMode ? (
                   <div className="me-1.5 flex min-w-0 shrink items-center overflow-hidden">
                     {props.footerUsageSlot}
                   </div>
@@ -4930,9 +4937,40 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     ref={attachExpandedComposerControls}
                     data-chat-composer-controls="footer"
                     data-chat-composer-footer-controls="true"
-                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
+                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-1")}
                   >
-                    {composerControls}
+                    {isHumanOnlyMode ? null : composerControls}
+                    {group?.postNote && group.setHumanOnlyMode ? (
+                      <SharedTooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            data-testid="composer-human-mode-toggle"
+                            aria-pressed={isHumanOnlyMode}
+                            aria-label={
+                              isHumanOnlyMode
+                                ? gt`Switch back to AI mode`
+                                : gt`Message people only (no AI)`
+                            }
+                            onClick={() => group.setHumanOnlyMode?.(!isHumanOnlyMode)}
+                            className={cn(
+                              "inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                              isHumanOnlyMode
+                                ? "border-primary/45 bg-primary/15 text-primary hover:bg-primary/22"
+                                : "border-transparent text-muted-foreground hover:border-border/70 hover:bg-accent/60 hover:text-foreground",
+                            )}
+                          />
+                        }
+                        label={
+                          isHumanOnlyMode
+                            ? gt`People only mode — AI will not reply. Click to switch back to AI.`
+                            : gt`Switch to People only mode (chat directly without AI)`
+                        }
+                      >
+                        <UsersIcon aria-hidden className="size-3.5 shrink-0" />
+                        <span>{isHumanOnlyMode ? gt`People only · No AI` : gt`People`}</span>
+                      </SharedTooltipTrigger>
+                    ) : null}
                   </div>
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
@@ -4948,7 +4986,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     stopShortcutLabel={stopShortcutLabel}
                     voiceInputActive={voiceInputActive}
-                    isSendBusy={isSendBusy}
+                    isSendBusy={isSendBusy || Boolean(group?.postingNote)}
                     isSendHeld={composerSendHeld}
                     sendDisabledReason={primaryActionSendDisabledReason}
                     isEnvironmentUnavailable={primaryActionEnvironmentUnavailable}
