@@ -877,6 +877,14 @@ const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
   },
   {
+    id: "m3-guided-tour",
+    title: msg("Interactive feature tour"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("tour spotlight walkthrough guide learn features shortcuts peek tabs private shared"),
+    ],
+  },
+  {
     id: "m3-setup-tutorial",
     title: msg("Setup tutorial"),
     to: "/settings/general",

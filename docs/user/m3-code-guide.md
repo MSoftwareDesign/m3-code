@@ -32,7 +32,8 @@ Use this guide to answer questions about how M3 Code's desktop features work.
 ## Encrypted Private Chats
 
 - Click the **Lock** icon in any chat header (including empty drafts before sending message #1).
-- Choose **Turn On Private Mode** to keep a chat local-only (LM Studio models only), or **Turn On + Add Password / Touch ID…** to seal its entire history on disk with AES-256-GCM and unlock seamlessly in-place with macOS Touch ID or password.
+- Choose **Turn On Private Mode** to keep a chat local-only (LM Studio models only, never shareable to Google Drive), or **Turn On + Add Password / Touch ID…** to seal its entire history on disk with AES-256-GCM and unlock seamlessly in-place with macOS Touch ID or password.
+- **Important:** Encryption is zero-knowledge with no password reset. Save your password in Apple Passwords or enable Touch ID Keychain so you never lose access.
 
 ## Shared Chats & Projects (Google Drive)
 
@@ -48,7 +49,8 @@ Use this guide to answer questions about how M3 Code's desktop features work.
 - **Delete** moves chats and side chats to **Recently deleted** for 30 days with instant Undo.
 - Manage both under **Settings → Archived** (Restore, Unarchive, Empty trash, per-project Delete all, or global Delete all).
 
-## Setup Tutorial & Asking Your Agent
+## Setup Tutorial, Interactive Tour & Asking Your Agent
 
-- Reopen the walkthrough anytime from **Settings → General → Setup tutorial** (or **Everything in M3 Code**).
+- Launch the **Interactive feature tour** anytime from **Settings → General → Setup & guided tour** (or inside the Setup Tutorial) for a live spotlight walkthrough across your workspace.
+- Reopen the Setup Tutorial anytime from **Settings → General**.
 - Whenever you aren't sure how a feature or shortcut works, just ask your agent inside M3 Code.

@@ -163,7 +163,7 @@ import {
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
-import { useIsThreadPrivate } from "../../privateThreadsStore";
+import { useIsThreadPrivate, useIsThreadVaultLocked } from "../../privateThreadsStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -876,6 +876,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const isPrivateThread = useIsThreadPrivate(thread.id);
+  const isVaultLockedThread = useIsThreadVaultLocked(thread.id);
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
@@ -1301,6 +1302,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }}
         className={cn(
           "m3-chat-icon-vessel group/thread-rename relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground/75 transition-colors hover:bg-primary/15 hover:text-primary",
+          isVaultLockedThread && "border-primary/40 bg-primary/14 text-primary",
           variant !== "card" && "-mr-0.5",
           variant === "card" && titleWraps && "mt-0.5",
         )}
@@ -1311,7 +1313,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             width={12}
             height={12}
             data-sidebar-private-lock="true"
-            className="size-3 text-sidebar-foreground/80 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
+            className={cn(
+              "size-3 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0",
+              isVaultLockedThread ? "text-primary" : "text-sidebar-foreground/80",
+            )}
           />
         ) : (
           <MessageSquareIcon
@@ -1335,7 +1340,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         height={12}
         data-sidebar-private-lock="true"
         className={cn(
-          "size-3 shrink-0 text-sidebar-foreground/80",
+          "size-3 shrink-0",
+          isVaultLockedThread ? "text-primary" : "text-sidebar-foreground/80",
           variant !== "card" && "-mr-1",
           variant === "card" && titleWraps && "mt-0.5",
         )}
@@ -2456,6 +2462,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   );
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const isPrivateThread = useIsThreadPrivate(thread.id);
+  const isVaultLockedThread = useIsThreadVaultLocked(thread.id);
   const rowRef = (row: HTMLElement | null) => {
     setDragNodeRef(row);
     return leaseRowRef(row);

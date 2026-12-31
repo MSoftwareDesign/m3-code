@@ -4312,9 +4312,10 @@ export default function ChatView(props: ChatViewProps) {
                           }}
                         />
                       ) : null}
-                      {isServerThread && activeThreadRef ? (
+                      {!isPrivateMode && isServerThread && activeThreadRef ? (
                         <ShareChatHeaderButton threadRef={activeThreadRef} />
-                      ) : !isServerThread &&
+                      ) : !isPrivateMode &&
+                        !isServerThread &&
                         activeProject?.id &&
                         window.desktopBridge?.sharedRooms ? (
                         <SharedTooltipTrigger
@@ -4322,6 +4323,7 @@ export default function ChatView(props: ChatViewProps) {
                             <Button
                               variant="ghost"
                               size="icon"
+                              data-testid="chat-header-share-btn"
                               data-header-icon=""
                               aria-label={gt`Share chat`}
                               className="no-drag size-(--workspace-titlebar-control-size) shrink-0"
@@ -4343,6 +4345,7 @@ export default function ChatView(props: ChatViewProps) {
                               size="icon"
                               className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0"
                               data-header-icon=""
+                              data-m3-tour="header-side-chat"
                               aria-label={gt`New side chat`}
                               onClick={openSideChatStable}
                             />

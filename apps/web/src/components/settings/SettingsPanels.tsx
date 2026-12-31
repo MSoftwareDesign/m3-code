@@ -57,6 +57,7 @@ import {
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
+import { openM3GuidedTour } from "../onboarding/M3GuidedTour";
 import { openM3SetupTutorial } from "../onboarding/M3SetupTutorial";
 import { useCloseAppModal } from "../sidebar/mainAppLocation";
 import { ChatImportPanel, getWaitingChatExportSources } from "./ChatImportPanel";
@@ -1215,7 +1216,24 @@ export function GeneralSettingsPanel() {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection id="m3-setup-tutorial-section" title={gt`Setup tutorial`}>
+      <SettingsSection id="m3-setup-tutorial-section" title={gt`Setup & guided tour`}>
+        <SettingsRow
+          {...setting("m3-guided-tour")}
+          title={gt`Interactive feature tour`}
+          description={gt`Spotlight walkthrough across your live workspace covering peek tabs, folders, side chats, Private Vault, Drive sharing, local AI, and shortcuts.`}
+          control={
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => {
+                void closeAppModal();
+                openM3GuidedTour(0);
+              }}
+            >
+              <T>Start interactive tour</T>
+            </Button>
+          }
+        />
         <SettingsRow
           {...setting("m3-setup-tutorial")}
           title={gt`M3 Code setup guide`}

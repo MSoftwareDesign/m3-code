@@ -85,6 +85,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const [confirmingPurge, setConfirmingPurge] = useState(false);
+  const [confirmingLeavePrivate, setConfirmingLeavePrivate] = useState(false);
   const [configuringVault, setConfiguringVault] = useState(false);
   const [vaultPassword, setVaultPassword] = useState("");
   const [vaultMaskTitle, setVaultMaskTitle] = useState(true);
@@ -110,6 +111,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
     setOpen(nextOpen);
     if (!nextOpen) {
       setConfirmingPurge(false);
+      setConfirmingLeavePrivate(false);
       setConfiguringVault(false);
       setVaultPassword("");
       setVaultError(null);
@@ -178,6 +180,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
       await onTogglePrivate(nextPrivate);
       setOpen(false);
       setConfirmingPurge(false);
+      setConfirmingLeavePrivate(false);
     } finally {
       setSubmitting(false);
     }
@@ -338,7 +341,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
               </div>
             </div>
 
-            {threadId && !confirmingPurge ? (
+            {threadId && !confirmingPurge && !confirmingLeavePrivate ? (
               isVaultUnlocked ? (
                 <div className="space-y-2 rounded-xl border border-primary/35 bg-primary/10 p-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
@@ -456,6 +459,9 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                       />
                       <span>{gt`Hide chat title while locked`}</span>
                     </label>
+                    <p className="text-2xs leading-snug text-muted-foreground/85">
+                      {gt`No password reset exists: if forgotten, this chat cannot be recovered. Save it in Apple Passwords or Touch ID Keychain.`}
+                    </p>
                     {vaultError ? (
                       <p role="alert" className="text-2xs text-destructive">
                         {vaultError}
@@ -540,6 +546,34 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                   </Button>
                 </div>
               </div>
+            ) : confirmingLeavePrivate ? (
+              <div className="space-y-2.5 rounded-xl border border-border/80 bg-muted/35 p-3">
+                <p className="text-xs leading-snug text-foreground">
+                  {gt`Return this chat to standard mode? Cloud models and cross-chat agents will be allowed in this conversation again.`}
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={isDisabled}
+                    onClick={() => setConfirmingLeavePrivate(false)}
+                  >
+                    {gt`Cancel`}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isDisabled}
+                    data-testid="private-mode-confirm-unlock"
+                    onClick={() => void handleConfirmToggle(false)}
+                  >
+                    <UnlockIcon aria-hidden className="size-3" />
+                    {gt`Turn Off Private Mode`}
+                  </Button>
+                </div>
+              </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
                 {onPermanentDelete ? (
@@ -563,11 +597,11 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                   size="xs"
                   variant="ghost"
                   disabled={isDisabled}
-                  data-testid="private-mode-confirm-unlock"
-                  onClick={() => void handleConfirmToggle(false)}
+                  data-testid="private-mode-leave-trigger"
+                  onClick={() => setConfirmingLeavePrivate(true)}
                   className="text-muted-foreground hover:text-foreground"
                 >
-                  {gt`Turn Off Private Mode`}
+                  {gt`Turn Off Private Mode…`}
                 </Button>
               </div>
             )}

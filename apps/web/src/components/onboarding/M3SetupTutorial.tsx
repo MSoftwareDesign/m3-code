@@ -34,6 +34,7 @@ import { readLocalApi } from "../../localApi";
 import { LmStudioSetupPanel } from "../chat/LmStudioSetupPanel";
 import { ChatImportPanel } from "../settings/ChatImportPanel";
 import { SecurityAuditSection } from "../settings/SecurityAuditSection";
+import { openM3GuidedTour } from "./M3GuidedTour";
 import { isAppModalPage, useCloseAppModal } from "../sidebar/mainAppLocation";
 import { Button } from "../ui/button";
 import { Kbd, KbdGroup } from "../ui/kbd";
@@ -436,8 +437,9 @@ export function M3SetupTutorialHost() {
                 </GlassFeatureTile>
                 <GlassFeatureTile icon={ShieldCheckIcon} title="Encrypted Private Chats & Touch ID">
                   Click the header <strong className="font-semibold text-foreground">Lock</strong>{" "}
-                  icon (even before message #1) to keep a chat local-only or seal it on disk with
-                  AES-256-GCM password &amp; macOS Touch ID unlock.
+                  icon (even before message #1) for local-only Private Mode or AES-256-GCM password
+                  &amp; Touch ID encryption. Save your password in Apple Passwords / Touch ID
+                  Keychain — there is no reset if forgotten.
                 </GlassFeatureTile>
                 <GlassFeatureTile icon={SparklesIcon} title="Shared chats via Google Drive">
                   Click <strong className="font-semibold text-foreground">Share</strong> to
@@ -456,15 +458,30 @@ export function M3SetupTutorialHost() {
                   <strong className="font-semibold text-foreground">Shift ×2</strong> SnapShot.
                 </GlassFeatureTile>
               </div>
-              <p
-                className="rounded-xl border px-3.5 py-2 text-[12px] text-foreground/80"
+              <div
+                className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-[12px] text-foreground/80"
                 style={GLASS_TILE_STYLE}
               >
-                <strong className="font-semibold text-foreground">
-                  Tip — when in doubt, just ask your agent:
-                </strong>{" "}
-                Any agent inside M3 Code can explain shortcuts, settings, or how any feature works.
-              </p>
+                <p className="min-w-0 flex-1">
+                  <strong className="font-semibold text-foreground">
+                    Want a hands-on walkthrough?
+                  </strong>{" "}
+                  Take the 2-minute interactive spotlight tour across your live workspace — or just
+                  ask your agent anytime.
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="shrink-0 rounded-lg"
+                  onClick={() => {
+                    closeTutorial(true);
+                    void closeAppModal();
+                    openM3GuidedTour(0);
+                  }}
+                >
+                  Start interactive tour
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -1062,6 +1079,20 @@ export function M3SetupTutorialHost() {
                 onClick={() => useM3TutorialStore.setState({ step: step - 1 })}
               >
                 Back
+              </Button>
+            ) : null}
+            {isLast ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="rounded-xl px-3.5"
+                onClick={() => {
+                  closeTutorial(true);
+                  void closeAppModal();
+                  openM3GuidedTour(0);
+                }}
+              >
+                Start interactive tour
               </Button>
             ) : null}
             <Button

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowUpRightIcon, CompassIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 
+import { openM3GuidedTour } from "../onboarding/M3GuidedTour";
 import { openM3SetupTutorial } from "../onboarding/M3SetupTutorial";
 import { useCloseAppModal } from "../sidebar/mainAppLocation";
 import { Button } from "../ui/button";
@@ -89,16 +90,28 @@ export function M3FeaturesDirectorySection() {
       icon={<CompassIcon aria-hidden className="size-4 text-primary" />}
       description={gt`A quick index of M3 Code's desktop features and where to customize each one.`}
       headerAction={
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            void closeAppModal();
-            openM3SetupTutorial();
-          }}
-        >
-          <T>Open setup tutorial</T>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="default"
+            onClick={() => {
+              void closeAppModal();
+              openM3GuidedTour(0);
+            }}
+          >
+            <T>Interactive tour</T>
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void closeAppModal();
+              openM3SetupTutorial();
+            }}
+          >
+            <T>Setup tutorial</T>
+          </Button>
+        </div>
       }
     >
       {items.map((item) => (
