@@ -2377,8 +2377,43 @@ const MarkdownSource = memo(function MarkdownSource({
   );
 });
 
+function cleanChatGptArchiveArtifacts(raw: string): string {
+  if (!raw.includes("\uE200") && !raw.includes("【")) return raw;
+  let out = raw;
+  if (out.includes("\uE200")) {
+    // Turn ChatGPT internal URL markers into real Markdown links: urlLabelhttps://...
+    out = out.replace(
+      /\uE200url\uE202([^\uE201\uE202]+)\uE202(https?:\/\/[^\uE201\uE202]+)\uE201/g,
+      (_m, label: string, url: string) => `[${label.trim()}](${url.trim()})`,
+    );
+    // Extract readable label from ChatGPT entity markers: entity["type","Label",...]
+    out = out.replace(
+      /\uE200entity\uE202\[[^\]\uE201]*"[^"\uE201]+"\s*,\s*"([^"\uE201]+)"[^\]\uE201]*\]\uE201/g,
+      (_m, label: string) => label,
+    );
+    // Strip remaining internal OpenAI citation/filecite/navlist PUA markers.
+    out = out.replace(/\s*\uE200[^\uE201]*\uE201/g, "");
+  }
+  if (out.includes("【")) {
+    // Strip raw OpenAI numeric source citations like 【9†source】 or 【12:3†source】.
+    out = out.replace(/\s*【\d+(?::\d+)?†source】/g, "");
+    // Format file citations like 【8†200 L Main.pdf†L2635-L2642】 cleanly.
+    out = out.replace(
+      /\s*【\d+(?::\d+)?†([^†】]+?)(?:†([^】]+))?】/g,
+      (_m, file: string, lines?: string) =>
+        lines ? ` *(${file.trim()}, ${lines.trim()})*` : ` *(${file.trim()})*`,
+    );
+    // Format domain citations like 【en.wikipedia.org】 cleanly.
+    out = out.replace(
+      /\s*【([a-z0-9][a-z0-9.-]*\.[a-z]{2,})】/gi,
+      (_m, domain: string) => ` *(${domain})*`,
+    );
+  }
+  return out;
+}
+
 function ChatMarkdown({
-  text,
+  text: rawText,
   className,
   inline = false,
   lineBreaks = false,
@@ -2387,6 +2422,7 @@ function ChatMarkdown({
   renderInsights = false,
   ...props
 }: ChatMarkdownProps) {
+  const text = cleanChatGptArchiveArtifacts(rawText);
   const { isStreaming, streamingId } = props;
   const [textAtMount] = useState(text);
   const [remounted] = useState(

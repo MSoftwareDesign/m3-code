@@ -15,7 +15,12 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { EnvironmentId, ProjectIconOverride, type ScopedProjectRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectIconOverride,
+  type ProjectId,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -868,11 +873,24 @@ function useSidebarThreads(input: {
       })),
     settledShelfExpanded,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
+    expandSettledShelf: () => setSettledShelfExpanded(true),
     snoozedShelfExpanded,
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
+    expandProjectFolder: (group: SidebarProjectSnapshot, showAll = false) => {
+      const keys = sidebarFolderExpansionKeys(group);
+      setProjectExpanded(keys, true);
+      if (showAll) {
+        setShowAllFolderKeys((current) => {
+          if (current.has(group.projectKey)) return current;
+          const next = new Set(current);
+          next.add(group.projectKey);
+          return next;
+        });
+      }
+    },
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(
@@ -1749,6 +1767,42 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }),
     });
     const target = entry?.targetProject ?? group;
+    if (target.environmentId === primaryEnvironmentId && window.desktopBridge?.sharedRooms) {
+      const rs = useRooms.getState();
+      const sharedRoomEntry = Object.entries(rs.memberships).find(
+        ([roomId, m]) =>
+          !rs.ignored.includes(roomId) &&
+          m.project === target.id &&
+          rs.entries.some((e) => e.id === roomId && e.kind === "invite"),
+      );
+      if (sharedRoomEntry) {
+        const [roomId] = sharedRoomEntry;
+        const newChatId = globalThis.crypto.randomUUID();
+        const invite = rs.entries.find((e) => e.id === roomId && e.kind === "invite");
+        if (invite) {
+          const existingChats = invite.chats ?? [];
+          const nextTitle = `Chat ${existingChats.length + 1}`;
+          void roomRequest({
+            action: "write",
+            entry: {
+              ...invite,
+              at: Date.now(),
+              chats: [...existingChats, { id: newChatId, title: nextTitle, history: "" }],
+            },
+          })
+            .then(() => {
+              void router.navigate({
+                to: "/shared/$room/$chat",
+                params: { room: roomId, chat: newChatId },
+              });
+            })
+            .catch(() => {
+              void handleNewThread(scopeProjectRef(target.environmentId, target.id));
+            });
+          return;
+        }
+      }
+    }
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
   const handleProjectFolderContextMenu = useStableCallback(
@@ -1873,11 +1927,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     showMoreSettled,
     settledShelfExpanded,
     toggleSettledShelf,
+    expandSettledShelf,
     snoozedShelfExpanded,
     toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
     projectFolders,
+    expandProjectFolder,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
     renderedSettledThreads,
@@ -2170,6 +2226,61 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setScrollActiveSearchResult(true);
     setSearchHighlightKey(null);
   };
+  const flashSidebarElement = useStableCallback((selector: string) => {
+    let attempts = 0;
+    const tryLocate = () => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.classList.remove("m3-sidebar-locate-flash");
+        void el.offsetWidth;
+        el.classList.add("m3-sidebar-locate-flash");
+        window.setTimeout(() => el.classList.remove("m3-sidebar-locate-flash"), 1900);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 12) window.requestAnimationFrame(tryLocate);
+    };
+    window.requestAnimationFrame(() => window.requestAnimationFrame(tryLocate));
+  });
+
+  const revealThreadInSidebar = (thread: EnvironmentThreadShell) => {
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    if (projectFolders) {
+      const folder = projectFolders.find((candidate) =>
+        candidate.group.memberProjects.some(
+          (member) =>
+            member.environmentId === thread.environmentId && member.id === thread.projectId,
+        ),
+      );
+      if (folder) {
+        const needsShowAll = folder.hiddenThreads.some(
+          (hidden) => hidden.environmentId === thread.environmentId && hidden.id === thread.id,
+        );
+        if (folder.collapsed || needsShowAll) {
+          expandProjectFolder(folder.group, needsShowAll);
+        }
+      }
+    }
+    if (settledThreadKeys.has(key) && !settledShelfExpanded) {
+      expandSettledShelf();
+    }
+    flashSidebarElement(`[data-sidebar-row="${CSS.escape(key)}"]`);
+  };
+
+  const revealSharedChatInSidebar = (room: string, chat: string, projectId?: ProjectId) => {
+    clearThreadSearch();
+    if (projectId && projectFolders) {
+      const folder = projectFolders.find((candidate) =>
+        candidate.group.memberProjects.some((member) => member.id === projectId),
+      );
+      if (folder && folder.collapsed) {
+        expandProjectFolder(folder.group, false);
+      }
+    }
+    flashSidebarElement(`[data-shared-chat-key="${CSS.escape(`${room}:${chat}`)}"]`);
+  };
+
   const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     const ref = scopeThreadRef(thread.environmentId, thread.id);
@@ -2179,6 +2290,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
     const query = threadSearch.query;
     navigateToThread(ref);
+    clearThreadSearch();
+    revealThreadInSidebar(thread);
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   };
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -4924,11 +5037,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         <SidebarGroup className="flex-1" role="presentation">
           {isSearchingThreads ? (
             sharedOnly ? (
-              <SharedSearchResults query={threadSearchQuery} />
+              <SharedSearchResults query={threadSearchQuery} onReveal={revealSharedChatInSidebar} />
             ) : (
               <>
                 {window.desktopBridge?.sharedRooms && sharedFilter !== "personal" ? (
-                  <SharedSearchResults query={threadSearchQuery} />
+                  <SharedSearchResults
+                    query={threadSearchQuery}
+                    onReveal={revealSharedChatInSidebar}
+                  />
                 ) : null}
                 {threadSearchResults.length > 0 ? (
                   <DndContext

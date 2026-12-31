@@ -49,4 +49,29 @@ describe("useChatTabsStore", () => {
     useChatTabsStore.getState().closeOtherTabs(keyC);
     expect(useChatTabsStore.getState().tabs.map((t) => t.key)).toEqual([keyC]);
   });
+
+  it("reuses a single preview tab when peeking at chats and promotes it on pin or reorder", () => {
+    const refA = scopeThreadRef(ENV, ThreadId.make("thread-a"));
+    const refB = scopeThreadRef(ENV, ThreadId.make("thread-b"));
+    const refC = scopeThreadRef(ENV, ThreadId.make("thread-c"));
+
+    const store = useChatTabsStore.getState();
+    store.openTab(refA, { title: "Pinned chat" });
+    store.openTab(refB, { title: "Peek 1", preview: true });
+    store.openTab(refC, { title: "Peek 2", preview: true });
+
+    let tabs = useChatTabsStore.getState().tabs;
+    expect(tabs.map((t) => t.title)).toEqual(["Pinned chat", "Peek 2"]);
+    expect(tabs[1]?.preview).toBe(true);
+
+    useChatTabsStore.getState().pinTab(scopedThreadKey(refC));
+    tabs = useChatTabsStore.getState().tabs;
+    expect(tabs[1]?.preview).toBeUndefined();
+
+    // Now peeking at refB adds a fresh preview tab without replacing the pinned refC tab.
+    useChatTabsStore.getState().openTab(refB, { title: "Peek 1", preview: true });
+    tabs = useChatTabsStore.getState().tabs;
+    expect(tabs.map((t) => t.title)).toEqual(["Pinned chat", "Peek 2", "Peek 1"]);
+    expect(tabs[2]?.preview).toBe(true);
+  });
 });

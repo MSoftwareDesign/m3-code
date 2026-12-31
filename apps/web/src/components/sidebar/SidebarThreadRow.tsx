@@ -43,6 +43,7 @@ import {
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
+  FolderIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   BotIcon,
@@ -1944,8 +1945,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-8 items-center gap-2.5 px-2.5",
-                // Lines titles up with the folder name, past its chevron and icon.
-                outline ? "ps-3" : inFolder && "ps-9",
+                // Lines titles up cleanly under the single-icon folder header with a delicate tree rail.
+                outline
+                  ? "ps-3"
+                  : inFolder &&
+                      "ps-6 before:pointer-events-none before:absolute before:start-3 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55",
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -2624,6 +2628,42 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
             </span>
           </span>
+          {props.projectDisplayName ||
+          props.isSettled ||
+          thread.archivedAt != null ||
+          isPrivateThread ? (
+            <span
+              data-testid="search-result-location"
+              className="mt-0.5 flex min-w-0 items-center gap-1 text-2xs text-sidebar-muted-foreground/85"
+            >
+              {props.projectDisplayName ? (
+                <>
+                  <FolderIcon aria-hidden className="size-2.5 shrink-0 opacity-75" />
+                  <span className="truncate">{props.projectDisplayName}</span>
+                </>
+              ) : null}
+              {props.isSettled ? (
+                <span className="shrink-0 opacity-80">
+                  {props.projectDisplayName ? "· " : ""}
+                  Settled
+                </span>
+              ) : null}
+              {thread.archivedAt != null ? (
+                <span className="shrink-0 opacity-80">
+                  {props.projectDisplayName || props.isSettled ? "· " : ""}
+                  Archived
+                </span>
+              ) : null}
+              {isPrivateThread ? (
+                <span className="shrink-0 text-[#D25E28]">
+                  {props.projectDisplayName || props.isSettled || thread.archivedAt != null
+                    ? "· "
+                    : ""}
+                  Private
+                </span>
+              ) : null}
+            </span>
+          ) : null}
           {props.searchMatch ? (
             <ThreadSearchMatchExcerpt
               match={{

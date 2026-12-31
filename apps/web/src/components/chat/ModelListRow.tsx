@@ -33,6 +33,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
+  indented?: boolean;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
   const gt = useGT();
@@ -51,6 +52,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
       disabled={Boolean(props.disabledReason)}
       className={cn(
         "group relative w-full !min-w-0 max-w-full cursor-pointer",
+        props.indented &&
+          "ms-3 w-[calc(100%-0.75rem)] ps-3.5 before:pointer-events-none before:absolute before:start-1 before:top-1 before:bottom-1 before:w-px before:rounded-full before:bg-border/65",
         props.disabledReason &&
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}

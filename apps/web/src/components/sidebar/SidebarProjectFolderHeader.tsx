@@ -150,13 +150,15 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       )
     : null;
   const hasCount = collapsed && hiddenThreads.length > 0;
-  const FolderIcon = collapsed ? FolderClosedIcon : FolderOpenIcon;
   const headerClassName =
-    "flex h-[34px] w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[folder-dragging=true]:opacity-50 data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70";
+    "m3-folder-header-glass flex h-[34px] w-full cursor-pointer items-center gap-2 rounded-lg px-(--sidebar-row-content-inset) text-left outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[folder-dragging=true]:opacity-50 data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70";
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-1.5 list-none first:mt-0"
+      className={cn(
+        "group/project-folder relative mt-2 list-none first:mt-0",
+        hasCount && "m3-folder-header-stacked mb-1",
+      )}
     >
       {props.isRenaming ? (
         <div
@@ -164,7 +166,6 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           data-project-folder={group.projectKey}
           className={headerClassName}
         >
-          <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
           <ProjectFavicon
             project={group}
             fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
@@ -218,6 +219,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           className={cn(
             headerClassName,
             "relative overflow-hidden",
+            !collapsed && "m3-folder-header-open",
             props.selected && "m3-active-chat-surface text-sidebar-foreground",
           )}
         >
@@ -238,7 +240,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             >
               {props.selected ? <CheckIcon className="size-2.5 stroke-[3]" /> : null}
             </span>
-          ) : props.onStartRename ? (
+          ) : null}
+          {props.onStartRename ? (
             <button
               type="button"
               data-folder-rename-icon="true"
@@ -249,25 +252,27 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
                 event.stopPropagation();
                 props.onStartRename?.(group);
               }}
-              className="group/rename-ico relative -ml-1 inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+              className="group/rename-ico relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
             >
-              <FolderIcon
-                aria-hidden
-                className="size-3.5 transition-all duration-150 group-hover/rename-ico:scale-75 group-hover/rename-ico:opacity-0"
-              />
+              <span className="inline-flex transition-all duration-150 group-hover/rename-ico:scale-75 group-hover/rename-ico:opacity-0">
+                <ProjectFavicon
+                  project={group}
+                  fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+                  className="size-4 shrink-0"
+                />
+              </span>
               <PencilIcon
                 aria-hidden
                 className="absolute size-3 scale-75 opacity-0 transition-all duration-150 group-hover/rename-ico:scale-100 group-hover/rename-ico:opacity-100"
               />
             </button>
           ) : (
-            <FolderIcon aria-hidden className="size-3.5 shrink-0 text-sidebar-muted-foreground" />
+            <ProjectFavicon
+              project={group}
+              fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+              className="size-4 shrink-0"
+            />
           )}
-          <ProjectFavicon
-            project={group}
-            fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-            className="size-4 shrink-0"
-          />
           <span
             className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
             dir={textDirection(label)}

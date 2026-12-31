@@ -1,7 +1,8 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
-import { MessagesSquare } from "lucide-react";
+import { MessagesSquare, ShareIcon } from "lucide-react";
+import { openRooms } from "./rooms/rooms";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { SideChatBanner } from "./chat/SideChatBanner";
 import { requestRevealOrReopenSettingsPopout } from "./SettingsPopoutWindow";
@@ -3560,11 +3561,13 @@ export default function ChatView(props: ChatViewProps) {
     void sendStandaloneCommand("/compact", gt`Failed to compact context.`);
   };
 
+  const privateControlThreadId = isServerThread ? (activeThread?.id ?? null) : (draftId ?? null);
+
   const handleTogglePrivateModeStable = useStableCallback(async (nextPrivate: boolean) => {
-    if (!isServerThread || !activeThread?.id) return;
+    if (!privateControlThreadId) return;
     const result = await usePrivateThreadsStore
       .getState()
-      .setThreadPrivateMode(activeThread.id, nextPrivate);
+      .setThreadPrivateMode(privateControlThreadId, nextPrivate);
     if (!result.ok) {
       toastManager.add({
         type: "error",
@@ -3574,7 +3577,7 @@ export default function ChatView(props: ChatViewProps) {
       return;
     }
     if (nextPrivate) {
-      const currentSlug = activeThread.modelSelection?.model ?? "";
+      const currentSlug = activeThread?.modelSelection?.model ?? "";
       if (!isLocalPrivateModelSlug(currentSlug)) {
         const localProvider = providerStatuses.find((provider) =>
           provider.models.some((candidate) => isLocalPrivateModelSlug(candidate.slug)),
@@ -3633,7 +3636,7 @@ export default function ChatView(props: ChatViewProps) {
     }
   });
 
-  const isPrivateMode = useIsThreadPrivate(isServerThread ? activeThread?.id : null);
+  const isPrivateMode = useIsThreadPrivate(privateControlThreadId);
   const isVaultLocked = useIsThreadVaultLocked(isServerThread ? activeThread?.id : null);
 
   const {
@@ -4286,29 +4289,48 @@ export default function ChatView(props: ChatViewProps) {
                   : {})}
                 {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
                 trailingAction={
-                  (isServerThread && activeThread?.id) ||
+                  privateControlThreadId ||
+                  activeProject?.id ||
                   (sideChat.available && !sideChatDisabledReason) ? (
                     <div className="flex shrink-0 items-center gap-1">
-                      {isServerThread && activeThread?.id ? (
-                        <>
-                          <PrivateModeHeaderControl
-                            threadId={activeThread.id}
-                            isPrivate={isPrivateMode}
-                            onTogglePrivate={handleTogglePrivateModeStable}
-                            onPermanentDelete={handlePermanentDeletePrivateThreadStable}
-                            onVaultStateChanged={() => {
-                              if (!activeThreadRef) return;
-                              void navigate({
-                                to: "/$environmentId/$threadId",
-                                params: buildThreadRouteParams(activeThreadRef),
-                                replace: true,
-                              });
-                            }}
-                          />
-                          {activeThreadRef ? (
-                            <ShareChatHeaderButton threadRef={activeThreadRef} />
-                          ) : null}
-                        </>
+                      {privateControlThreadId ? (
+                        <PrivateModeHeaderControl
+                          threadId={privateControlThreadId}
+                          isPrivate={isPrivateMode}
+                          onTogglePrivate={handleTogglePrivateModeStable}
+                          onPermanentDelete={handlePermanentDeletePrivateThreadStable}
+                          onVaultStateChanged={() => {
+                            if (!activeThreadRef) return;
+                            void navigate({
+                              to: "/$environmentId/$threadId",
+                              params: buildThreadRouteParams(activeThreadRef),
+                              replace: true,
+                            });
+                          }}
+                        />
+                      ) : null}
+                      {isServerThread && activeThreadRef ? (
+                        <ShareChatHeaderButton threadRef={activeThreadRef} />
+                      ) : !isServerThread &&
+                        activeProject?.id &&
+                        window.desktopBridge?.sharedRooms ? (
+                        <SharedTooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              data-header-icon=""
+                              aria-label={gt`Share chat`}
+                              className="no-drag size-(--workspace-titlebar-control-size) shrink-0"
+                              onClick={() =>
+                                openRooms({ page: "share", project: activeProject.id })
+                              }
+                            />
+                          }
+                          label={gt`Share before sending your first message`}
+                        >
+                          <ShareIcon aria-hidden className="size-4" />
+                        </SharedTooltipTrigger>
                       ) : null}
                       {sideChat.available && !sideChatDisabledReason ? (
                         <SharedTooltipTrigger

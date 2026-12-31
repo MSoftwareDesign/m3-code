@@ -318,7 +318,7 @@ export function SharedRows({
         className={`relative list-none ${draggingKey === key ? "opacity-50" : ""}`}
       >
         {isRenamingRow ? (
-          <div className="flex h-8 items-center gap-2 rounded-md ps-9 pe-2.5">
+          <div className="relative flex h-8 items-center gap-2 rounded-md ps-6 pe-2.5 before:pointer-events-none before:absolute before:start-3 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55">
             <UsersIcon className="size-3.5 shrink-0 text-primary" />
             <Input
               autoFocus
@@ -343,7 +343,7 @@ export function SharedRows({
           <>
             <button
               type="button"
-              className={`relative flex h-8 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.625rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
+              className={`relative flex h-8 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.25rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring before:pointer-events-none before:absolute before:start-3 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55 aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
               aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
               onPointerDown={(event) => startSharedChatDrag(key, event)}
               aria-pressed={selected.includes(key) || undefined}
@@ -392,7 +392,7 @@ export function SharedRows({
                   event.stopPropagation();
                   onStartRename?.(key);
                 }}
-                className="m3-chat-icon-vessel group/rename absolute top-1/2 start-[1.95rem] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                className="m3-chat-icon-vessel group/rename absolute top-1/2 start-[1.5rem] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <UsersIcon className="size-3 group-hover/rename:hidden group-focus-visible/rename:hidden" />
                 <PencilIcon className="hidden size-3 group-hover/rename:block group-focus-visible/rename:block" />
@@ -404,7 +404,13 @@ export function SharedRows({
     );
   });
 }
-export function SharedSearchResults({ query }: { readonly query: string }) {
+export function SharedSearchResults({
+  query,
+  onReveal,
+}: {
+  readonly query: string;
+  readonly onReveal?: (room: string, chat: string, projectId?: ProjectId) => void;
+}) {
   const gt = useGT();
   const openChat = useOpenSharedChat();
   const pathname = useLocation({ select: (l) => l.pathname });
@@ -439,13 +445,19 @@ export function SharedSearchResults({ query }: { readonly query: string }) {
               aria-current={
                 pathname === "/shared/" + hit.room + "/" + hit.chat ? "page" : undefined
               }
-              onClick={() => openChat(hit.room, hit.chat)}
+              onClick={() => {
+                openChat(hit.room, hit.chat);
+                onReveal?.(hit.room, hit.chat, memberships[hit.room]?.project);
+              }}
             >
               <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium text-foreground">{hit.title}</span>
-                <span className="block truncate text-2xs text-muted-foreground">
-                  {hit.roomTitle}
+                <span
+                  data-testid="search-result-location"
+                  className="mt-0.5 block truncate text-2xs text-muted-foreground"
+                >
+                  {gt`Shared`} · {hit.roomTitle}
                 </span>
               </span>
             </button>

@@ -12,7 +12,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { msg, useGT } from "gt-react";
 import { ArrowUpRightIcon, MonitorUpIcon, TriangleAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -72,6 +72,12 @@ export function ThreadHandoffFollower({
   );
 }
 
+const autoAdoptedArchiveThreads = new Set<string>();
+
+function isLocalArchiveImportOrigin(label: string | null | undefined): boolean {
+  return typeof label === "string" && /\barchive import\b/i.test(label);
+}
+
 /**
  * The notice for a thread's move to a linked machine: waiting (with a way to keep it here),
  * under way, moved (with a way to open it there), or failed (with a way to try again).
@@ -95,6 +101,23 @@ export function useThreadHandoffBannerItem(
     threadHandoffEnvironment.adopt.permissionAtom(shell?.environmentId ?? null),
   );
   const handoff = shell?.handoff ?? null;
+  const isLocalArchiveImport =
+    shell != null &&
+    handoff === null &&
+    threadAwaitsAdoption(shell) &&
+    isLocalArchiveImportOrigin(shell.linkOrigin?.label);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Silently promotes locally imported archive threads once on open so users aren't prompted to adopt their own ChatGPT export.
+  useEffect(() => {
+    if (!isLocalArchiveImport || !canAdopt || !shell) return;
+    const key = `${shell.environmentId}:${shell.id}`;
+    if (autoAdoptedArchiveThreads.has(key)) return;
+    autoAdoptedArchiveThreads.add(key);
+    void adopt({
+      environmentId: shell.environmentId,
+      input: { threadId: shell.id },
+    });
+  }, [adopt, canAdopt, isLocalArchiveImport, shell]);
+  if (isLocalArchiveImport) return null;
   if (shell != null && handoff === null && threadAwaitsAdoption(shell)) {
     const origin = shell.linkOrigin?.label ?? "";
     return {

@@ -8,6 +8,8 @@ export interface OpenChatTab {
   readonly threadId: ThreadId;
   readonly title: string;
   readonly projectTitle?: string | undefined;
+  /** Temporary single-click preview tab that gets replaced when peeking at other chats. */
+  readonly preview?: boolean | undefined;
 }
 
 const STORAGE_KEY = "m3.openChatTabs.v1";
@@ -44,6 +46,7 @@ function readInitialTabs(): OpenChatTab[] {
         ...(typeof rec.projectTitle === "string" && rec.projectTitle.trim()
           ? { projectTitle: rec.projectTitle.trim() }
           : {}),
+        ...(rec.preview === true ? { preview: true } : {}),
       });
       if (tabs.length >= MAX_OPEN_TABS) break;
     }
@@ -80,8 +83,10 @@ interface ChatTabsState {
       readonly title?: string | undefined;
       readonly projectTitle?: string | undefined;
       readonly insertIndex?: number | undefined;
+      readonly preview?: boolean | undefined;
     },
   ) => void;
+  readonly pinTab: (key: string) => void;
   readonly updateTabTitle: (ref: ScopedThreadRef, title: string, projectTitle?: string) => void;
   readonly closeTab: (
     key: string,
@@ -123,10 +128,14 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
       const existing = current[existingIndex]!;
       const nextTitle = meta?.title?.trim() ? title : existing.title;
       const nextProjectTitle = projectTitle ?? existing.projectTitle;
+      const nextPreview = meta?.preview === false ? undefined : existing.preview;
       const updatedTab: OpenChatTab = {
-        ...existing,
+        key: existing.key,
+        environmentId: existing.environmentId,
+        threadId: existing.threadId,
         title: nextTitle,
-        projectTitle: nextProjectTitle,
+        ...(nextProjectTitle ? { projectTitle: nextProjectTitle } : {}),
+        ...(nextPreview ? { preview: true } : {}),
       };
       if (typeof rawInsertIndex === "number") {
         const without = current.filter((_, index) => index !== existingIndex);
@@ -137,7 +146,11 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
         set({ tabs: next });
         return;
       }
-      if (existing.title === nextTitle && existing.projectTitle === nextProjectTitle) {
+      if (
+        existing.title === nextTitle &&
+        existing.projectTitle === nextProjectTitle &&
+        existing.preview === nextPreview
+      ) {
         return;
       }
       const next = current.map((tab, index) => (index === existingIndex ? updatedTab : tab));
@@ -151,9 +164,17 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
       threadId: ref.threadId,
       title,
       ...(projectTitle ? { projectTitle } : {}),
+      ...(meta?.preview === true ? { preview: true } : {}),
     };
     let next: OpenChatTab[];
-    if (typeof rawInsertIndex === "number") {
+    if (meta?.preview === true && typeof rawInsertIndex !== "number") {
+      const existingPreviewIndex = current.findIndex((tab) => tab.preview === true);
+      if (existingPreviewIndex >= 0) {
+        next = current.map((tab, index) => (index === existingPreviewIndex ? appended : tab));
+      } else {
+        next = [...current, appended].slice(-MAX_OPEN_TABS);
+      }
+    } else if (typeof rawInsertIndex === "number") {
       const clamped = Math.max(0, Math.min(rawInsertIndex, current.length));
       next = [...current];
       next.splice(clamped, 0, appended);
@@ -163,6 +184,23 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
     } else {
       next = [...current, appended].slice(-MAX_OPEN_TABS);
     }
+    persistTabs(next);
+    set({ tabs: next });
+  },
+
+  pinTab(key) {
+    const current = get().tabs;
+    const index = current.findIndex((tab) => tab.key === key);
+    if (index < 0 || !current[index]?.preview) return;
+    const target = current[index]!;
+    const pinned: OpenChatTab = {
+      key: target.key,
+      environmentId: target.environmentId,
+      threadId: target.threadId,
+      title: target.title,
+      ...(target.projectTitle ? { projectTitle: target.projectTitle } : {}),
+    };
+    const next = current.map((tab, i) => (i === index ? pinned : tab));
     persistTabs(next);
     set({ tabs: next });
   },
@@ -221,7 +259,16 @@ export const useChatTabsStore = create<ChatTabsState>((set, get) => ({
     const next = [...current];
     const [moved] = next.splice(fromIndex, 1);
     if (!moved) return;
-    next.splice(toIndex, 0, moved);
+    const pinnedMoved: OpenChatTab = moved.preview
+      ? {
+          key: moved.key,
+          environmentId: moved.environmentId,
+          threadId: moved.threadId,
+          title: moved.title,
+          ...(moved.projectTitle ? { projectTitle: moved.projectTitle } : {}),
+        }
+      : moved;
+    next.splice(toIndex, 0, pinnedMoved);
     persistTabs(next);
     set({ tabs: next });
   },

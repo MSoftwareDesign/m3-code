@@ -1744,6 +1744,14 @@ export function useComposerSend(input: ComposerSendInput) {
           : pendingSideChatSync
             ? wrapSideChatContextSync(outgoingMessageText, pendingSideChatSync)
             : outgoingMessageText;
+      if (
+        isLocalDraftThread &&
+        draftId !== null &&
+        usePrivateThreadsStore.getState().privateThreadIds.has(draftId)
+      ) {
+        void usePrivateThreadsStore.getState().setThreadPrivateMode(threadIdForSend, true);
+        void usePrivateThreadsStore.getState().setThreadPrivateMode(draftId, false);
+      }
       const startPromise = startThreadTurn({
         environmentId,
         input: {

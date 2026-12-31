@@ -3455,3 +3455,81 @@ code {
   border-radius: 0.5rem;
   animation: m3-comment-jump-flash 1.5s ease-out;
 }
+
+@keyframes m3-sidebar-locate-flash {
+  0% {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--primary) 85%, transparent),
+      0 0 18px color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+  55% {
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent),
+      0 0 12px color-mix(in srgb, var(--primary) 18%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.m3-sidebar-locate-flash {
+  animation: m3-sidebar-locate-flash 1.8s ease-out;
+}
+
+/* Liquid Glass collapsible category folder headers in the model dropdown. */
+.m3-model-folder-header {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--foreground) 7%, transparent),
+    color-mix(in srgb, var(--foreground) 3%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 12%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--border) 65%, transparent);
+}
+.m3-model-folder-header:hover,
+.m3-model-folder-header[data-highlighted] {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary) 16%, transparent),
+    color-mix(in srgb, var(--primary) 8%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 18%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--primary) 38%, transparent);
+}
+
+/* Multi-open Liquid Glass project folder headers with subtle stacked-card depth when collapsed. */
+.m3-folder-header-glass {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--foreground) 7.5%, transparent),
+    color-mix(in srgb, var(--foreground) 3%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 13%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--sidebar-border) 78%, transparent);
+}
+.m3-folder-header-open {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--foreground) 10%, transparent),
+    color-mix(in srgb, var(--foreground) 4.5%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--sidebar-border) 95%, transparent);
+}
+.m3-folder-header-stacked::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  left: 0.625rem;
+  right: 0.625rem;
+  bottom: -4px;
+  height: 4px;
+  border-radius: 0 0 0.5rem 0.5rem;
+  background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sidebar-border) 62%, transparent);
+  border-top: none;
+}

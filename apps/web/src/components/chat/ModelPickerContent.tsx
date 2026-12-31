@@ -27,7 +27,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, FolderClosedIcon, FolderOpenIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { LocalModelLibrary } from "./LocalModelLibrary";
@@ -1284,18 +1284,26 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                   const subProviderSection = subProviderSectionByKey.get(modelKey);
                   if (subProviderSection) {
                     const unavailable = subProviderSection.unavailableReason !== undefined;
+                    const FolderGlyph = subProviderSection.isExpanded
+                      ? FolderOpenIcon
+                      : FolderClosedIcon;
                     return (
                       <ComboboxItem
                         hideIndicator
+                        selectedFill={false}
                         index={index}
                         value={modelKey}
                         disabled={unavailable}
                         aria-expanded={unavailable ? undefined : subProviderSection.isExpanded}
-                        className="group w-full cursor-pointer"
+                        className="m3-model-folder-header group my-0.5 w-full cursor-pointer rounded-lg px-2.5 py-1.5"
                       >
+                        <FolderGlyph
+                          aria-hidden
+                          className="size-3.5 shrink-0 text-muted-foreground/85 transition-colors group-hover:text-foreground"
+                        />
                         <div className="min-w-0 flex-1 text-left">
                           <div className="flex min-w-0 items-center gap-2">
-                            <div className="min-w-0 truncate text-sm font-normal leading-snug">
+                            <div className="min-w-0 truncate text-xs font-semibold tracking-[-0.01em] text-foreground/95">
                               {subProviderSection.name}
                             </div>
                             {unavailable ? (
@@ -1304,21 +1312,27 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                               </Badge>
                             ) : null}
                           </div>
-                          <div className="mt-1 text-xs font-normal leading-snug text-muted-foreground">
-                            {subProviderSection.unavailableReason ??
-                              gt`${plural(
-                                { count: subProviderSection.models.length },
-                                {
-                                  one: part`${{ count: subProviderSection.models.length }} model`,
-                                  other: part`${{ count: subProviderSection.models.length }} models`,
-                                },
-                              )}`}
-                          </div>
+                          {subProviderSection.unavailableReason ? (
+                            <div className="mt-0.5 text-2xs font-normal leading-snug text-muted-foreground">
+                              {subProviderSection.unavailableReason}
+                            </div>
+                          ) : null}
                         </div>
+                        {!subProviderSection.unavailableReason ? (
+                          <span className="shrink-0 rounded-full border border-border/55 bg-background/35 px-1.5 py-0.5 text-[10px] leading-none font-medium text-muted-foreground tabular-nums">
+                            {gt`${plural(
+                              { count: subProviderSection.models.length },
+                              {
+                                one: part`${{ count: subProviderSection.models.length }} model`,
+                                other: part`${{ count: subProviderSection.models.length }} models`,
+                              },
+                            )}`}
+                          </span>
+                        ) : null}
                         {unavailable ? null : (
                           <ChevronRightIcon
                             className={cn(
-                              "size-4 shrink-0 transition-transform",
+                              "size-3.5 shrink-0 text-muted-foreground transition-transform",
                               subProviderSection.isExpanded && "rotate-90",
                             )}
                           />
@@ -1342,6 +1356,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                           ? model.name.replace(/^gpt[- ]\d+(?:\.\d+)*[- ]+/i, "")
                           : model.name
                       }
+                      indented={subProviderSections !== null}
                       subProvider={model.subProvider}
                       instanceId={model.instanceId}
                       driverKind={model.driverKind}

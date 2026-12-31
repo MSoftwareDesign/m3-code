@@ -81,6 +81,7 @@ export function ChatTabBar({
   const tabs = useChatTabsStore((state) => state.tabs);
   const incomingDockDrag = useChatTabsStore((state) => state.incomingDockDrag);
   const openTab = useChatTabsStore((state) => state.openTab);
+  const pinTab = useChatTabsStore((state) => state.pinTab);
   const closeTab = useChatTabsStore((state) => state.closeTab);
   const closeOtherTabs = useChatTabsStore((state) => state.closeOtherTabs);
   const reorderTab = useChatTabsStore((state) => state.reorderTab);
@@ -207,6 +208,7 @@ export function ChatTabBar({
     openTab(activeThreadRef, {
       title: activeThreadTitle ?? undefined,
       projectTitle: activeProjectTitle,
+      preview: true,
     });
   }, [
     activeProjectTitle,
@@ -217,6 +219,26 @@ export function ChatTabBar({
     threadShells,
     trashedThreadKeys,
   ]);
+
+  const activeDraftPrompt = useComposerDraftStore((state) =>
+    activeKey ? (state.draftsByThreadKey[activeKey]?.prompt ?? "") : "",
+  );
+  const activeIsRunning = activeThreadRef
+    ? threadShells.some(
+        (shell) =>
+          shell.environmentId === activeThreadRef.environmentId &&
+          shell.id === activeThreadRef.threadId &&
+          shell.runtime?.status === "running",
+      )
+    : false;
+  useEffect(() => {
+    if (!activeKey) return;
+    const activeTab = tabs.find((tab) => tab.key === activeKey);
+    if (!activeTab?.preview) return;
+    if (activeDraftPrompt.trim().length > 0 || activeIsRunning) {
+      pinTab(activeKey);
+    }
+  }, [activeDraftPrompt, activeIsRunning, activeKey, pinTab, tabs]);
 
   const hadLoadedThreadsRef = useRef(false);
   if (threadShells.length > 0) {
@@ -732,6 +754,16 @@ export function ChatTabBar({
               onPointerUp={(event) => finishTabDrag(event)}
               onPointerCancel={() => finishTabDrag()}
               onContextMenu={(event) => handleTabContextMenu(tab, event)}
+              data-tab-preview={tab.preview ? "true" : undefined}
+              title={
+                tab.preview
+                  ? gt`${liveTitle} — Preview tab (double-click or start typing to keep open)`
+                  : liveTitle
+              }
+              onDoubleClick={(event) => {
+                if ((event.target as HTMLElement).closest("button")) return;
+                if (tab.preview) pinTab(tab.key);
+              }}
               onClick={(event) => {
                 if (suppressClick.current && event.detail > 0) return;
                 if ((event.target as HTMLElement).closest("button")) return;
@@ -795,7 +827,14 @@ export function ChatTabBar({
                       />
                     ) : null}
                     {!hideTitleForShortcut ? (
-                      <span className="min-w-0 flex-1 truncate font-medium">{liveTitle}</span>
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate font-medium",
+                          tab.preview && "italic opacity-90",
+                        )}
+                      >
+                        {liveTitle}
+                      </span>
                     ) : null}
                     {!hideTitleForShortcut ? (
                       <div className="flex shrink-0 items-center gap-0.5">
