@@ -1386,6 +1386,23 @@ export interface DesktopBridge {
   sharedRooms?: (
     input: import("./m3Rooms.ts").RoomRequest,
   ) => Promise<import("./m3Rooms.ts").RoomResponse>;
+  privateVault?: (input: {
+    readonly action:
+      | "status"
+      | "saveTouchId"
+      | "unlockTouchId"
+      | "removeTouchId"
+      | "openApplePasswords";
+    readonly threadId?: string | undefined;
+    readonly password?: string | undefined;
+    readonly reason?: string | undefined;
+  }) => Promise<{
+    readonly ok: boolean;
+    readonly touchIdSupported?: boolean | undefined;
+    readonly savedThreadIds?: readonly string[] | undefined;
+    readonly password?: string | undefined;
+    readonly error?: string | undefined;
+  }>;
   checkPeekabooStatus?: () => Promise<PeekabooHealthStatus>;
   runLocalSecurityAudit?: () => Promise<LocalSecurityAuditReport>;
   hardenLocalPrivacy?: () => Promise<LocalPrivacyHardenResult>;

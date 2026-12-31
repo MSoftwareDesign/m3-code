@@ -290,6 +290,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   openFileWith: (path) => ipcRenderer.invoke(IpcChannels.OPEN_FILE_WITH_CHANNEL, path),
   sharedRooms: (input) => ipcRenderer.invoke(IpcChannels.SHARED_ROOMS_CHANNEL, input),
+  privateVault: (input) => ipcRenderer.invoke(IpcChannels.PRIVATE_VAULT_CHANNEL, input),
   checkPeekabooStatus: () =>
     ipcRenderer.invoke(IpcChannels.CHECK_PEEKABOO_STATUS_CHANNEL, undefined),
   runLocalSecurityAudit: () =>

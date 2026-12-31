@@ -61,6 +61,13 @@ import {
   readPrivateThreadIds,
   setThreadPrivate,
 } from "./orchestration-v2/privateThreads.ts";
+import {
+  listVaultState,
+  relockAllUnlockedPrivateThreads,
+  removePrivateThreadVault,
+  sealPrivateThread,
+  unsealPrivateThread,
+} from "./orchestration-v2/privateThreadVault.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -618,6 +625,10 @@ export const layerDesktopReadinessProofRoute = HttpRouter.add(
 
 export const PRIVATE_THREADS_API_PATH = "/api/private-threads";
 export const PRIVATE_THREADS_PURGE_API_PATH = "/api/private-threads/purge";
+export const PRIVATE_THREADS_VAULT_API_PATH = "/api/private-threads/vault";
+export const PRIVATE_THREADS_VAULT_LOCK_API_PATH = "/api/private-threads/vault/lock";
+export const PRIVATE_THREADS_VAULT_UNLOCK_API_PATH = "/api/private-threads/vault/unlock";
+export const PRIVATE_THREADS_VAULT_REMOVE_API_PATH = "/api/private-threads/vault/remove";
 
 const PrivateThreadToggleBodySchema = Schema.Struct({
   threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
@@ -628,8 +639,33 @@ const PrivateThreadPurgeBodySchema = Schema.Struct({
   threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
 });
 
+const PrivateThreadVaultLockBodySchema = Schema.Struct({
+  threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+  password: Schema.optional(Schema.String.check(Schema.isMinLength(4), Schema.isMaxLength(512))),
+  maskTitle: Schema.optional(Schema.Boolean),
+});
+
+const PrivateThreadVaultUnlockBodySchema = Schema.Struct({
+  threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+  password: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512)),
+});
+
+const PrivateThreadVaultRemoveBodySchema = Schema.Struct({
+  threadId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+  password: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))),
+});
+
 const decodePrivateThreadToggleBody = Schema.decodeUnknownEffect(PrivateThreadToggleBodySchema);
 const decodePrivateThreadPurgeBody = Schema.decodeUnknownEffect(PrivateThreadPurgeBodySchema);
+const decodePrivateThreadVaultLockBody = Schema.decodeUnknownEffect(
+  PrivateThreadVaultLockBodySchema,
+);
+const decodePrivateThreadVaultUnlockBody = Schema.decodeUnknownEffect(
+  PrivateThreadVaultUnlockBodySchema,
+);
+const decodePrivateThreadVaultRemoveBody = Schema.decodeUnknownEffect(
+  PrivateThreadVaultRemoveBodySchema,
+);
 
 const layerGetPrivateThreadsRoute = HttpRouter.add(
   "GET",
@@ -716,10 +752,173 @@ const layerPurgePrivateThreadRoute = HttpRouter.add(
   ),
 );
 
+const layerGetPrivateThreadVaultRoute = HttpRouter.add(
+  "GET",
+  PRIVATE_THREADS_VAULT_API_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const config = yield* ServerConfig.ServerConfig;
+    return HttpServerResponse.jsonUnsafe(listVaultState(config.stateDir));
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
+const layerLockPrivateThreadVaultRoute = HttpRouter.add(
+  "POST",
+  PRIVATE_THREADS_VAULT_LOCK_API_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawBody = yield* request.json.pipe(Effect.catchCause(() => Effect.succeed(null)));
+    const parsed = yield* decodePrivateThreadVaultLockBody(rawBody).pipe(Effect.option);
+    if (Option.isNone(parsed)) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "Expected { threadId: string, password?: string, maskTitle?: boolean }" },
+        { status: 400 },
+      );
+    }
+    const result = yield* sealPrivateThread({
+      sql,
+      stateDir: config.stateDir,
+      threadId: parsed.value.threadId,
+      password: parsed.value.password,
+      maskTitle: parsed.value.maskTitle,
+    }).pipe(
+      Effect.map((state) => HttpServerResponse.jsonUnsafe(state)),
+      Effect.catch((err) =>
+        Effect.succeed(
+          HttpServerResponse.jsonUnsafe(
+            { error: err instanceof Error ? err.message : "Could not lock chat." },
+            { status: 400 },
+          ),
+        ),
+      ),
+    );
+    return result;
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+    HttpMiddleware.decompression({ maxDecompressedSize: API_MAX_BODY_BYTES }),
+  ),
+);
+
+const layerUnlockPrivateThreadVaultRoute = HttpRouter.add(
+  "POST",
+  PRIVATE_THREADS_VAULT_UNLOCK_API_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawBody = yield* request.json.pipe(Effect.catchCause(() => Effect.succeed(null)));
+    const parsed = yield* decodePrivateThreadVaultUnlockBody(rawBody).pipe(Effect.option);
+    if (Option.isNone(parsed)) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "Expected { threadId: string, password: string }" },
+        { status: 400 },
+      );
+    }
+    const result = yield* unsealPrivateThread({
+      sql,
+      stateDir: config.stateDir,
+      threadId: parsed.value.threadId,
+      password: parsed.value.password,
+    }).pipe(
+      Effect.map((state) => HttpServerResponse.jsonUnsafe(state)),
+      Effect.catch((err) =>
+        Effect.succeed(
+          HttpServerResponse.jsonUnsafe(
+            { error: err instanceof Error ? err.message : "Incorrect password." },
+            { status: 403 },
+          ),
+        ),
+      ),
+    );
+    return result;
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+    HttpMiddleware.decompression({ maxDecompressedSize: API_MAX_BODY_BYTES }),
+  ),
+);
+
+const layerRemovePrivateThreadVaultRoute = HttpRouter.add(
+  "POST",
+  PRIVATE_THREADS_VAULT_REMOVE_API_PATH,
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationOperateScope);
+    const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const rawBody = yield* request.json.pipe(Effect.catchCause(() => Effect.succeed(null)));
+    const parsed = yield* decodePrivateThreadVaultRemoveBody(rawBody).pipe(Effect.option);
+    if (Option.isNone(parsed)) {
+      return HttpServerResponse.jsonUnsafe(
+        { error: "Expected { threadId: string, password?: string }" },
+        { status: 400 },
+      );
+    }
+    const result = yield* removePrivateThreadVault({
+      sql,
+      stateDir: config.stateDir,
+      threadId: parsed.value.threadId,
+      password: parsed.value.password,
+    }).pipe(
+      Effect.map((state) => HttpServerResponse.jsonUnsafe(state)),
+      Effect.catch((err) =>
+        Effect.succeed(
+          HttpServerResponse.jsonUnsafe(
+            { error: err instanceof Error ? err.message : "Could not remove password." },
+            { status: 403 },
+          ),
+        ),
+      ),
+    );
+    return result;
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+    HttpMiddleware.decompression({ maxDecompressedSize: API_MAX_BODY_BYTES }),
+  ),
+);
+
+const layerPrivateThreadVaultShutdownRelock = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const sql = yield* SqlClient.SqlClient;
+    yield* Effect.addFinalizer(() =>
+      relockAllUnlockedPrivateThreads({ sql, stateDir: config.stateDir }).pipe(
+        Effect.catchCause(() => Effect.void),
+      ),
+    );
+  }),
+);
+
 export const layerPrivateThreadsRoutes = Layer.mergeAll(
   layerGetPrivateThreadsRoute,
   layerSetPrivateThreadRoute,
   layerPurgePrivateThreadRoute,
+  layerGetPrivateThreadVaultRoute,
+  layerLockPrivateThreadVaultRoute,
+  layerUnlockPrivateThreadVaultRoute,
+  layerRemovePrivateThreadVaultRoute,
+  layerPrivateThreadVaultShutdownRelock,
 );
 
 class DecodeOtlpTraceRecordsError extends Schema.TaggedError<DecodeOtlpTraceRecordsError>()(

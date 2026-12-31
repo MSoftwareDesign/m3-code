@@ -1,8 +1,13 @@
 import { useGT } from "gt-react";
 import {
+  CheckIcon,
+  CopyIcon,
   CpuIcon,
   EyeOffIcon,
+  FingerprintIcon,
+  KeyRoundIcon,
   LockIcon,
+  RefreshCwIcon,
   ShieldCheckIcon,
   Trash2Icon,
   UnlockIcon,
@@ -10,15 +15,56 @@ import {
 import { memo, useState } from "react";
 
 import { cn } from "~/lib/utils";
+import { usePrivateThreadsStore } from "../../privateThreadsStore";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { toastManager } from "../ui/toast";
+
+const PASSPHRASE_WORDS = [
+  "amber",
+  "cedar",
+  "cobalt",
+  "ember",
+  "falcon",
+  "glacier",
+  "harbor",
+  "indigo",
+  "jasper",
+  "lumen",
+  "marble",
+  "nebula",
+  "obsidian",
+  "orbit",
+  "prism",
+  "quartz",
+  "river",
+  "saffron",
+  "solstice",
+  "summit",
+  "timber",
+  "velvet",
+  "zephyr",
+] as const;
+
+function generateStrongPassphrase(): string {
+  const bytes = new Uint32Array(4);
+  crypto.getRandomValues(bytes);
+  const w1 = PASSPHRASE_WORDS[bytes[0]! % PASSPHRASE_WORDS.length]!;
+  const w2 = PASSPHRASE_WORDS[bytes[1]! % PASSPHRASE_WORDS.length]!;
+  const w3 = PASSPHRASE_WORDS[bytes[2]! % PASSPHRASE_WORDS.length]!;
+  const num = 100 + (bytes[3]! % 900);
+  return `${w1}-${w2}-${num}-${w3}`;
+}
 
 interface PrivateModeHeaderControlProps {
+  readonly threadId?: string | null | undefined;
   readonly isPrivate: boolean;
   readonly busy?: boolean;
   readonly onTogglePrivate: (nextPrivate: boolean) => Promise<void> | void;
   readonly onPermanentDelete?: () => Promise<void> | void;
+  readonly onVaultStateChanged?: () => void;
 }
 
 /**
@@ -29,21 +75,100 @@ interface PrivateModeHeaderControlProps {
  *   or permanently wipe a locked private chat from SQLite (bypassing Trash).
  */
 export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
+  threadId,
   isPrivate,
   busy = false,
   onTogglePrivate,
   onPermanentDelete,
+  onVaultStateChanged,
 }: PrivateModeHeaderControlProps) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const [confirmingPurge, setConfirmingPurge] = useState(false);
+  const [configuringVault, setConfiguringVault] = useState(false);
+  const [vaultPassword, setVaultPassword] = useState("");
+  const [vaultMaskTitle, setVaultMaskTitle] = useState(true);
+  const [vaultEnableTouchId, setVaultEnableTouchId] = useState(true);
+  const [vaultCopied, setVaultCopied] = useState(false);
+  const [vaultError, setVaultError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const isVaultLocked = usePrivateThreadsStore((s) =>
+    threadId ? s.lockedThreadIds.has(threadId) : false,
+  );
+  const isVaultUnlocked = usePrivateThreadsStore((s) =>
+    threadId ? s.unlockedVaultThreadIds.has(threadId) : false,
+  );
+  const touchIdSupported = usePrivateThreadsStore((s) => s.touchIdSupported);
+  const lockThreadVault = usePrivateThreadsStore((s) => s.lockThreadVault);
+  const removeThreadVault = usePrivateThreadsStore((s) => s.removeThreadVault);
+  const openApplePasswords = usePrivateThreadsStore((s) => s.openApplePasswords);
 
   const isDisabled = busy || submitting;
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (!nextOpen) setConfirmingPurge(false);
+    if (!nextOpen) {
+      setConfirmingPurge(false);
+      setConfiguringVault(false);
+      setVaultPassword("");
+      setVaultError(null);
+    }
+  };
+
+  const handleLockWithPassword = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!threadId || isDisabled) return;
+    if (vaultPassword.length < 4) {
+      setVaultError(gt`Password must be at least 4 characters.`);
+      return;
+    }
+    setSubmitting(true);
+    setVaultError(null);
+    const res = await lockThreadVault(threadId, {
+      password: vaultPassword,
+      maskTitle: vaultMaskTitle,
+      saveTouchId: touchIdSupported && vaultEnableTouchId,
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      setVaultError(res.error ?? gt`Could not encrypt chat.`);
+      return;
+    }
+    setVaultPassword("");
+    setConfiguringVault(false);
+    setOpen(false);
+    toastManager.add({
+      type: "success",
+      title: gt`Chat encrypted & locked`,
+    });
+    onVaultStateChanged?.();
+  };
+
+  const handleRelockNow = async () => {
+    if (!threadId || isDisabled) return;
+    setSubmitting(true);
+    const res = await lockThreadVault(threadId);
+    setSubmitting(false);
+    if (!res.ok) {
+      toastManager.add({ type: "error", title: res.error ?? gt`Could not lock chat.` });
+      return;
+    }
+    setOpen(false);
+    onVaultStateChanged?.();
+  };
+
+  const handleRemoveVault = async () => {
+    if (!threadId || isDisabled) return;
+    setSubmitting(true);
+    const res = await removeThreadVault(threadId);
+    setSubmitting(false);
+    if (!res.ok) {
+      toastManager.add({ type: "error", title: res.error ?? gt`Could not remove password.` });
+      return;
+    }
+    toastManager.add({ type: "success", title: gt`Password encryption removed` });
+    onVaultStateChanged?.();
   };
 
   const handleConfirmToggle = async (nextPrivate: boolean) => {
@@ -189,6 +314,180 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                 </p>
               </div>
             </div>
+
+            {threadId && !confirmingPurge ? (
+              isVaultUnlocked ? (
+                <div className="space-y-2 rounded-xl border border-[#D25E28]/35 bg-[#D25E28]/10 p-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                      <KeyRoundIcon aria-hidden className="size-3.5 text-[#D25E28]" />
+                      {gt`AES-256 Vault (Unlocked)`}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      disabled={isDisabled}
+                      data-testid="vault-relock-now-btn"
+                      onClick={() => void handleRelockNow()}
+                      className="rounded-full bg-[#D25E28] px-2.5 text-white hover:bg-[#b8501f]"
+                    >
+                      <LockIcon aria-hidden className="size-3" />
+                      {gt`Lock now`}
+                    </Button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
+                    <span>{gt`Re-encrypts automatically when you quit M3.`}</span>
+                    <button
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => void handleRemoveVault()}
+                      className="shrink-0 cursor-pointer underline underline-offset-2 hover:text-foreground"
+                    >
+                      {gt`Remove password`}
+                    </button>
+                  </div>
+                </div>
+              ) : !isVaultLocked ? (
+                configuringVault ? (
+                  <form
+                    onSubmit={(e) => void handleLockWithPassword(e)}
+                    autoComplete="on"
+                    className="space-y-2 rounded-xl border border-border/80 bg-muted/30 p-2.5 text-xs"
+                  >
+                    <input
+                      type="text"
+                      name="username"
+                      autoComplete="username"
+                      readOnly
+                      value={`M3 Code Vault (${threadId.slice(0, 8)})`}
+                      className="sr-only"
+                      tabIndex={-1}
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-foreground">
+                        {gt`Encrypt at rest (AES-256-GCM)`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVaultPassword(generateStrongPassphrase());
+                          setVaultError(null);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 text-2xs text-primary hover:underline"
+                      >
+                        <RefreshCwIcon aria-hidden className="size-3" />
+                        {gt`Generate`}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        type="text"
+                        name="password"
+                        autoComplete="new-password"
+                        autoFocus
+                        placeholder={gt`Choose a password (min 4 chars)`}
+                        value={vaultPassword}
+                        disabled={isDisabled}
+                        data-testid="vault-setup-password-input"
+                        onChange={(e) => {
+                          setVaultPassword(e.target.value);
+                          if (vaultError) setVaultError(null);
+                        }}
+                      />
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="outline"
+                        disabled={!vaultPassword}
+                        aria-label={gt`Copy password`}
+                        onClick={() => {
+                          void navigator.clipboard.writeText(vaultPassword).then(() => {
+                            setVaultCopied(true);
+                            window.setTimeout(() => setVaultCopied(false), 1800);
+                          });
+                        }}
+                      >
+                        {vaultCopied ? (
+                          <CheckIcon aria-hidden className="size-3" />
+                        ) : (
+                          <CopyIcon aria-hidden className="size-3" />
+                        )}
+                      </Button>
+                    </div>
+                    {touchIdSupported ? (
+                      <label className="flex cursor-pointer items-center gap-2 text-2xs text-foreground">
+                        <input
+                          type="checkbox"
+                          checked={vaultEnableTouchId}
+                          onChange={(e) => setVaultEnableTouchId(e.target.checked)}
+                        />
+                        <FingerprintIcon aria-hidden className="size-3 text-primary" />
+                        <span>{gt`Enable Touch ID unlock (macOS Keychain)`}</span>
+                      </label>
+                    ) : null}
+                    <label className="flex cursor-pointer items-center gap-2 text-2xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={vaultMaskTitle}
+                        onChange={(e) => setVaultMaskTitle(e.target.checked)}
+                      />
+                      <span>{gt`Hide chat title while locked`}</span>
+                    </label>
+                    {vaultError ? (
+                      <p role="alert" className="text-2xs text-destructive">
+                        {vaultError}
+                      </p>
+                    ) : null}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (vaultPassword) void navigator.clipboard.writeText(vaultPassword);
+                          void openApplePasswords();
+                        }}
+                        className="cursor-pointer text-2xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                      >
+                        {gt`Open Apple Passwords ↗`}
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={isDisabled}
+                          onClick={() => setConfiguringVault(false)}
+                        >
+                          {gt`Cancel`}
+                        </Button>
+                        <Button
+                          type="submit"
+                          size="xs"
+                          disabled={isDisabled || vaultPassword.length < 4}
+                          data-testid="vault-setup-confirm-btn"
+                          className="rounded-full bg-[#D25E28] px-2.5 text-white hover:bg-[#b8501f]"
+                        >
+                          <LockIcon aria-hidden className="size-3" />
+                          {gt`Encrypt & Lock`}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+                ) : (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    disabled={isDisabled}
+                    data-testid="vault-setup-trigger-btn"
+                    onClick={() => setConfiguringVault(true)}
+                    className="w-full justify-start gap-1.5 rounded-xl"
+                  >
+                    <KeyRoundIcon aria-hidden className="size-3.5 text-[#D25E28]" />
+                    {gt`Encrypt with Password / Touch ID…`}
+                  </Button>
+                )
+              ) : null
+            ) : null}
 
             {confirmingPurge ? (
               <div className="space-y-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-3">

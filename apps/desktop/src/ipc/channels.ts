@@ -181,3 +181,4 @@ export const HAS_INTERNAL_BATTERY_CHANNEL = "desktop:has-internal-battery";
 export const SYSTEM_SLEEP_CHANNEL = "desktop:system-sleep";
 export const OPEN_FILE_WITH_CHANNEL = "desktop:open-file-with";
 export const SHARED_ROOMS_CHANNEL = "desktop:m3-shared-rooms";
+export const PRIVATE_VAULT_CHANNEL = "desktop:m3-private-vault";
