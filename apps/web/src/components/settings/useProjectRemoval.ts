@@ -1,8 +1,14 @@
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopeProjectRef,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
+import { useChatTabsStore } from "../../chatTabsStore";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { useRooms } from "../rooms/rooms";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { readLocalApi } from "../../localApi";
 import { readThreadShells, waitForProjectRemoval } from "../../state/entities";
@@ -81,6 +87,20 @@ export function useProjectRemoval() {
       }
       const projectRef = scopeProjectRef(member.environmentId, member.id);
       await waitForProjectRemoval(projectRef);
+      const tabStore = useChatTabsStore.getState();
+      for (const thread of memberThreads) {
+        tabStore.closeTab(scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)), null);
+      }
+      for (const membership of Object.values(useRooms.getState().memberships)) {
+        if (membership.project !== member.id) continue;
+        for (const threadId of [
+          ...Object.values(membership.groupThreads ?? {}),
+          ...Object.values(membership.threads ?? {}),
+          ...Object.values(membership.sources ?? {}),
+        ]) {
+          tabStore.closeTab(scopedThreadKey(scopeThreadRef(member.environmentId, threadId)), null);
+        }
+      }
       releaseProjectDraftUploads(
         projectRef,
         memberThreads.map((thread) => scopeThreadRef(thread.environmentId, thread.id)),

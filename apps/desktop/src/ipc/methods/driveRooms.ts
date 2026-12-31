@@ -255,7 +255,10 @@ export class DriveRooms {
               visible.set(file.id, file);
               if (
                 file.mimeType === folderType &&
-                file.appProperties.m3Kind === (depth === 0 ? "history" : "side")
+                (depth === 0
+                  ? file.appProperties.m3Kind === "history" || file.appProperties.m3Kind === "media"
+                  : file.appProperties.m3Kind === "side" ||
+                    file.appProperties.m3Kind === "messages")
               )
                 next.push(file.id);
             }
@@ -305,6 +308,30 @@ export class DriveRooms {
     if (!valid(id)) throw new Error();
     return id;
   }
+  private async messagesFolder(historyId: string, room: string): Promise<string> {
+    const existing = this.items.find(
+      (f) =>
+        f.parents?.[0] === historyId &&
+        f.mimeType === folderType &&
+        f.appProperties?.m3Kind === "messages" &&
+        f.appProperties.m3Room === room,
+    );
+    if (existing) return existing.id;
+    const response = await this.fetchDrive(root + "?fields=id", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Messages",
+        mimeType: folderType,
+        parents: [historyId],
+        appProperties: metadata(room, "messages"),
+      }),
+    });
+    const { id } = (await response.json()) as { id: string };
+    if (!valid(id)) throw new Error();
+    this.historyFolders.set(id, room);
+    return id;
+  }
   private async destination(parent: string, entry: RoomEntry) {
     const history = await this.history(parent, entry.room);
     const side = this.items.find(
@@ -316,7 +343,9 @@ export class DriveRooms {
         f.appProperties.m3Side === entry.chat,
     );
     if (side) return side.id;
-    if (entry.kind !== "side" || entry.chat !== entry.id) return history;
+    if (entry.kind !== "side" || entry.chat !== entry.id) {
+      return await this.messagesFolder(history, entry.room);
+    }
     const result = await this.fetchDrive(root + "?fields=id", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -363,7 +392,7 @@ export class DriveRooms {
       if (
         room &&
         f.mimeType === folderType &&
-        f.appProperties?.m3Kind === "side" &&
+        (f.appProperties?.m3Kind === "side" || f.appProperties?.m3Kind === "messages") &&
         f.parents?.[0] &&
         roots.get(f.parents[0]) === room
       )
@@ -830,17 +859,19 @@ export class DriveRooms {
       const parent = this.folder(input.room);
       if (!parent || !this.items.find((f) => f.id === parent)?.ownedByMe)
         throw DriveError.fromMessage("Only the Drive folder owner can organize history.");
-      const target = await this.history(parent, input.room);
+      const historyId = await this.history(parent, input.room);
+      const target = await this.messagesFolder(historyId, input.room);
       for (const f of this.items) {
+        const currentParent = f.parents?.[0];
         if (
-          f.parents?.[0] !== parent ||
+          (currentParent !== parent && currentParent !== historyId) ||
           f.appProperties?.m3Kind !== "entry" ||
           f.appProperties.m3Room !== input.room ||
           !f.ownedByMe
         )
           continue;
         await this.fetchDrive(
-          root + "/" + f.id + "?addParents=" + target + "&removeParents=" + parent,
+          root + "/" + f.id + "?addParents=" + target + "&removeParents=" + currentParent,
           {
             method: "PATCH",
           },

@@ -218,10 +218,15 @@ export function ChatTabBar({
     trashedThreadKeys,
   ]);
 
-  // Automatically close browser tabs whose threads were deleted, trashed, or archived (including shared chats)
-  // so stale ghost tabs never stay open after delete/archive.
+  const hadLoadedThreadsRef = useRef(false);
+  if (threadShells.length > 0) {
+    hadLoadedThreadsRef.current = true;
+  }
+
+  // Automatically close browser tabs whose threads or parent projects were deleted, trashed, or archived
+  // (including shared chats) so stale ghost tabs never stay open after delete/archive.
   useEffect(() => {
-    if (threadShells.length === 0) return;
+    if (threadShells.length === 0 && !hadLoadedThreadsRef.current) return;
     const liveKeys = new Set<string>();
     for (const shell of threadShells) {
       if (shell.deletedAt != null || shell.archivedAt != null) continue;
@@ -231,9 +236,11 @@ export function ChatTabBar({
     }
     const deadSharedThreadIds = new Set<string>();
     for (const [roomId, membership] of Object.entries(roomsMemberships)) {
+      const roomIgnored = roomsIgnored.includes(roomId);
       for (const [chatId, localThreadId] of Object.entries(membership.groupThreads ?? {})) {
         const sharedKey = `${roomId}:${chatId}`;
         if (
+          roomIgnored ||
           roomsArchived.includes(sharedKey) ||
           roomsEntries.some((e) => e.room === roomId && e.chat === chatId && e.kind === "delete")
         ) {
@@ -242,20 +249,37 @@ export function ChatTabBar({
       }
     }
     const currentTabs = useChatTabsStore.getState().tabs;
+    let activeWasClosed = false;
+    let nextActiveTab: OpenChatTab | null = null;
     for (const tab of currentTabs) {
+      const isTrashed = trashedThreadKeys.has(tab.key);
       const isDeadShared =
         tab.environmentId === primaryEnvironmentId && deadSharedThreadIds.has(tab.threadId);
       if (
+        !isTrashed &&
         !isDeadShared &&
         (liveKeys.has(tab.key) ||
-          useComposerDraftStore
-            .getState()
-            .getDraftIdByRef(scopeThreadRef(tab.environmentId, tab.threadId)))
+          Boolean(
+            useComposerDraftStore
+              .getState()
+              .getDraftIdByRef(scopeThreadRef(tab.environmentId, tab.threadId)),
+          ))
       )
         continue;
-      const nextTab = closeTab(tab.key, activeKey);
-      if (tab.key === activeKey && nextTab) {
-        onOpenTab(scopeThreadRef(nextTab.environmentId, nextTab.threadId));
+      const candidateNext = closeTab(tab.key, activeKey);
+      if (tab.key === activeKey) {
+        activeWasClosed = true;
+        nextActiveTab = candidateNext;
+      }
+    }
+    if (activeWasClosed) {
+      const remaining = useChatTabsStore.getState().tabs;
+      const target =
+        (nextActiveTab && remaining.some((t) => t.key === nextActiveTab?.key)
+          ? nextActiveTab
+          : remaining[remaining.length - 1]) ?? null;
+      if (target) {
+        onOpenTab(scopeThreadRef(target.environmentId, target.threadId));
       }
     }
   }, [
@@ -265,6 +289,7 @@ export function ChatTabBar({
     primaryEnvironmentId,
     roomsArchived,
     roomsEntries,
+    roomsIgnored,
     roomsMemberships,
     threadShells,
     trashedThreadKeys,

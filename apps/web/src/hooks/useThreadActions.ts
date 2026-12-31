@@ -26,6 +26,7 @@ import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { useChatTabsStore } from "../chatTabsStore";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -532,6 +533,7 @@ export function useThreadActions() {
           releaseComposerDraftUploads(ref);
           clearComposerDraftForThread(ref);
           removeThreadDetailsExpanded(ref);
+          useChatTabsStore.getState().closeTab(scopedThreadKey(ref), null);
         }
         expireThreadUndos(target, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
         refreshArchivedThreadsForEnvironment(target.environmentId);
@@ -740,6 +742,7 @@ export function useThreadActions() {
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);
     clearComposerDraftForThread(threadRef);
+    useChatTabsStore.getState().closeTab(scopedThreadKey(threadRef), null);
     // The server deletes the thread's side chats with it.
     const cleanedSideChats = new Set<ThreadId>();
     for (const entry of entries) {
@@ -755,6 +758,7 @@ export function useThreadActions() {
       releaseComposerDraftUploads(sideChatRef);
       clearComposerDraftForThread(sideChatRef);
       removeThreadDetailsExpanded(sideChatRef);
+      useChatTabsStore.getState().closeTab(scopedThreadKey(sideChatRef), null);
     }
     clearProjectDraftThreadById(
       scopeProjectRef(threadRef.environmentId, thread.projectId),

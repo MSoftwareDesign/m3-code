@@ -7,14 +7,18 @@ import { create } from "zustand";
 import type { RoomEntry, RoomRequest, ProjectId, ThreadId } from "@t3tools/contracts";
 
 export const GROUP_COLORS = [
-  { id: 0, label: msg("Sky"), hex: "#0284c7" },
-  { id: 1, label: msg("Emerald"), hex: "#059669" },
-  { id: 2, label: msg("Amber"), hex: "#d97706" },
-  { id: 3, label: msg("Violet"), hex: "#7c3aed" },
-  { id: 4, label: msg("Rose"), hex: "#e11d48" },
-  { id: 5, label: msg("Teal"), hex: "#0d9488" },
-  { id: 6, label: msg("Orange"), hex: "#ea580c" },
-  { id: 7, label: msg("Indigo"), hex: "#4f46e5" },
+  { id: 0, label: msg("Slate"), hex: "#64748b" },
+  { id: 1, label: msg("Red"), hex: "#ef4444" },
+  { id: 2, label: msg("Orange"), hex: "#f97316" },
+  { id: 3, label: msg("Amber"), hex: "#eab308" },
+  { id: 4, label: msg("Lime"), hex: "#84cc16" },
+  { id: 5, label: msg("Emerald"), hex: "#10b981" },
+  { id: 6, label: msg("Teal"), hex: "#14b8a6" },
+  { id: 7, label: msg("Sky"), hex: "#0ea5e9" },
+  { id: 8, label: msg("Blue"), hex: "#3b82f6" },
+  { id: 9, label: msg("Indigo"), hex: "#6366f1" },
+  { id: 10, label: msg("Violet"), hex: "#a855f7" },
+  { id: 11, label: msg("Pink"), hex: "#ec4899" },
 ] as const;
 
 type Membership = {

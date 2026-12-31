@@ -318,7 +318,7 @@ export function SharedRows({
         className={`relative list-none ${draggingKey === key ? "opacity-50" : ""}`}
       >
         {isRenamingRow ? (
-          <div className="flex h-9 items-center gap-2 rounded-md ps-9 pe-2.5">
+          <div className="flex h-8 items-center gap-2 rounded-md ps-9 pe-2.5">
             <UsersIcon className="size-3.5 shrink-0 text-primary" />
             <Input
               autoFocus
@@ -343,7 +343,7 @@ export function SharedRows({
           <>
             <button
               type="button"
-              className={`relative flex h-9 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.625rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
+              className={`relative flex h-8 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.625rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
               aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
               onPointerDown={(event) => startSharedChatDrag(key, event)}
               aria-pressed={selected.includes(key) || undefined}

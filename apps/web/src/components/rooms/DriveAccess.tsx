@@ -818,41 +818,55 @@ export function DriveAccess({
       )}
 
       {sharedRoomId ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
-          <span className="text-2xs font-medium text-muted-foreground">{gt`Your color`}</span>
-          <div className="flex items-center gap-1.5" role="radiogroup" aria-label={gt`Your color`}>
+        <div className="space-y-2 border-t border-border/60 pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-2xs font-medium text-muted-foreground">{gt`Your color`}</span>
             <button
               type="button"
-              title={gt`Match theme`}
-              aria-label={gt`Match theme`}
-              aria-checked={selfColorOverride === undefined}
-              role="radio"
+              aria-pressed={selfColorOverride === undefined}
               onClick={() => setParticipantColor(sharedRoomId, roomsState.participantId, null)}
-              className={`size-4 cursor-pointer rounded-full border transition-transform hover:scale-110 ${
+              className={`m3-color-theme-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-2xs font-medium transition-colors ${
                 selfColorOverride === undefined
-                  ? "ring-2 ring-foreground ring-offset-2 ring-offset-background"
-                  : "border-border"
+                  ? "border-primary/55 bg-primary/14 text-foreground"
+                  : "border-border/70 bg-muted/30 text-muted-foreground hover:border-border hover:text-foreground"
               }`}
-              style={{ backgroundColor: "var(--primary)" }}
-            />
+            >
+              <span
+                className="m3-color-orb size-2.5 shrink-0 rounded-full"
+                style={{ ["--m3-orb-color" as string]: "var(--primary)" }}
+              />
+              <span>{gt`Match theme`}</span>
+            </button>
+          </div>
+          <div
+            className="grid grid-cols-6 justify-items-center gap-1.5 sm:grid-cols-12"
+            role="radiogroup"
+            aria-label={gt`Your color`}
+          >
             {GROUP_COLORS.map((swatch) => {
               const selected = selfColorOverride === swatch.id;
               return (
                 <button
                   key={swatch.id}
                   type="button"
-                  title={swatch.hex}
-                  aria-label={swatch.hex}
+                  title={swatch.label}
+                  aria-label={swatch.label}
                   aria-checked={selected}
                   role="radio"
                   onClick={() =>
                     setParticipantColor(sharedRoomId, roomsState.participantId, swatch.id)
                   }
-                  className={`size-4 cursor-pointer rounded-full transition-transform hover:scale-110 ${
-                    selected ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""
+                  className={`flex size-6 cursor-pointer items-center justify-center rounded-full border transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                    selected
+                      ? "border-foreground/70 bg-foreground/8"
+                      : "border-transparent hover:border-border/70"
                   }`}
-                  style={{ backgroundColor: swatch.hex }}
-                />
+                >
+                  <span
+                    className="m3-color-orb size-4 rounded-full"
+                    style={{ ["--m3-orb-color" as string]: swatch.hex }}
+                  />
+                </button>
               );
             })}
           </div>

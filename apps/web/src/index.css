@@ -3280,6 +3280,33 @@ code {
   color: var(--primary-foreground);
 }
 
+/* Liquid Glass color swatch orbs used in shared participant color & project icon pickers. */
+.m3-color-orb {
+  background: radial-gradient(
+    circle at 32% 28%,
+    color-mix(in srgb, white 42%, var(--m3-orb-color)),
+    var(--m3-orb-color) 58%,
+    color-mix(in srgb, black 22%, var(--m3-orb-color))
+  );
+  box-shadow:
+    inset 0 1px 1px color-mix(in srgb, white 45%, transparent),
+    inset 0 -1px 1.5px color-mix(in srgb, black 26%, transparent),
+    0 1px 4px color-mix(in srgb, var(--m3-orb-color) 42%, transparent);
+}
+
+.m3-color-orb-swatch {
+  background-image: radial-gradient(
+    circle at 32% 28%,
+    color-mix(in srgb, white 38%, transparent),
+    transparent 60%,
+    color-mix(in srgb, black 22%, transparent)
+  );
+  box-shadow:
+    inset 0 1px 1px color-mix(in srgb, white 42%, transparent),
+    inset 0 -1px 1.5px color-mix(in srgb, black 24%, transparent),
+    0 1px 3px color-mix(in srgb, black 22%, transparent);
+}
+
 /* Shared chat comment highlights matching the commenter's participant color (or theme primary). */
 ::highlight(m3-comment-primary) {
   background-color: color-mix(in srgb, var(--primary) 22%, transparent);
@@ -3289,58 +3316,86 @@ code {
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-0) {
-  background-color: color-mix(in srgb, #0284c7 22%, transparent);
+  background-color: color-mix(in srgb, #64748b 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #0284c7 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #64748b 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-1) {
-  background-color: color-mix(in srgb, #059669 22%, transparent);
+  background-color: color-mix(in srgb, #ef4444 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #059669 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #ef4444 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-2) {
-  background-color: color-mix(in srgb, #d97706 22%, transparent);
+  background-color: color-mix(in srgb, #f97316 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #d97706 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #f97316 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-3) {
-  background-color: color-mix(in srgb, #7c3aed 22%, transparent);
+  background-color: color-mix(in srgb, #eab308 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #7c3aed 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #eab308 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-4) {
-  background-color: color-mix(in srgb, #e11d48 22%, transparent);
+  background-color: color-mix(in srgb, #84cc16 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #e11d48 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #84cc16 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-5) {
-  background-color: color-mix(in srgb, #0d9488 22%, transparent);
+  background-color: color-mix(in srgb, #10b981 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #0d9488 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #10b981 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-6) {
-  background-color: color-mix(in srgb, #ea580c 22%, transparent);
+  background-color: color-mix(in srgb, #14b8a6 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #ea580c 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #14b8a6 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
 ::highlight(m3-comment-7) {
-  background-color: color-mix(in srgb, #4f46e5 22%, transparent);
+  background-color: color-mix(in srgb, #0ea5e9 22%, transparent);
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, #4f46e5 58%, transparent);
+  text-decoration-color: color-mix(in srgb, #0ea5e9 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-8) {
+  background-color: color-mix(in srgb, #3b82f6 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #3b82f6 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-9) {
+  background-color: color-mix(in srgb, #6366f1 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #6366f1 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-10) {
+  background-color: color-mix(in srgb, #a855f7 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #a855f7 58%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+}
+::highlight(m3-comment-11) {
+  background-color: color-mix(in srgb, #ec4899 22%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #ec4899 58%, transparent);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 2px;
 }
@@ -3349,28 +3404,40 @@ code {
   background-color: color-mix(in srgb, var(--primary) 46%, transparent);
 }
 ::highlight(m3-comment-focus-0) {
-  background-color: color-mix(in srgb, #0284c7 46%, transparent);
+  background-color: color-mix(in srgb, #64748b 46%, transparent);
 }
 ::highlight(m3-comment-focus-1) {
-  background-color: color-mix(in srgb, #059669 46%, transparent);
+  background-color: color-mix(in srgb, #ef4444 46%, transparent);
 }
 ::highlight(m3-comment-focus-2) {
-  background-color: color-mix(in srgb, #d97706 46%, transparent);
+  background-color: color-mix(in srgb, #f97316 46%, transparent);
 }
 ::highlight(m3-comment-focus-3) {
-  background-color: color-mix(in srgb, #7c3aed 46%, transparent);
+  background-color: color-mix(in srgb, #eab308 46%, transparent);
 }
 ::highlight(m3-comment-focus-4) {
-  background-color: color-mix(in srgb, #e11d48 46%, transparent);
+  background-color: color-mix(in srgb, #84cc16 46%, transparent);
 }
 ::highlight(m3-comment-focus-5) {
-  background-color: color-mix(in srgb, #0d9488 46%, transparent);
+  background-color: color-mix(in srgb, #10b981 46%, transparent);
 }
 ::highlight(m3-comment-focus-6) {
-  background-color: color-mix(in srgb, #ea580c 46%, transparent);
+  background-color: color-mix(in srgb, #14b8a6 46%, transparent);
 }
 ::highlight(m3-comment-focus-7) {
-  background-color: color-mix(in srgb, #4f46e5 46%, transparent);
+  background-color: color-mix(in srgb, #0ea5e9 46%, transparent);
+}
+::highlight(m3-comment-focus-8) {
+  background-color: color-mix(in srgb, #3b82f6 46%, transparent);
+}
+::highlight(m3-comment-focus-9) {
+  background-color: color-mix(in srgb, #6366f1 46%, transparent);
+}
+::highlight(m3-comment-focus-10) {
+  background-color: color-mix(in srgb, #a855f7 46%, transparent);
+}
+::highlight(m3-comment-focus-11) {
+  background-color: color-mix(in srgb, #ec4899 46%, transparent);
 }
 
 @keyframes m3-comment-jump-flash {
