@@ -27,8 +27,7 @@ import { useGT } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
-  MessageSquarePlusIcon,
-  MessageSquareTextIcon,
+  MessagesSquare,
   PencilIcon,
   ShareIcon,
   UnlockIcon,
@@ -1325,7 +1324,7 @@ function Conversation({ room, chat, env, run }: Actions & { room: RoomEntry; cha
             }
             label={gt`New side chat`}
           >
-            <MessageSquarePlusIcon aria-hidden className="size-4" />
+            <MessagesSquare aria-hidden className="size-4" />
           </SharedTooltipTrigger>
           <PopoverPopup align="end" className="w-80">
             <div className="space-y-2.5 text-xs">
