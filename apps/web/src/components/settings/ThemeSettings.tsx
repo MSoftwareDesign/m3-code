@@ -24,8 +24,10 @@ import {
   type ThemeHalves,
   T3_CHAT_THEME,
   EMBER_THEME,
+  ESPRESSO_GOLD_THEME,
   GROVE_THEME,
   IRIS_THEME,
+  NARENJ_THEME,
   OCEAN_THEME,
 } from "../../themePalette";
 import {
@@ -61,6 +63,8 @@ const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
   OCEAN_THEME,
   EMBER_THEME,
   IRIS_THEME,
+  NARENJ_THEME,
+  ESPRESSO_GOLD_THEME,
 ];
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {

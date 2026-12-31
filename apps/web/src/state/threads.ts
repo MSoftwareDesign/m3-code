@@ -22,6 +22,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../connection/catalog";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
@@ -42,6 +43,10 @@ export const threadEnvironment = createThreadEnvironmentAtoms(
 );
 const environmentThreads = createEnvironmentThreadStateAtoms(connectionAtomRuntime);
 export const environmentThreadStateAtom = environmentThreads.stateAtom;
+export function refreshEnvironmentThread(environmentId: EnvironmentId, threadId: ThreadId): void {
+  environmentThreads.refresh(appAtomRegistry, environmentId, threadId);
+  appAtomRegistry.refresh(environmentShell.stateAtom(environmentId));
+}
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );

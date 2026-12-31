@@ -22,60 +22,63 @@ export function M3FeaturesDirectorySection() {
     readonly onClick?: () => void;
   }> = [
     {
-      title: gt`Keep Mac awake (caffeinate)`,
-      description: gt`Prevents idle sleep while agents are working. Toggle directly in the composer bar or in Maintenance settings.`,
-      actionLabel: gt`Settings`,
-      to: "/settings/maintenance",
-    },
-    {
-      title: gt`Browser-style chat tabs, pop-outs & side chats`,
-      description: gt`Switch active chats in a tab bar (⌘1–9, ⌘⇧[ / ], ⌘T, ⌘W), drag a tab out to pop it into its own window, and use /side for split or pop-out side chats.`,
+      title: gt`Peek tabs, permanent tabs, pop-outs & side chats`,
+      description: gt`Single-click any chat to peek in a temporary italic tab without cluttering your tab bar; double-click (or start typing) to keep it open permanently. Drag tabs out to pop into windows (⌘1–9, ⌘T, ⌘W), and use /side for split or pop-out side chats that dock back to their parent conversation.`,
       actionLabel: gt`Chat settings`,
       to: "/settings/chat",
     },
     {
-      title: gt`Live 24 fps Screen view & SnapShot`,
-      description: gt`Smooth live Mac window preview during GUI tasks, plus double-Shift SnapShot screen capture.`,
-      actionLabel: gt`SnapShot`,
-      to: "/settings/snap-shot",
+      title: gt`Encrypted Private Chats (AES-256-GCM + Touch ID)`,
+      description: gt`Click the Lock icon in any chat header (even before message #1) to keep a chat local-only or encrypt its entire history on disk with a password and optional macOS Touch ID unlock.`,
+      actionLabel: gt`Security`,
+      to: "/settings/general",
     },
     {
-      title: gt`Unified Local AI (LM Studio)`,
-      description: gt`Download and run Qwen, Gemma, and other local models with 1-click RAM-safe context sizing, background server auto-start, and 30m idle unload.`,
-      actionLabel: gt`Local AI`,
+      title: gt`Shared chats & projects via Google Drive`,
+      description: gt`Share individual chats or whole folders by email or link, connect multiple Google accounts, toggle People mode in the composer to message collaborators directly without AI, highlight text for author-colored comments, and customize your participant color.`,
+      actionLabel: gt`Connections`,
+      to: "/settings/connections",
+    },
+    {
+      title: gt`Sidebar folders, hover-to-rename & search auto-reveal`,
+      description: gt`Hover any project, chat, or side-chat icon to morph it into a rename pencil. Drag folders and chats to reorder, multi-select across folders, and click any search result to expand its folder and scroll directly to it.`,
+      actionLabel: gt`Sidebar`,
+      to: "/settings/appearance",
+    },
+    {
+      title: gt`Archived & 30-day Recently deleted`,
+      description: gt`Archive keeps chats safe out of your sidebar forever; Delete moves them to 30-day Recently deleted with instant Undo, Restore, per-project Delete all, and Empty trash.`,
+      actionLabel: gt`Archived`,
+      to: "/settings/archived",
+    },
+    {
+      title: gt`Unified Local AI (LM Studio) & multi-account failover`,
+      description: gt`Download and run Qwen, Gemma, and other local models with RAM-safe context sizing and idle auto-unload, or connect multiple cloud accounts with automatic usage-limit failover.`,
+      actionLabel: gt`Providers`,
       to: "/settings/providers",
       hash: "lm-studio-setup",
     },
     {
-      title: gt`Multi-account AI & smart limit failover`,
-      description: gt`Connect multiple accounts per provider with custom color badges, and automatically switch providers mid-task if one hits its usage limit.`,
-      actionLabel: gt`Threads`,
-      to: "/settings/threads",
+      title: gt`Keep Mac awake (caffeinate), Live Screen & SnapShot`,
+      description: gt`Toggle the coffee mug in the composer bar to prevent idle sleep during long runs, watch 24 fps live Mac tasks, and press Shift ×2 for SnapShot capture.`,
+      actionLabel: gt`SnapShot`,
+      to: "/settings/snap-shot",
     },
     {
       title: gt`Seamless chat import`,
-      description: gt`Import local Codex & Claude Code sessions instantly, or drop in ChatGPT, Claude, and Google Gemini exports whenever your download email arrives.`,
+      description: gt`Import local Codex & Claude Code sessions instantly, or bring in ChatGPT, Claude, and Google Gemini exports with automatic cleanup of export formatting.`,
       actionLabel: gt`Import chats`,
       to: "/settings/general",
       hash: "m3-import-chats",
     },
     {
-      title: gt`30-day Recently deleted & sidebar sorting`,
-      description: gt`Deleted chats and side chats stay recoverable for 30 days with Undo and Restore, alongside manual sidebar drag-reordering and A–Z / Z–A sorting.`,
-      actionLabel: gt`Archived`,
-      to: "/settings/archived",
-    },
-    {
-      title: gt`Completion chimes, liquid-glass themes & diffs`,
-      description: gt`Choose custom notification sounds (Glass, Ping, Chime, Subtle), theme-matched side-chat accents, and blue/orange diff styling.`,
-      actionLabel: gt`Appearance`,
-      to: "/settings/appearance",
-    },
-    {
-      title: gt`Voice, built-in Browser preview & Scheduled tasks`,
-      description: gt`Dictate prompts or read replies aloud, automate shared preview tabs, and schedule recurring or one-time agent runs.`,
-      actionLabel: gt`Scheduled tasks`,
-      to: "/settings/scheduled-tasks",
+      title: gt`When in doubt, ask your agent`,
+      description: gt`Not sure where a setting lives or how a shortcut works? Ask any AI agent right inside M3 Code — it can walk you through features, shortcuts, and setup steps anytime.`,
+      actionLabel: gt`Open tutorial`,
+      onClick: () => {
+        void closeAppModal();
+        openM3SetupTutorial();
+      },
     },
   ];
 

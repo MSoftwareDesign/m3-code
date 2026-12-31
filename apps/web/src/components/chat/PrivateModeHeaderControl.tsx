@@ -195,6 +195,18 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
     }
   };
 
+  const handleEnablePrivateAndConfigureVault = async () => {
+    if (isDisabled) return;
+    setSubmitting(true);
+    try {
+      await onTogglePrivate(true);
+      setConfiguringVault(true);
+      setConfirmingPurge(false);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const triggerButton = isPrivate ? (
     <Button
       type="button"
@@ -203,14 +215,16 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
       disabled={isDisabled}
       data-testid="private-mode-header-trigger"
       data-private-mode-active="true"
-      aria-label={gt`Private Mode is On`}
+      aria-label={isVaultUnlocked ? gt`Private · Locked` : gt`Private Mode is On`}
       className={cn(
         "no-drag h-7 shrink-0 gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
         "border-primary/45 bg-primary/14 text-foreground hover:bg-primary/22",
       )}
     >
       <LockIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
-      <span className="hidden sm:inline">{gt`Private · Local-only`}</span>
+      <span className="hidden sm:inline">
+        {isVaultUnlocked ? gt`Private · Vault` : gt`Private · Local-only`}
+      </span>
       <span className="sm:hidden">{gt`Private`}</span>
     </Button>
   ) : (
@@ -221,7 +235,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
       disabled={isDisabled}
       data-testid="private-mode-header-trigger"
       data-private-mode-active="false"
-      aria-label={gt`Lock chat to Private Mode`}
+      aria-label={gt`Private Chat`}
       className="no-drag size-[var(--workspace-titlebar-control-size)] shrink-0 text-muted-foreground hover:text-foreground"
     >
       <UnlockIcon aria-hidden className="size-4" />
@@ -232,7 +246,13 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
     <Popover open={open} onOpenChange={handleOpenChange}>
       <SharedTooltipTrigger
         render={<PopoverTrigger render={triggerButton} />}
-        label={isPrivate ? gt`Private Mode · Local-only` : gt`Private Mode (Off)`}
+        label={
+          isPrivate
+            ? isVaultUnlocked
+              ? gt`Private Chat · Password / Touch ID enabled`
+              : gt`Private Chat · Local-only`
+            : gt`Private Chat (Off)`
+        }
       />
       <PopoverPopup
         align="end"
@@ -243,31 +263,29 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
         {!isPrivate ? (
           <div className="space-y-3">
             <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-[#D25E28]/35 bg-[#D25E28]/14 text-[#D25E28]">
-                <LockIcon aria-hidden className="size-4" />
+              <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/14 text-primary">
+                <ShieldCheckIcon aria-hidden className="size-4" />
               </span>
               <div className="min-w-0">
-                <h3 className="text-sm font-semibold text-foreground">
-                  {gt`Lock this chat to Private Mode?`}
-                </h3>
+                <h3 className="text-sm font-semibold text-foreground">{gt`Private Chat`}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {gt`Enforced on the local M3 server for this conversation.`}
+                  {gt`Keep this conversation strictly on your Mac, with optional Password / Touch ID encryption.`}
                 </p>
               </div>
             </div>
 
             <ul className="space-y-2 rounded-xl border border-border/60 bg-background/50 p-2.5 text-xs text-muted-foreground">
               <li className="flex items-start gap-2">
-                <CpuIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[#D25E28]" />
+                <CpuIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-primary" />
                 <span>
                   <strong className="font-medium text-foreground">
                     {gt`Local LM Studio models only.`}
                   </strong>{" "}
-                  {gt`Cloud models are hard-blocked before any prompt leaves your Mac.`}
+                  {gt`Cloud models are blocked before any prompt leaves your Mac.`}
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <EyeOffIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-[#D25E28]" />
+                <EyeOffIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-primary" />
                 <span>
                   <strong className="font-medium text-foreground">
                     {gt`Isolated from cloud agents.`}
@@ -277,16 +295,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
               </li>
             </ul>
 
-            <div className="flex items-center justify-end gap-2 pt-0.5">
-              <Button
-                type="button"
-                size="xs"
-                variant="ghost"
-                disabled={isDisabled}
-                onClick={() => handleOpenChange(false)}
-              >
-                {gt`Cancel`}
-              </Button>
+            <div className="flex flex-col gap-1.5 pt-0.5">
               <Button
                 type="button"
                 size="xs"
@@ -294,34 +303,48 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                 disabled={isDisabled}
                 data-testid="private-mode-confirm-lock"
                 onClick={() => void handleConfirmToggle(true)}
-                className="rounded-full bg-[#D25E28] px-3 text-white hover:bg-[#b8501f]"
+                className="w-full justify-center gap-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90"
               >
-                <LockIcon aria-hidden className="size-3" />
-                {gt`Lock to Private Mode`}
+                <ShieldCheckIcon aria-hidden className="size-3.5" />
+                {gt`Turn On Private Mode`}
               </Button>
+              {threadId ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={isDisabled}
+                  data-testid="private-mode-confirm-lock-vault"
+                  onClick={() => void handleEnablePrivateAndConfigureVault()}
+                  className="w-full justify-center gap-1.5 rounded-xl"
+                >
+                  <KeyRoundIcon aria-hidden className="size-3.5 text-primary" />
+                  {gt`Turn On + Add Password / Touch ID…`}
+                </Button>
+              ) : null}
             </div>
           </div>
         ) : (
           <div className="space-y-3">
             <div className="flex items-start gap-2.5">
-              <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-[#D25E28]/40 bg-[#D25E28]/16 text-[#D25E28]">
+              <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/16 text-primary">
                 <ShieldCheckIcon aria-hidden className="size-4" />
               </span>
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold text-foreground">{gt`Private Mode is On`}</h3>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {gt`Only local LM Studio models can run here. Cloud agents and remote handoffs are blocked.`}
+                  {gt`Local LM Studio models only. Cloud agents and remote handoffs are blocked.`}
                 </p>
               </div>
             </div>
 
             {threadId && !confirmingPurge ? (
               isVaultUnlocked ? (
-                <div className="space-y-2 rounded-xl border border-[#D25E28]/35 bg-[#D25E28]/10 p-2.5 text-xs">
+                <div className="space-y-2 rounded-xl border border-primary/35 bg-primary/10 p-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                      <KeyRoundIcon aria-hidden className="size-3.5 text-[#D25E28]" />
-                      {gt`AES-256 Vault (Unlocked)`}
+                      <KeyRoundIcon aria-hidden className="size-3.5 text-primary" />
+                      {gt`Password / Touch ID Lock`}
                     </span>
                     <Button
                       type="button"
@@ -329,14 +352,14 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                       disabled={isDisabled}
                       data-testid="vault-relock-now-btn"
                       onClick={() => void handleRelockNow()}
-                      className="rounded-full bg-[#D25E28] px-2.5 text-white hover:bg-[#b8501f]"
+                      className="rounded-full bg-primary px-2.5 text-primary-foreground hover:bg-primary/90"
                     >
                       <LockIcon aria-hidden className="size-3" />
-                      {gt`Lock now`}
+                      {gt`Lock Now`}
                     </Button>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
-                    <span>{gt`Re-encrypts automatically when you quit M3.`}</span>
+                    <span>{gt`Auto-locks when you quit M3.`}</span>
                     <button
                       type="button"
                       disabled={isDisabled}
@@ -464,7 +487,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                           size="xs"
                           disabled={isDisabled || vaultPassword.length < 4}
                           data-testid="vault-setup-confirm-btn"
-                          className="rounded-full bg-[#D25E28] px-2.5 text-white hover:bg-[#b8501f]"
+                          className="rounded-full bg-primary px-2.5 text-primary-foreground hover:bg-primary/90"
                         >
                           <LockIcon aria-hidden className="size-3" />
                           {gt`Encrypt & Lock`}
@@ -482,8 +505,8 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                     onClick={() => setConfiguringVault(true)}
                     className="w-full justify-start gap-1.5 rounded-xl"
                   >
-                    <KeyRoundIcon aria-hidden className="size-3.5 text-[#D25E28]" />
-                    {gt`Encrypt with Password / Touch ID…`}
+                    <KeyRoundIcon aria-hidden className="size-3.5 text-primary" />
+                    {gt`Add Password / Touch ID Lock…`}
                   </Button>
                 )
               ) : null
@@ -518,7 +541,7 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                 </div>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5">
                 {onPermanentDelete ? (
                   <Button
                     type="button"
@@ -538,13 +561,13 @@ export const PrivateModeHeaderControl = memo(function PrivateModeHeaderControl({
                 <Button
                   type="button"
                   size="xs"
-                  variant="outline"
+                  variant="ghost"
                   disabled={isDisabled}
                   data-testid="private-mode-confirm-unlock"
                   onClick={() => void handleConfirmToggle(false)}
+                  className="text-muted-foreground hover:text-foreground"
                 >
-                  <UnlockIcon aria-hidden className="size-3" />
-                  {gt`Unlock`}
+                  {gt`Turn Off Private Mode`}
                 </Button>
               </div>
             )}

@@ -221,11 +221,12 @@ export const DEFAULT_SPECIAL_FOLDER_PLACEMENT: {
   readonly archive: SpecialArchivePlacement;
 } = { instant: "bottom", archive: "bottom" };
 
-const CHATGPT_ARCHIVE_PATH_PATTERN = /(?:^|[\\/])chatgpt[\s_-]*archive(?:$|[\\/])/i;
+const CHATGPT_ARCHIVE_PATH_PATTERN =
+  /(?:^|[\\/])(?:chatgpt|claude|gemini)[\s_-]*archive(?:$|[\\/])/i;
 
 /**
- * Robustly detects a ChatGPT Archive project even after the user renames it, by matching
- * either its workspace path (standard for imported archives) or its display name.
+ * Robustly detects an imported chat archive project (ChatGPT, Claude, or Gemini Archive)
+ * even after the user renames it, by matching its workspace path or display name.
  */
 export function isChatGptArchiveProject(
   group: {
@@ -245,9 +246,14 @@ export function isChatGptArchiveProject(
     }
   }
   const normalizedLabel = (label ?? group.displayName).trim().toLowerCase();
+  const normalizedName = group.displayName.trim().toLowerCase();
   return (
     normalizedLabel === "chatgpt archive" ||
-    group.displayName.trim().toLowerCase() === "chatgpt archive"
+    normalizedName === "chatgpt archive" ||
+    normalizedLabel === "claude archive" ||
+    normalizedName === "claude archive" ||
+    normalizedLabel === "gemini archive" ||
+    normalizedName === "gemini archive"
   );
 }
 

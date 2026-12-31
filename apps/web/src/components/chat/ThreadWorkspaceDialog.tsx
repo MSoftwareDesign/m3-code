@@ -38,6 +38,11 @@ import {
 } from "../ui/dialog";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Radio, RadioGroup } from "../ui/radio-group";
+import {
+  FOLDER_ORDER_STORAGE_KEY,
+  isChatGptArchiveProject,
+  isNoProjectScratch,
+} from "../sidebar/sidebarFolderOrder";
 import { toastManager } from "../ui/toast";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 
@@ -117,16 +122,51 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const query = foldSearchText(search.trim());
-  const projects = useProjects().filter(
-    (project) =>
-      project.environmentId === thread.environmentId &&
-      !project.archivedAt &&
-      !project.isScratch &&
-      (project.id !== shell?.projectId || shell.worktreePath !== null) &&
-      (query === "" ||
-        foldSearchText(project.title).includes(query) ||
-        foldSearchText(project.workspaceRoot).includes(query)),
-  );
+  const savedOrder = (() => {
+    try {
+      const raw = window.localStorage.getItem(FOLDER_ORDER_STORAGE_KEY);
+      if (!raw) return [] as string[];
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed)
+        ? parsed.filter((item): item is string => typeof item === "string")
+        : [];
+    } catch {
+      return [] as string[];
+    }
+  })();
+  const orderRank = new Map(savedOrder.map((key, idx) => [key, idx] as const));
+  const projects = useProjects()
+    .filter(
+      (project) =>
+        project.environmentId === thread.environmentId &&
+        !project.archivedAt &&
+        !isNoProjectScratch({ isScratch: project.isScratch, displayName: project.title }) &&
+        (project.id !== shell?.projectId || shell.worktreePath !== null) &&
+        (query === "" ||
+          foldSearchText(project.title).includes(query) ||
+          foldSearchText(project.workspaceRoot).includes(query)),
+    )
+    .toSorted((a, b) => {
+      const aArchive = isChatGptArchiveProject({
+        displayName: a.title,
+        workspaceRoot: a.workspaceRoot,
+      });
+      const bArchive = isChatGptArchiveProject({
+        displayName: b.title,
+        workspaceRoot: b.workspaceRoot,
+      });
+      if (aArchive !== bArchive) return aArchive ? 1 : -1;
+      const aRank =
+        orderRank.get(`${a.environmentId}:${a.id}`) ??
+        orderRank.get(a.id) ??
+        Number.MAX_SAFE_INTEGER;
+      const bRank =
+        orderRank.get(`${b.environmentId}:${b.id}`) ??
+        orderRank.get(b.id) ??
+        Number.MAX_SAFE_INTEGER;
+      if (aRank !== bRank) return aRank - bRank;
+      return a.title.localeCompare(b.title, undefined, { numeric: true });
+    });
   const move = useAtomCommand(projectEnvironment.moveThreadWorkspace, { reportFailure: false });
   const [selection, setSelection] = useState<ProjectId | "scratch" | null>(
     request.projectId ?? null,
@@ -134,7 +174,9 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const source = shell?.worktreePath ?? current?.workspaceRoot;
-  const showScratch = query === "" && !current?.isScratch;
+  const showScratch =
+    query === "" &&
+    !isNoProjectScratch({ isScratch: current?.isScratch, displayName: current?.title ?? "" });
   const selectedProject = projects.find((project) => project.id === selection);
   const changesProject = selection !== shell?.projectId;
   const destination = useThreadShellsForProjectRefs(
@@ -260,6 +302,14 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
                 onValueChange={(value) => setSelection(value as ProjectId | "scratch")}
                 disabled={pending}
               >
+                {showScratch ? (
+                  <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
+                    <Radio value="scratch" />
+                    <span className="text-sm font-medium">
+                      <T>No project</T>
+                    </span>
+                  </label>
+                ) : null}
                 {projects.map((project) => (
                   <label
                     key={project.id}
@@ -279,14 +329,6 @@ function ThreadWorkspaceDialog({ request }: { readonly request: ThreadWorkspaceD
                     </span>
                   </label>
                 ))}
-                {showScratch ? (
-                  <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
-                    <Radio value="scratch" />
-                    <span className="text-sm font-medium">
-                      <T>No project</T>
-                    </span>
-                  </label>
-                ) : null}
               </RadioGroup>
             ) : null}
             {mode === "project" && projects.length === 0 && !showScratch ? (

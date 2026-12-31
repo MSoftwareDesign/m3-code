@@ -336,7 +336,11 @@ import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
-import { environmentThreadDetails, threadEnvironment } from "../state/threads";
+import {
+  environmentThreadDetails,
+  refreshEnvironmentThread,
+  threadEnvironment,
+} from "../state/threads";
 import {
   resolveProviderSkillsForCwd,
   resolveProvidersForCwd,
@@ -4301,11 +4305,10 @@ export default function ChatView(props: ChatViewProps) {
                           onPermanentDelete={handlePermanentDeletePrivateThreadStable}
                           onVaultStateChanged={() => {
                             if (!activeThreadRef) return;
-                            void navigate({
-                              to: "/$environmentId/$threadId",
-                              params: buildThreadRouteParams(activeThreadRef),
-                              replace: true,
-                            });
+                            refreshEnvironmentThread(
+                              activeThreadRef.environmentId,
+                              activeThreadRef.threadId,
+                            );
                           }}
                         />
                       ) : null}
@@ -4537,7 +4540,11 @@ export default function ChatView(props: ChatViewProps) {
                 <LockedThreadVaultScreen
                   threadId={activeThread.id}
                   onUnlocked={() => {
-                    window.location.reload();
+                    if (!activeThreadRef) return;
+                    refreshEnvironmentThread(
+                      activeThreadRef.environmentId,
+                      activeThreadRef.threadId,
+                    );
                   }}
                 />
               ) : (

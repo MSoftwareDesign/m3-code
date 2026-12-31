@@ -369,6 +369,7 @@ import {
   FOLDER_THREAD_SORT_SCHEMA,
   FOLDER_THREAD_SORT_STORAGE_KEY,
   isChatGptArchiveProject,
+  isNoProjectScratch,
   orderFolderThreads,
   orderFoldersWithPinnedScratch,
   reorderKeysByPlacement,
@@ -2260,6 +2261,35 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (folder.collapsed || needsShowAll) {
           expandProjectFolder(folder.group, needsShowAll);
         }
+        if (isChatGptArchiveProject(folder.group, folder.label)) {
+          let matchedArchiveFolderId: string | null = null;
+          let matchedSubfolderId: string | null = null;
+          for (const archiveFolder of ARCHIVE_FOLDERS) {
+            if (archiveFolder.threadIds?.includes(thread.id)) {
+              matchedArchiveFolderId = archiveFolder.id;
+              break;
+            }
+            if (archiveFolder.subfolders) {
+              for (const sub of archiveFolder.subfolders) {
+                if (sub.threadIds.includes(thread.id)) {
+                  matchedArchiveFolderId = archiveFolder.id;
+                  matchedSubfolderId = sub.id;
+                  break;
+                }
+              }
+              if (matchedArchiveFolderId) break;
+            }
+          }
+          setArchiveExpandedById((current) => ({
+            ...current,
+            ...(matchedArchiveFolderId
+              ? {
+                  [matchedArchiveFolderId]: true,
+                  ...(matchedSubfolderId ? { [matchedSubfolderId]: true } : {}),
+                }
+              : { "m3:archive:other": true }),
+          }));
+        }
       }
     }
     if (settledThreadKeys.has(key) && !settledShelfExpanded) {
@@ -3616,18 +3646,45 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         timestampFormat,
         selectedThreads[0]!.environmentId,
       );
-      const destinations = projects.filter(
-        (p) =>
-          !p.archivedAt &&
-          !p.isScratch &&
-          selectedThreads.every(
+      const sidebarProjectRank = new Map<string, number>();
+      if (projectFolders) {
+        projectFolders.forEach((folder, idx) => {
+          for (const member of folder.group.memberProjects) {
+            sidebarProjectRank.set(`${member.environmentId}:${member.id}`, idx);
+          }
+        });
+      }
+      const seenNoProject = { added: false };
+      const destinations = projects
+        .filter((p) => {
+          if (p.archivedAt) return false;
+          const isScratchLike = isNoProjectScratch({
+            isScratch: p.isScratch,
+            displayName: p.title,
+          });
+          if (isScratchLike) {
+            if (seenNoProject.added) return false;
+            seenNoProject.added = true;
+          }
+          return selectedThreads.every(
             (t) =>
               t.environmentId === p.environmentId &&
               t.projectId !== p.id &&
               threadRuntimeCanArchive(t.runtime) &&
               canMoveThreadWorkspace(t),
-          ),
-      );
+          );
+        })
+        .toSorted((a, b) => {
+          const aScratch = isNoProjectScratch({ isScratch: a.isScratch, displayName: a.title });
+          const bScratch = isNoProjectScratch({ isScratch: b.isScratch, displayName: b.title });
+          if (aScratch !== bScratch) return aScratch ? -1 : 1;
+          const aRank =
+            sidebarProjectRank.get(`${a.environmentId}:${a.id}`) ?? Number.MAX_SAFE_INTEGER;
+          const bRank =
+            sidebarProjectRank.get(`${b.environmentId}:${b.id}`) ?? Number.MAX_SAFE_INTEGER;
+          if (aRank !== bRank) return aRank - bRank;
+          return a.title.localeCompare(b.title, undefined, { numeric: true });
+        });
       const groups = joinableGroups(selectedThreads);
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
@@ -5596,9 +5653,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 depth: 1 | 2,
                               ) => {
                                 const showAllLeaf = archiveShowAllKeys.has(listId);
-                                const visibleLeaf = showAllLeaf
+                                const baseSlice = showAllLeaf
                                   ? leafThreads
                                   : leafThreads.slice(0, ARCHIVE_PREVIEW_COUNT);
+                                const tailSlice = showAllLeaf
+                                  ? EMPTY_THREADS
+                                  : leafThreads.slice(ARCHIVE_PREVIEW_COUNT);
+                                const pinnedActiveInTail = tailSlice.filter(
+                                  (thread) => threadShellKey(thread) === routeRowThreadKey,
+                                );
+                                const visibleLeaf =
+                                  pinnedActiveInTail.length > 0
+                                    ? [...baseSlice, ...pinnedActiveInTail]
+                                    : baseSlice;
                                 const hiddenCount = leafThreads.length - visibleLeaf.length;
                                 items.push(
                                   <li key={`archive-list:${listId}`} className="list-none">

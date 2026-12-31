@@ -15,6 +15,13 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useThreadActions } from "../../hooks/useThreadActions";
+import {
+  formatTrashRemaining,
+  removeThreadFromTrash,
+  restoreThreadFromTrash,
+  useAllTrashedThreads,
+  type TrashedThreadEntry,
+} from "../chat/sideChatTrashStore";
 import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { useRooms, archiveShared, invites, roomSideChats } from "../rooms/rooms";
@@ -94,7 +101,9 @@ export function ArchivedThreadsPanel() {
   const gt = useGT();
   const m = useMessages();
   const { scope, groups: projectGroups, environments } = useSettingsScope();
-  const { unarchiveThread, confirmAndDeleteThread } = useThreadActions();
+  const { unarchiveThread, confirmAndDeleteThread, deleteThread } = useThreadActions();
+  const trashedEntries = useAllTrashedThreads();
+  const [bulkBusy, setBulkBusy] = useState(false);
   const pendingActionsRef = useRef(new Set<string>());
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const {
@@ -367,21 +376,208 @@ export function ArchivedThreadsPanel() {
         : [];
     });
   });
+  const filteredTrash = trashedEntries.filter(
+    (entry) =>
+      scope.environmentIds.includes(entry.environmentId) && (search === "" || matches(entry.title)),
+  );
+  const totalArchivedThreads = results.reduce((sum, g) => sum + g.threads.length, 0);
+  const totalDeletableCount = totalArchivedThreads + filteredTrash.length;
+
+  const deleteThreadsConfirmed = async (
+    targets: ReadonlyArray<{
+      readonly environmentId: (typeof results)[number]["threads"][number]["environmentId"];
+      readonly id: (typeof results)[number]["threads"][number]["id"];
+    }>,
+    message: string,
+  ) => {
+    const api = readLocalApi();
+    if (!api || targets.length === 0 || bulkBusy) return;
+    const confirmed = await settlePromise(() =>
+      api.dialogs.confirm(message, { variant: "destructive" }),
+    );
+    if (confirmed._tag === "Failure" || !confirmed.value) return;
+    setBulkBusy(true);
+    try {
+      for (const target of targets) {
+        await deleteThread(scopeThreadRef(target.environmentId, target.id));
+      }
+      refreshArchivedThreads();
+      toastManager.add({
+        type: "success",
+        title: gt`Deleted ${{ count: targets.length }} chats`,
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const permanentlyDeleteTrashEntries = async (
+    entries: readonly TrashedThreadEntry[],
+    confirmMessage?: string,
+  ) => {
+    if (entries.length === 0 || bulkBusy) return;
+    if (confirmMessage) {
+      const api = readLocalApi();
+      if (!api) return;
+      const confirmed = await settlePromise(() =>
+        api.dialogs.confirm(confirmMessage, { variant: "destructive" }),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const entry of entries) {
+        const res = await deleteThread(scopeThreadRef(entry.environmentId, entry.threadId));
+        if (res._tag === "Success") {
+          removeThreadFromTrash(entry.environmentId, entry.threadId);
+        }
+      }
+      toastManager.add({
+        type: "success",
+        title:
+          entries.length === 1
+            ? gt`Permanently deleted chat`
+            : gt`Permanently deleted ${{ count: entries.length }} chats`,
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleGlobalDeleteAll = async () => {
+    const api = readLocalApi();
+    if (!api || totalDeletableCount === 0 || bulkBusy) return;
+    const confirmed = await settlePromise(() =>
+      api.dialogs.confirm(
+        gt`Permanently delete all ${{ count: totalDeletableCount }} archived and recently deleted chats? This cannot be undone.`,
+        { variant: "destructive" },
+      ),
+    );
+    if (confirmed._tag === "Failure" || !confirmed.value) return;
+    setBulkBusy(true);
+    try {
+      for (const group of results) {
+        for (const thread of group.threads) {
+          await deleteThread(scopeThreadRef(thread.environmentId, thread.id));
+        }
+      }
+      for (const entry of filteredTrash) {
+        const res = await deleteThread(scopeThreadRef(entry.environmentId, entry.threadId));
+        if (res._tag === "Success") {
+          removeThreadFromTrash(entry.environmentId, entry.threadId);
+        }
+      }
+      refreshArchivedThreads();
+      toastManager.add({
+        type: "success",
+        title: gt`Deleted all archived and recently deleted chats`,
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const empty =
     !archivedShares.length &&
     !results.length &&
     !projects.length &&
+    !filteredTrash.length &&
     !isLoadingArchive &&
     !archiveError;
   return (
     <SettingsPageContainer className={empty ? "min-h-full" : ""}>
-      <Input
-        type="search"
-        aria-label={gt`Search archive`}
-        placeholder={gt`Search archive`}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
+      <div className="flex items-center gap-2">
+        <Input
+          type="search"
+          aria-label={gt`Search archive`}
+          placeholder={gt`Search archive & recently deleted`}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          className="flex-1"
+        />
+        {totalDeletableCount > 0 ? (
+          <Button
+            type="button"
+            variant="destructive-outline"
+            size="sm"
+            disabled={bulkBusy}
+            onClick={() => void handleGlobalDeleteAll()}
+          >
+            <Trash2Icon className="size-3.5" aria-hidden />
+            {gt`Delete all (${{ count: totalDeletableCount }})`}
+          </Button>
+        ) : null}
+      </div>
+      {filteredTrash.length > 0 ? (
+        <SettingsSection
+          title={gt`Recently deleted (${{ count: filteredTrash.length }})`}
+          description={gt`Deleted chats stay recoverable for 30 days before permanent removal.`}
+          icon={<Trash2Icon aria-hidden className="size-4 text-destructive" />}
+          headerAction={
+            <Button
+              type="button"
+              variant="destructive-outline"
+              size="xs"
+              disabled={bulkBusy}
+              onClick={() =>
+                void permanentlyDeleteTrashEntries(
+                  filteredTrash,
+                  gt`Permanently delete all ${{ count: filteredTrash.length }} recently deleted chats? This cannot be undone.`,
+                )
+              }
+            >
+              {gt`Empty trash`}
+            </Button>
+          }
+        >
+          {filteredTrash.map((entry) => (
+            <SettingsRow
+              key={`trash:${entry.environmentId}:${entry.threadId}`}
+              title={entry.title}
+              description={gt`${formatTrashRemaining(entry.expiresAtMs)} left before permanent deletion`}
+              control={
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={bulkBusy}
+                    onClick={() => {
+                      restoreThreadFromTrash(entry.environmentId, entry.threadId);
+                      toastManager.add({
+                        type: "success",
+                        title: gt`Restored "${{ title: entry.title }}"`,
+                      });
+                    }}
+                  >
+                    {gt`Restore`}
+                  </Button>
+                  <SharedTooltipTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="destructive-outline"
+                        size="icon-sm"
+                        aria-label={gt`Permanently delete ${{ title: entry.title }}`}
+                        disabled={bulkBusy}
+                        onClick={() =>
+                          void permanentlyDeleteTrashEntries(
+                            [entry],
+                            gt`Permanently delete "${{ title: entry.title }}"? This cannot be undone.`,
+                          )
+                        }
+                      />
+                    }
+                    label={gt`Delete permanently`}
+                  >
+                    <Trash2Icon className="size-3.5" />
+                  </SharedTooltipTrigger>
+                </div>
+              }
+            />
+          ))}
+        </SettingsSection>
+      ) : null}
       {archivedShares.length ? (
         <SettingsSection title={gt`Shared`}>
           {archivedShares.map((item) => (
@@ -492,6 +688,24 @@ export function ArchivedThreadsPanel() {
             id={index === 0 ? searchableSetting("archive").id : undefined}
             title={title}
             icon={<ProjectFavicon project={project} />}
+            headerAction={
+              projectThreads.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="destructive-outline"
+                  size="xs"
+                  disabled={bulkBusy}
+                  onClick={() =>
+                    void deleteThreadsConfirmed(
+                      projectThreads,
+                      gt`Permanently delete all ${{ count: projectThreads.length }} archived chats in "${{ title }}"? This cannot be undone.`,
+                    )
+                  }
+                >
+                  {gt`Delete all`}
+                </Button>
+              ) : null
+            }
           >
             {Array.from(
               { length: Math.ceil(projectThreads.length / ARCHIVED_ROW_CHUNK_SIZE) },

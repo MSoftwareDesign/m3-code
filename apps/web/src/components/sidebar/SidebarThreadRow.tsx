@@ -1,4 +1,5 @@
 import { SharedBadge } from "../rooms/SharedRooms";
+import { useChatTabsStore } from "../../chatTabsStore";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -1099,19 +1100,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onThreadActivate(threadRef);
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
-    if (
-      !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) ||
-      isRenaming ||
-      event.metaKey ||
-      event.ctrlKey ||
-      event.shiftKey ||
-      event.altKey
-    ) {
+    if (isRenaming || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
     if ((event.target as HTMLElement).closest("button, a, input")) return;
     event.preventDefault();
-    onStartRename(threadRef, thread.title);
+    useChatTabsStore.getState().openTab(threadRef, {
+      title: thread.title,
+      projectTitle: props.projectDisplayName ?? undefined,
+      preview: false,
+    });
+    onThreadActivate(threadRef);
   };
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const fileDropHandlers = onFileDropThreads
@@ -1312,7 +1311,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             width={12}
             height={12}
             data-sidebar-private-lock="true"
-            className="size-3 text-[#D25E28] transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
+            className="size-3 text-sidebar-foreground/80 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
           />
         ) : (
           <MessageSquareIcon
@@ -1336,7 +1335,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         height={12}
         data-sidebar-private-lock="true"
         className={cn(
-          "size-3 shrink-0 text-[#D25E28]",
+          "size-3 shrink-0 text-sidebar-foreground/80",
           variant !== "card" && "-mr-1",
           variant === "card" && titleWraps && "mt-0.5",
         )}
@@ -1899,6 +1898,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           // A dragged row sits at the depth the drop gives it.
           (props.dragInGroup ?? outline) && "ps-5",
           outline && "relative",
+          // Keep the folder tree rail outside the chat row pill so it never crowds the active left bar.
+          inFolder &&
+            !outline &&
+            "relative ps-4 before:pointer-events-none before:absolute before:start-2 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55",
         )}
       >
         {outline && props.dragInGroup !== false ? (
@@ -1945,11 +1948,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
                   : "flex h-8 items-center gap-2.5 px-2.5",
-                // Lines titles up cleanly under the single-icon folder header with a delicate tree rail.
-                outline
-                  ? "ps-3"
-                  : inFolder &&
-                      "ps-6 before:pointer-events-none before:absolute before:start-3 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55",
+                // Lines titles up cleanly inside the indented folder row with room for the active bar.
+                outline ? "ps-3" : inFolder && "ps-3.5",
               )}
               onClick={handleClick}
               onPointerEnter={intentPrefetch.onPointerEnter}
@@ -1987,14 +1987,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               />
             ) : null}
             {inFolder && !outline && jumpHintLabel ? (
-              <span className="pointer-events-none absolute start-1.5 top-1/2 -translate-y-1/2">
+              <span className="inline-flex size-5 shrink-0 items-center justify-center">
                 <JumpHintBadge label={jumpHintLabel} />
               </span>
             ) : null}
             {outline ? projectFavicon : null}
             {draftIndicator}
             {selectionBubble}
-            {threadRenameIcon}
+            {inFolder && !outline && jumpHintLabel ? null : threadRenameIcon}
             {title}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
@@ -2558,6 +2558,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               event.preventDefault();
             }}
             onClick={props.onSelect}
+            onDoubleClick={(event) => {
+              event.preventDefault();
+              useChatTabsStore.getState().openTab(threadRef, {
+                title: thread.title,
+                projectTitle: props.projectDisplayName ?? undefined,
+                preview: false,
+              });
+              props.onSelect();
+            }}
             onContextMenu={(event) => {
               event.preventDefault();
               props.onContextMenu(
@@ -2608,7 +2617,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 <LockIcon
                   aria-hidden
                   data-sidebar-private-lock="true"
-                  className="mr-1 inline-block size-3 shrink-0 align-[-0.125em] text-[#D25E28]"
+                  className="mr-1 inline-block size-3 shrink-0 align-[-0.125em] text-sidebar-foreground/80"
                 />
               ) : null}
               {thread.title}
@@ -2655,7 +2664,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 </span>
               ) : null}
               {isPrivateThread ? (
-                <span className="shrink-0 text-[#D25E28]">
+                <span className="shrink-0 text-sidebar-foreground/80">
                   {props.projectDisplayName || props.isSettled || thread.archivedAt != null
                     ? "· "
                     : ""}

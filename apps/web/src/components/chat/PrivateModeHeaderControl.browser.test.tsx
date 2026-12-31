@@ -14,7 +14,7 @@ describe("PrivateModeHeaderControl", () => {
     await expect.element(trigger).toHaveAttribute("data-private-mode-active", "false");
     await trigger.click();
 
-    await expect.element(screen.getByText("Lock this chat to Private Mode?")).toBeVisible();
+    await expect.element(screen.getByText("Private Chat")).toBeVisible();
     await expect.element(screen.getByText(/Local LM Studio models only/)).toBeVisible();
 
     await screen.getByTestId("private-mode-confirm-lock").click();

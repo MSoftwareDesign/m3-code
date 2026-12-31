@@ -473,6 +473,7 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       }
       active={live}
       shimmer={live}
+      mercury={live}
     />
   );
   const { groupId } = row;
@@ -509,6 +510,7 @@ export function WorkingFallbackFooterRow({ createdAt }: { createdAt: string | nu
       iconName="brain"
       active
       shimmer
+      mercury
     />
   );
 }
@@ -521,6 +523,7 @@ function LiveActivityRow({
   failed = false,
   active = false,
   shimmer = false,
+  mercury = false,
 }: {
   label: ReactNode;
   iconName?: WorkEntryIconName;
@@ -530,13 +533,18 @@ function LiveActivityRow({
   failed?: boolean;
   active?: boolean;
   shimmer?: boolean;
+  mercury?: boolean;
 }) {
   const animated = active && !failed;
-  const showShimmer = animated && shimmer;
+  const showMercury = animated && mercury;
+  const showShimmer = animated && shimmer && !showMercury;
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
-      className="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed"
+      className={cn(
+        "relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden text-sm leading-relaxed",
+        showMercury ? "m3-thinking-mercury-pill rounded-lg px-2.5 py-0.5" : "rounded-md",
+      )}
     >
       <LiveActivityContent
         label={label}
@@ -545,7 +553,7 @@ function LiveActivityRow({
         toolIcon={toolIcon}
         failed={failed}
         announceFailure={failed}
-        active={animated && !shimmer}
+        active={animated && !shimmer && !showMercury}
         iconAnimated={animated}
       />
       {showShimmer ? (

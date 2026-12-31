@@ -60,7 +60,7 @@ export function LockedThreadVaultScreen({
     >
       <div className="w-full max-w-sm space-y-5 rounded-2xl border border-border/80 bg-card/70 p-6 shadow-lg backdrop-blur-md">
         <div className="flex flex-col items-center space-y-2 text-center">
-          <span className="inline-flex size-12 items-center justify-center rounded-2xl border border-[#D25E28]/40 bg-[#D25E28]/15 text-[#D25E28] shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
+          <span className="inline-flex size-12 items-center justify-center rounded-2xl border border-primary/40 bg-primary/15 text-primary shadow-[inset_0_1px_0_rgba(255,255,255,0.18)]">
             <LockIcon aria-hidden className="size-5" />
           </span>
           <h2 className="text-base font-semibold text-foreground">{gt`Encrypted Private Chat`}</h2>
@@ -137,7 +137,7 @@ export function LockedThreadVaultScreen({
         </form>
 
         <div className="flex items-center justify-center gap-1.5 text-2xs text-muted-foreground/80">
-          <ShieldCheckIcon aria-hidden className="size-3 text-[#D25E28]" />
+          <ShieldCheckIcon aria-hidden className="size-3 text-primary" />
           <span>{gt`Key stays in memory only and auto-locks when you quit M3.`}</span>
         </div>
       </div>

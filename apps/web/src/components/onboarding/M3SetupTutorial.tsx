@@ -412,29 +412,59 @@ export function M3SetupTutorialHost() {
         {/* Body */}
         <div ref={bodyRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-7 py-2">
           {step === 0 ? (
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <GlassFeatureTile icon={AppWindowIcon} title="Pop-out windows">
-                Right-click any chat, drag it off the sidebar, or press{" "}
-                <strong className="font-semibold text-foreground">⌘⇧N</strong>.
-              </GlassFeatureTile>
-              <GlassFeatureTile icon={MessageSquarePlusIcon} title="Upgraded side chats">
-                Type <strong className="font-semibold text-foreground">/side</strong> for split view
-                or a pop-out window. Refresh context silently anytime.
-              </GlassFeatureTile>
-              <GlassFeatureTile icon={CoffeeIcon} title="Keep Mac awake (caffeinate)">
-                Toggle right in the composer bar so your Mac never sleeps mid-task during long runs.
-              </GlassFeatureTile>
-              <GlassFeatureTile icon={MonitorIcon} title="Live Screen & SnapShot">
-                Smooth 24 fps preview during Mac tasks, plus{" "}
-                <strong className="font-semibold text-foreground">Shift ×2</strong> SnapShot
-                capture.
-              </GlassFeatureTile>
-              <GlassFeatureTile icon={Trash2Icon} title="30-day Recently deleted">
-                Deleted chats and side chats stay recoverable with Undo and Restore.
-              </GlassFeatureTile>
-              <GlassFeatureTile icon={CpuIcon} title="Smart AI, Local Models & Import">
-                Multi-account failover, unified LM Studio local AI, chat import, and more.
-              </GlassFeatureTile>
+            <div className="space-y-2.5">
+              <p
+                className="rounded-xl border px-3.5 py-2 text-[12px] leading-relaxed text-foreground/80"
+                style={GLASS_TILE_STYLE}
+              >
+                <strong className="font-semibold text-foreground">What is an agent?</strong> An AI
+                assistant that can do more than answer questions — it can read files, run commands,
+                search your history, and work with apps on your Mac.
+              </p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <GlassFeatureTile icon={AppWindowIcon} title="Peek tabs, permanent tabs & pop-outs">
+                  <strong className="font-semibold text-foreground">Single-click</strong> any chat
+                  to peek in a temporary italic tab;{" "}
+                  <strong className="font-semibold text-foreground">double-click</strong> (or start
+                  typing) to keep it open. Drag any tab out to pop it into its own window.
+                </GlassFeatureTile>
+                <GlassFeatureTile icon={MessageSquarePlusIcon} title="Hover-to-rename & side chats">
+                  Hover any folder, chat, or side-chat icon to turn it into a rename pencil. Open{" "}
+                  <strong className="font-semibold text-foreground">side chats</strong> from the
+                  header or <strong className="font-semibold text-foreground">/side</strong>, and
+                  drag them out or dock them back.
+                </GlassFeatureTile>
+                <GlassFeatureTile icon={ShieldCheckIcon} title="Encrypted Private Chats & Touch ID">
+                  Click the header <strong className="font-semibold text-foreground">Lock</strong>{" "}
+                  icon (even before message #1) to keep a chat local-only or seal it on disk with
+                  AES-256-GCM password &amp; macOS Touch ID unlock.
+                </GlassFeatureTile>
+                <GlassFeatureTile icon={SparklesIcon} title="Shared chats via Google Drive">
+                  Click <strong className="font-semibold text-foreground">Share</strong> to
+                  collaborate by email or link. Toggle{" "}
+                  <strong className="font-semibold text-foreground">People</strong> in the composer
+                  to chat directly without AI, or highlight text to leave author-colored comments.
+                </GlassFeatureTile>
+                <GlassFeatureTile icon={Trash2Icon} title="Search auto-reveal & Trash">
+                  Search shows each chat's folder and scrolls straight to it on click. Deleted chats
+                  stay recoverable for 30 days in{" "}
+                  <strong className="font-semibold text-foreground">Settings → Archived</strong>.
+                </GlassFeatureTile>
+                <GlassFeatureTile icon={CoffeeIcon} title="Local AI, Caffeinate & Live Screen">
+                  Run offline models via LM Studio, toggle the coffee mug to keep your Mac awake,
+                  watch 24 fps live Mac tasks, and use{" "}
+                  <strong className="font-semibold text-foreground">Shift ×2</strong> SnapShot.
+                </GlassFeatureTile>
+              </div>
+              <p
+                className="rounded-xl border px-3.5 py-2 text-[12px] text-foreground/80"
+                style={GLASS_TILE_STYLE}
+              >
+                <strong className="font-semibold text-foreground">
+                  Tip — when in doubt, just ask your agent:
+                </strong>{" "}
+                Any agent inside M3 Code can explain shortcuts, settings, or how any feature works.
+              </p>
             </div>
           ) : null}
 
@@ -989,13 +1019,18 @@ export function M3SetupTutorialHost() {
           className="mt-2 flex shrink-0 items-center justify-between gap-4 border-t px-7 py-4"
           style={{ borderColor: "color-mix(in oklab, var(--foreground) 9%, transparent)" }}
         >
-          <button
-            type="button"
-            onClick={() => closeTutorial(true)}
-            className="cursor-pointer text-[13px] font-medium text-foreground/60 transition-colors hover:text-foreground"
-          >
-            Skip tutorial
-          </button>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <button
+              type="button"
+              onClick={() => closeTutorial(true)}
+              className="cursor-pointer text-[13px] font-medium text-foreground/60 transition-colors hover:text-foreground"
+            >
+              Skip tutorial
+            </button>
+            <span className="text-[11px] text-foreground/45">
+              (reopen anytime in Settings → General)
+            </span>
+          </div>
 
           <div className="flex items-center gap-1.5" aria-label="Tutorial steps">
             {STEPS.map((item, idx) => (

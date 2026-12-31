@@ -1006,12 +1006,82 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --stage-night-line: color-mix(in oklch, var(--stage-art-line) 82%, oklch(1 0 0));
   }
 
+  html[data-theme-id="narenj"] {
+    --stage-art-top: oklch(0.76 0.125 50);
+    --stage-art-mid: oklch(0.62 0.155 44);
+    --stage-art-bottom: oklch(0.38 0.095 36);
+    --stage-art-highlight: oklch(0.96 0.028 65);
+    --stage-art-secondary: oklch(0.8 0.12 52);
+    --stage-art-tertiary: oklch(0.68 0.15 35);
+    --stage-art-line: oklch(0.97 0.02 65);
+    --stage-night-top: oklch(0.42 0.08 44);
+    --stage-night-mid: oklch(0.3 0.055 40);
+    --stage-night-bottom: oklch(0.2 0.03 38);
+    --stage-night-highlight: oklch(0.9 0.055 56);
+    --stage-night-secondary: oklch(0.62 0.115 46);
+    --stage-night-tertiary: oklch(0.5 0.11 36);
+    --stage-night-line: oklch(0.92 0.04 58);
+
+    @variant dark {
+      --stage-art-top: oklch(0.56 0.105 46);
+      --stage-art-mid: oklch(0.38 0.075 40);
+      --stage-art-bottom: oklch(0.22 0.032 42);
+      --stage-art-highlight: oklch(0.92 0.04 56);
+      --stage-art-secondary: oklch(0.68 0.125 46);
+      --stage-art-tertiary: oklch(0.58 0.13 38);
+      --stage-art-line: oklch(0.94 0.03 58);
+      --stage-night-top: oklch(0.34 0.055 42);
+      --stage-night-mid: oklch(0.24 0.035 42);
+      --stage-night-bottom: oklch(0.17 0.02 45);
+      --stage-night-highlight: oklch(0.84 0.055 54);
+      --stage-night-secondary: oklch(0.54 0.095 45);
+      --stage-night-tertiary: oklch(0.44 0.085 38);
+      --stage-night-line: oklch(0.88 0.04 56);
+    }
+  }
+
+  html[data-theme-id="espresso-gold"] {
+    --stage-art-top: oklch(0.78 0.105 68);
+    --stage-art-mid: oklch(0.64 0.12 62);
+    --stage-art-bottom: oklch(0.39 0.075 54);
+    --stage-art-highlight: oklch(0.96 0.026 78);
+    --stage-art-secondary: oklch(0.82 0.105 68);
+    --stage-art-tertiary: oklch(0.7 0.115 56);
+    --stage-art-line: oklch(0.97 0.018 76);
+    --stage-night-top: oklch(0.43 0.07 62);
+    --stage-night-mid: oklch(0.3 0.048 56);
+    --stage-night-bottom: oklch(0.2 0.028 50);
+    --stage-night-highlight: oklch(0.91 0.05 72);
+    --stage-night-secondary: oklch(0.64 0.105 64);
+    --stage-night-tertiary: oklch(0.52 0.09 54);
+    --stage-night-line: oklch(0.93 0.035 74);
+
+    @variant dark {
+      --stage-art-top: oklch(0.58 0.095 66);
+      --stage-art-mid: oklch(0.39 0.068 58);
+      --stage-art-bottom: oklch(0.22 0.03 50);
+      --stage-art-highlight: oklch(0.93 0.038 72);
+      --stage-art-secondary: oklch(0.7 0.11 66);
+      --stage-art-tertiary: oklch(0.6 0.105 56);
+      --stage-art-line: oklch(0.95 0.028 74);
+      --stage-night-top: oklch(0.35 0.05 58);
+      --stage-night-mid: oklch(0.24 0.032 52);
+      --stage-night-bottom: oklch(0.17 0.018 48);
+      --stage-night-highlight: oklch(0.86 0.05 70);
+      --stage-night-secondary: oklch(0.56 0.088 64);
+      --stage-night-tertiary: oklch(0.45 0.072 54);
+      --stage-night-line: oklch(0.89 0.038 72);
+    }
+  }
+
   :is(
     html[data-theme-id="t3-chat"],
     html[data-theme-id="grove"],
     html[data-theme-id="ocean"],
     html[data-theme-id="ember"],
-    html[data-theme-id="iris"]
+    html[data-theme-id="iris"],
+    html[data-theme-id="narenj"],
+    html[data-theme-id="espresso-gold"]
   ) {
     --stage-art-celeste-highlight: var(--stage-art-highlight);
     --stage-art-celeste-secondary: var(--stage-art-secondary);
@@ -3532,4 +3602,44 @@ code {
   background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
   border: 1px solid color-mix(in srgb, var(--sidebar-border) 62%, transparent);
   border-top: none;
+}
+
+/* Liquid Mercury Sheen active thinking/working capsule (only mounted while actively running -> 0% idle GPU). */
+@keyframes m3-mercury-sweep {
+  0% {
+    transform: translateX(-115%);
+  }
+  58%,
+  100% {
+    transform: translateX(125%);
+  }
+}
+
+.m3-thinking-mercury-pill {
+  background: color-mix(in srgb, var(--card) 86%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 10%, transparent);
+}
+
+.m3-thinking-mercury-pill::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 20%,
+    color-mix(in srgb, var(--primary) 24%, transparent) 50%,
+    transparent 80%
+  );
+  transform: translateX(-115%);
+  animation: m3-mercury-sweep 2.1s ease-in-out infinite;
+  animation-play-state: var(--visible-animation-play-state, running);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3-thinking-mercury-pill::after {
+    animation: none;
+    opacity: 0;
+  }
 }

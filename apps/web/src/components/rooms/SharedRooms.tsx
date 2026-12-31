@@ -16,6 +16,7 @@ import {
   queueGroupTurn,
   SharedCommentHighlighter,
 } from "./groupChat";
+import { useChatTabsStore } from "~/chatTabsStore";
 import { useQuietThreadShell } from "~/state/entities";
 import { ComposerHandleContext } from "~/composerHandleContext";
 
@@ -108,7 +109,10 @@ export function SharedBadge({ project, thread }: { project?: ProjectId; thread?:
   );
   const gt = useGT();
   return shared ? (
-    <UsersIcon aria-label={gt`Shared in M3`} className="size-3.5 shrink-0 text-primary" />
+    <UsersIcon
+      aria-label={gt`Shared in M3`}
+      className="size-3.5 shrink-0 text-sidebar-muted-foreground/85"
+    />
   ) : null;
 }
 const SHARED_CHAT_ORDER_STORAGE_KEY = "m3:sidebar:shared-chat-order:v1";
@@ -315,11 +319,11 @@ export function SharedRows({
         key={key}
         data-shared-chat-project={project}
         data-shared-chat-key={key}
-        className={`relative list-none ${draggingKey === key ? "opacity-50" : ""}`}
+        className={`relative list-none ps-4 before:pointer-events-none before:absolute before:start-2 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55 ${draggingKey === key ? "opacity-50" : ""}`}
       >
         {isRenamingRow ? (
-          <div className="relative flex h-8 items-center gap-2 rounded-md ps-6 pe-2.5 before:pointer-events-none before:absolute before:start-3 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55">
-            <UsersIcon className="size-3.5 shrink-0 text-primary" />
+          <div className="relative flex h-8 items-center gap-2 rounded-md ps-3.5 pe-2.5">
+            <UsersIcon className="size-3.5 shrink-0 text-sidebar-muted-foreground/85" />
             <Input
               autoFocus
               defaultValue={title}
@@ -343,7 +347,7 @@ export function SharedRows({
           <>
             <button
               type="button"
-              className={`relative flex h-8 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-[3.25rem] pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring before:pointer-events-none before:absolute before:start-3 before:top-0 before:bottom-0 before:w-px before:bg-sidebar-border/55 aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
+              className={`relative flex h-8 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-10 pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
               aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
               onPointerDown={(event) => startSharedChatDrag(key, event)}
               aria-pressed={selected.includes(key) || undefined}
@@ -360,6 +364,21 @@ export function SharedRows({
                   )
                 )
                   openChat(room, chat);
+              }}
+              onDoubleClick={(event) => {
+                event.preventDefault();
+                const localThreadId = memberships[room]?.groupThreads?.[chat];
+                const primaryEnv = useRooms.getState().folder ? undefined : undefined;
+                void primaryEnv;
+                if (localThreadId) {
+                  const envId = Object.values(useChatTabsStore.getState().tabs)[0]?.environmentId;
+                  if (envId) {
+                    useChatTabsStore
+                      .getState()
+                      .openTab(scopeThreadRef(envId, localThreadId), { title, preview: false });
+                  }
+                }
+                openChat(room, chat);
               }}
             >
               {pathname === "/shared/" + room + "/" + chat || selected.includes(key) ? (
@@ -380,7 +399,7 @@ export function SharedRows({
               <span
                 aria-hidden="true"
                 data-testid="sidebar-shared-select-bubble"
-                className={`m3-select-bubble pointer-events-none absolute top-1/2 start-[2.05rem] inline-flex size-4 -translate-y-1/2 items-center justify-center rounded-full ${selected.includes(key) ? "m3-select-bubble-checked" : ""}`}
+                className={`m3-select-bubble pointer-events-none absolute top-1/2 start-[2rem] inline-flex size-4 -translate-y-1/2 items-center justify-center rounded-full ${selected.includes(key) ? "m3-select-bubble-checked" : ""}`}
               >
                 {selected.includes(key) ? <CheckIcon className="size-2.5 stroke-[3]" /> : null}
               </span>
@@ -392,7 +411,7 @@ export function SharedRows({
                   event.stopPropagation();
                   onStartRename?.(key);
                 }}
-                className="m3-chat-icon-vessel group/rename absolute top-1/2 start-[1.5rem] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                className="m3-chat-icon-vessel group/rename absolute top-1/2 start-[1.875rem] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground/85 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <UsersIcon className="size-3 group-hover/rename:hidden group-focus-visible/rename:hidden" />
                 <PencilIcon className="hidden size-3 group-hover/rename:block group-focus-visible/rename:block" />
@@ -450,7 +469,10 @@ export function SharedSearchResults({
                 onReveal?.(hit.room, hit.chat, memberships[hit.room]?.project);
               }}
             >
-              <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <UsersIcon
+                className="size-3.5 shrink-0 text-sidebar-muted-foreground/85"
+                aria-hidden
+              />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium text-foreground">{hit.title}</span>
                 <span
@@ -599,7 +621,10 @@ export function SharedRooms() {
               key={room.id}
               className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-2 text-xs"
             >
-              <UsersIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+              <UsersIcon
+                className="size-3.5 shrink-0 text-sidebar-muted-foreground/85"
+                aria-hidden
+              />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium text-foreground">{room.text}</div>
                 <div className="truncate text-2xs text-muted-foreground">{room.author}</div>
