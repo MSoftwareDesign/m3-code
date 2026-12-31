@@ -986,7 +986,7 @@ export function ThreadRelationshipsPanel(props: {
       const toastId = toastManager.add({
         type: "info",
         title: gt`Moved to Recently deleted`,
-        description: gt`"${{ title }}" will be kept for 30 days.`,
+        description: gt`Saved for 30 days in Settings → Recently deleted.`,
         actionProps: {
           children: gt`Undo`,
           onClick: () => {
@@ -1113,7 +1113,7 @@ export function ThreadRelationshipsPanel(props: {
         ids.length === 1
           ? gt`Moved 1 side chat to Recently deleted`
           : gt`Moved ${{ count: ids.length }} side chats to Recently deleted`,
-      description: gt`Kept for 30 days before permanent deletion.`,
+      description: gt`Saved for 30 days in Settings → Recently deleted.`,
       actionProps: {
         children: gt`Undo`,
         onClick: () => {

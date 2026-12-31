@@ -450,7 +450,10 @@ export function M3SetupTutorialHost() {
                 <GlassFeatureTile icon={Trash2Icon} title="Search auto-reveal & Trash">
                   Search shows each chat's folder and scrolls straight to it on click. Deleted chats
                   stay recoverable for 30 days in{" "}
-                  <strong className="font-semibold text-foreground">Settings → Archived</strong>.
+                  <strong className="font-semibold text-foreground">
+                    Settings → Recently deleted
+                  </strong>
+                  .
                 </GlassFeatureTile>
                 <GlassFeatureTile icon={CoffeeIcon} title="Local AI, Caffeinate & Live Screen">
                   Run offline models via LM Studio, toggle the coffee mug to keep your Mac awake,

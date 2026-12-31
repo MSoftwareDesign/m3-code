@@ -345,78 +345,92 @@ export function SharedRows({
           </div>
         ) : (
           <>
-            <button
-              type="button"
-              className={`relative flex h-8 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-10 pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:m3-active-chat-surface ${selected.includes(key) ? "m3-active-chat-surface" : ""}`}
-              aria-current={pathname === "/shared/" + room + "/" + chat ? "page" : undefined}
-              onPointerDown={(event) => startSharedChatDrag(key, event)}
-              aria-pressed={selected.includes(key) || undefined}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                onMenu(key, event);
-              }}
-              onClick={(event) => {
-                if (
-                  !onSelect(
-                    key,
-                    event,
-                    rows.map((row) => row.key),
-                  )
-                )
-                  openChat(room, chat);
-              }}
-              onDoubleClick={(event) => {
-                event.preventDefault();
-                const localThreadId = memberships[room]?.groupThreads?.[chat];
-                const primaryEnv = useRooms.getState().folder ? undefined : undefined;
-                void primaryEnv;
-                if (localThreadId) {
-                  const envId = Object.values(useChatTabsStore.getState().tabs)[0]?.environmentId;
-                  if (envId) {
-                    useChatTabsStore
-                      .getState()
-                      .openTab(scopeThreadRef(envId, localThreadId), { title, preview: false });
-                  }
-                }
-                openChat(room, chat);
-              }}
-            >
-              {pathname === "/shared/" + room + "/" + chat || selected.includes(key) ? (
-                <span
-                  aria-hidden="true"
-                  className="m3-active-light-pipe pointer-events-none absolute start-1.5 top-1.5 bottom-1.5 w-[3.5px] rounded-full"
-                />
-              ) : null}
-              <span className="min-w-0 flex-1 truncate">{title}</span>
-              <span
-                aria-hidden
-                className="shrink-0 text-xs text-sidebar-muted-foreground tabular-nums"
-              >
-                <RelativeTimeLabel timestamp={new Date(at).toISOString()} />
-              </span>
-            </button>
-            {selectionMode ? (
-              <span
-                aria-hidden="true"
-                data-testid="sidebar-shared-select-bubble"
-                className={`m3-select-bubble pointer-events-none absolute top-1/2 start-[2rem] inline-flex size-4 -translate-y-1/2 items-center justify-center rounded-full ${selected.includes(key) ? "m3-select-bubble-checked" : ""}`}
-              >
-                {selected.includes(key) ? <CheckIcon className="size-2.5 stroke-[3]" /> : null}
-              </span>
-            ) : (
-              <button
-                type="button"
-                aria-label={gt`Rename ${title}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onStartRename?.(key);
-                }}
-                className="m3-chat-icon-vessel group/rename absolute top-1/2 start-[1.875rem] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground/85 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <UsersIcon className="size-3 group-hover/rename:hidden group-focus-visible/rename:hidden" />
-                <PencilIcon className="hidden size-3 group-hover/rename:block group-focus-visible/rename:block" />
-              </button>
-            )}
+            {(() => {
+              const isCurrentShared = pathname === "/shared/" + room + "/" + chat;
+              const isHighlighted = isCurrentShared || selected.includes(key);
+              return (
+                <>
+                  <button
+                    type="button"
+                    className={`relative flex h-8 w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-md ps-10 pe-2.5 text-left text-sm font-normal aria-[current=page]:font-medium text-sidebar-foreground outline-none select-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${isHighlighted ? "m3-active-chat-surface" : ""}`}
+                    aria-current={isCurrentShared ? "page" : undefined}
+                    onPointerDown={(event) => startSharedChatDrag(key, event)}
+                    aria-pressed={selected.includes(key) || undefined}
+                    onContextMenu={(event) => {
+                      event.preventDefault();
+                      onMenu(key, event);
+                    }}
+                    onClick={(event) => {
+                      if (
+                        !onSelect(
+                          key,
+                          event,
+                          rows.map((row) => row.key),
+                        )
+                      )
+                        openChat(room, chat);
+                    }}
+                    onDoubleClick={(event) => {
+                      event.preventDefault();
+                      const localThreadId = memberships[room]?.groupThreads?.[chat];
+                      const primaryEnv = useRooms.getState().folder ? undefined : undefined;
+                      void primaryEnv;
+                      if (localThreadId) {
+                        const envId = Object.values(useChatTabsStore.getState().tabs)[0]
+                          ?.environmentId;
+                        if (envId) {
+                          useChatTabsStore
+                            .getState()
+                            .openTab(scopeThreadRef(envId, localThreadId), {
+                              title,
+                              preview: false,
+                            });
+                        }
+                      }
+                      openChat(room, chat);
+                    }}
+                  >
+                    {isHighlighted ? (
+                      <span
+                        aria-hidden="true"
+                        className="m3-active-light-pipe pointer-events-none absolute start-1.5 top-1.5 bottom-1.5 w-[3.5px] rounded-full"
+                      />
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate">{title}</span>
+                    <span
+                      aria-hidden
+                      className="shrink-0 text-xs text-sidebar-muted-foreground tabular-nums"
+                    >
+                      <RelativeTimeLabel timestamp={new Date(at).toISOString()} />
+                    </span>
+                  </button>
+                  {selectionMode ? (
+                    <span
+                      aria-hidden="true"
+                      data-testid="sidebar-shared-select-bubble"
+                      className={`m3-select-bubble pointer-events-none absolute top-1/2 start-[2rem] inline-flex size-4 -translate-y-1/2 items-center justify-center rounded-full ${selected.includes(key) ? "m3-select-bubble-checked" : ""}`}
+                    >
+                      {selected.includes(key) ? (
+                        <CheckIcon className="size-2.5 stroke-[3]" />
+                      ) : null}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={gt`Rename ${title}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onStartRename?.(key);
+                      }}
+                      className={`m3-chat-icon-vessel m3-chat-icon-vessel-shared group/rename absolute top-1/2 start-[1.875rem] flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground/85 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring ${isHighlighted ? "m3-chat-icon-vessel-active" : ""}`}
+                    >
+                      <UsersIcon className="size-3 group-hover/rename:hidden group-focus-visible/rename:hidden" />
+                      <PencilIcon className="hidden size-3 group-hover/rename:block group-focus-visible/rename:block" />
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </>
         )}
       </li>

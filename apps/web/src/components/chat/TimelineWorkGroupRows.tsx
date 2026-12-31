@@ -538,13 +538,25 @@ function LiveActivityRow({
   const animated = active && !failed;
   const showMercury = animated && mercury;
   const showShimmer = animated && shimmer && !showMercury;
+  if (showMercury) {
+    return (
+      <div
+        ref={observeVisibleAnimation}
+        className="m3-thinking-mercury-pill relative inline-flex h-6 w-fit max-w-full min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-full px-3 text-xs leading-none font-medium text-foreground/95"
+      >
+        {iconNode ? (
+          <span className="relative z-10 flex size-3.5 shrink-0 items-center justify-center opacity-85">
+            {iconNode}
+          </span>
+        ) : null}
+        <span className="relative z-10 block truncate">{label}</span>
+      </div>
+    );
+  }
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
-      className={cn(
-        "relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden text-sm leading-relaxed",
-        showMercury ? "m3-thinking-mercury-pill rounded-lg px-2.5 py-0.5" : "rounded-md",
-      )}
+      className="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed"
     >
       <LiveActivityContent
         label={label}
@@ -553,7 +565,7 @@ function LiveActivityRow({
         toolIcon={toolIcon}
         failed={failed}
         announceFailure={failed}
-        active={animated && !shimmer && !showMercury}
+        active={animated && !shimmer}
         iconAnimated={animated}
       />
       {showShimmer ? (

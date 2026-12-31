@@ -9,9 +9,13 @@ import {
   CpuIcon,
   FolderOpenIcon,
   LockIcon,
+  MessageSquareIcon,
   MessageSquarePlusIcon,
   PaletteIcon,
+  PencilIcon,
+  PlayIcon,
   SearchIcon,
+  SlidersHorizontalIcon,
   Trash2Icon,
   UsersIcon,
   XIcon,
@@ -24,6 +28,8 @@ import { create } from "zustand";
 import { useCloseAppModal } from "../sidebar/mainAppLocation";
 import { Button } from "../ui/button";
 
+type InteractiveDemoKind = "peek-tabs" | "status-pills" | "hover-rename";
+
 interface TourStep {
   readonly id: string;
   readonly title: string;
@@ -34,6 +40,7 @@ interface TourStep {
   readonly summary: string;
   readonly bullets: ReadonlyArray<string>;
   readonly tip?: string;
+  readonly demo?: InteractiveDemoKind;
   readonly settingsLink?: { readonly label: string; readonly to: string };
 }
 
@@ -47,9 +54,9 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
       "In M3 Code, an agent is an AI assistant that can do more than answer questions: it can read files, run commands, search your history, and work with apps on your Mac.",
     bullets: [
       "Every chat pairs you with whichever cloud or local model you choose.",
-      "This quick interactive tour spotlights M3 Code's signature tools right inside your live workspace.",
+      "This quick walkthrough spotlights M3 Code's key controls right inside your live workspace.",
     ],
-    tip: "Whenever you forget a shortcut or where a setting lives, just ask any agent inside M3 Code.",
+    tip: "Need a refresher on a shortcut or setting? Ask any agent inside M3 Code anytime.",
   },
   {
     id: "search-reveal",
@@ -61,37 +68,52 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     summary: "Find any conversation across every project and archive in one keystroke.",
     bullets: [
       "Results display each chat's folder name directly below its title.",
-      "Click any result to clear search, expand its folder (even deep inside ChatGPT, Claude, or Gemini Archives), scroll straight to it, and highlight it.",
+      "Click any result to clear search, expand its folder (including ChatGPT, Claude, or Gemini Archives), scroll straight to it, and highlight it.",
       "Double-click a search result to pin it as a permanent tab.",
     ],
   },
   {
+    id: "sidebar-toolbar",
+    title: "Top Sidebar Controls",
+    badge: "Sidebar",
+    icon: SlidersHorizontalIcon,
+    selector: '[data-m3-tour="sidebar-toolbar"]',
+    preferredSide: "right",
+    summary: "Sort, filter, multi-select, and create chats directly from the sidebar header.",
+    bullets: [
+      "Sort & Group: switch between folders and flat lists, or sort by recent activity.",
+      "Filter & Selection mode: narrow to shared/personal chats, or enter selection mode to multi-select across folders and bulk-move, archive, or delete.",
+      "New chat: start a fresh thread immediately (Shift+click starts one inside the active project).",
+    ],
+  },
+  {
     id: "folders-rename",
-    title: "Multi-Open Folders, Hover-Rename & Multi-Select",
+    title: "Multi-Open Folders & Hover-Rename",
     badge: "Sidebar",
     icon: FolderOpenIcon,
     selector: '[data-slot="sidebar-content"]',
     preferredSide: "right",
     summary: "Keep as many project folders open simultaneously as you like, in your own order.",
     bullets: [
-      "Hover any folder, chat, or side-chat icon to turn it into a rename pencil.",
+      "Hover any folder, chat, or side-chat icon to morph it into a rename pencil.",
       "Drag folders and chats to reorder them; your Move to project menu mirrors your exact sidebar order.",
-      "Toggle selection mode to multi-select across folders and bulk-move, archive, or delete in one step.",
     ],
+    demo: "hover-rename",
   },
   {
     id: "peek-tabs",
-    title: "Peek Tabs, Permanent Tabs & Pop-Outs",
+    title: "Peek Tabs & Permanent Tabs",
     badge: "Tabs",
     icon: AppWindowIcon,
-    selector: '[data-testid="chat-tab-bar"]',
-    preferredSide: "bottom",
-    summary: "Browse chats rapidly without piling up dozens of open tabs.",
+    selector: '[data-slot="sidebar-content"]',
+    preferredSide: "right",
+    summary: "Browse chats in your sidebar rapidly without piling up dozens of open tabs.",
     bullets: [
-      "Single-click any chat to open it in a temporary italic Peek Tab that gets reused as you browse.",
-      "Double-click a chat or tab (or start typing) to keep it open permanently.",
-      "Drag any tab out to pop it into its own window; window positions stay preserved across app updates.",
+      "Single-click any chat in the sidebar to peek at it in a temporary italic tab that gets reused as you browse.",
+      "Double-click that chat in the sidebar (or start typing) to keep it open as a permanent tab.",
+      "Drag any tab out to pop it into its own window; window positions persist across updates.",
     ],
+    demo: "peek-tabs",
     tip: "Shortcuts: ⌘1–9 switch tabs, ⌘T opens a new tab, ⌘W closes the active tab, ⌘⇧T reopens the last closed tab.",
   },
   {
@@ -101,12 +123,12 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     icon: CompassIcon,
     selector: '[data-slot="sidebar-content"]',
     preferredSide: "right",
-    summary: "Track background runs at a glance and act without opening menus.",
+    summary: "Track background runs at a glance and act without opening extra menus.",
     bullets: [
-      "Status pills match tab dots: Blue = Working, Yellow = Waiting for you, Green = Done.",
-      "Hold ⌘ to see ⌘1–9 jump badges cleanly in place of chat icons.",
+      "Hold ⌘ to show ⌘1–9 jump badges cleanly in place of sidebar chat icons.",
       "Right-click any chat for Make a copy, Move to project, Open in new window, Archive, or Delete.",
     ],
+    demo: "status-pills",
   },
   {
     id: "side-chats",
@@ -124,7 +146,7 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
   },
   {
     id: "private-vault",
-    title: "Private Chats, AES-256 Encryption & Touch ID",
+    title: "Private Chats, AES-256 Vault & Touch ID",
     badge: "Privacy",
     icon: LockIcon,
     selector: '[data-testid="private-mode-header-trigger"]',
@@ -132,9 +154,9 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     summary: "Keep sensitive chats strictly on your Mac, even before sending message #1.",
     bullets: [
       "Turn On Private Mode to restrict a chat to local LM Studio models and isolate it from cloud agents.",
-      "Add Password / Touch ID Lock to seal the full chat on disk with AES-256-GCM; Touch ID unlocks it seamlessly in place without reloading the app.",
+      "Add Password / Touch ID Lock to seal the full chat on disk with AES-256-GCM; Touch ID unlocks it in place without reloading the app.",
     ],
-    tip: "Zero-knowledge encryption has no password reset: if forgotten, a locked chat cannot be recovered. Save your password in Apple Passwords or Touch ID Keychain.",
+    tip: "Zero-knowledge encryption has no password reset: if lost, a sealed chat cannot be recovered. Save your password in Apple Passwords or Touch ID Keychain.",
   },
   {
     id: "shared-drive",
@@ -146,9 +168,9 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     summary:
       "Collaborate with teammates using your own Google Drive, with zero third-party cloud storage.",
     bullets: [
-      "Share any chat or whole project folder by email or link (new chats inside a shared folder auto-share). Connect multiple Google accounts and pick a default Drive folder in Settings → Connections.",
+      "Share any chat or project folder by email or link (new chats inside a shared folder auto-share). Connect multiple Google accounts in Settings → Connections.",
       "Toggle People in the composer footer to message collaborators directly without waking the AI.",
-      "Highlight text to leave author-colored comments (click any comment to jump straight to it), customize your color, or use Transfer ownership / Delete for me when handing off a chat.",
+      "Highlight text to leave author-colored comments (click any comment to jump straight to it), or use Transfer ownership / Delete for me when handing off.",
     ],
     settingsLink: { label: "Open Connections", to: "/settings/connections" },
   },
@@ -159,10 +181,11 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     icon: CpuIcon,
     selector: "[data-composer-footer]",
     preferredSide: "top",
-    summary: "Switch effortlessly between cloud providers and private offline models.",
+    summary:
+      "Your cloud providers are set up on first launch; switch models or add offline AI anytime.",
     bullets: [
       "Open the model picker for collapsible Liquid Glass provider folders and indented model rows.",
-      "Download and run local models (Qwen, Gemma, and more) via LM Studio with RAM-safe sizing and idle auto-unload.",
+      "Download and run offline models (Qwen, Gemma, and more) via LM Studio with RAM-safe sizing and idle auto-unload.",
       "Connect multiple cloud accounts for automatic usage-limit failover.",
     ],
     settingsLink: { label: "Open Providers", to: "/settings/providers" },
@@ -191,11 +214,10 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     preferredSide: "right",
     summary: "Keep your sidebar clean without risking accidental data loss.",
     bullets: [
-      "Archive tucks finished chats out of your sidebar indefinitely while keeping them searchable and intact.",
-      "Delete closes open tabs automatically and moves chats or side chats into 30-day Recently Deleted with instant Undo.",
-      "Manage both under Settings → Archived (Restore, Unarchive, per-project Delete all, or Empty trash).",
+      "Archive tucks finished chats out of your sidebar forever while keeping them searchable and intact.",
+      "Delete closes open tabs automatically and moves chats or side chats into Settings → Recently deleted for 30 days with instant Undo.",
     ],
-    settingsLink: { label: "Open Archived & Trash", to: "/settings/archived" },
+    settingsLink: { label: "Open Recently deleted", to: "/settings/recently-deleted" },
   },
   {
     id: "themes-finish",
@@ -206,7 +228,7 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     bullets: [
       "Try Narenj (warm espresso + anodized orange) or Espresso Gold (warm espresso + burnished gold) in Dark or Light mode.",
       "Adjust the Glass opacity slider in Settings → Appearance to dial translucency across every theme.",
-      "Reopen this interactive tour or the Setup Tutorial anytime in Settings → General.",
+      "Reopen this tour or the Setup Guide anytime from Settings → General.",
     ],
     settingsLink: { label: "Open Appearance", to: "/settings/appearance" },
   },
@@ -215,15 +237,27 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
 const useM3GuidedTourStore = create<{
   readonly open: boolean;
   readonly index: number;
-}>(() => ({ open: false, index: 0 }));
+  readonly pausedIndex: number | null;
+}>(() => ({ open: false, index: 0, pausedIndex: null }));
 
 export function openM3GuidedTour(startIndex = 0): void {
   const clamped = Math.max(0, Math.min(TOUR_STEPS.length - 1, startIndex));
-  useM3GuidedTourStore.setState({ open: true, index: clamped });
+  useM3GuidedTourStore.setState({ open: true, index: clamped, pausedIndex: null });
+}
+
+export function pauseM3GuidedTour(): void {
+  const { index } = useM3GuidedTourStore.getState();
+  useM3GuidedTourStore.setState({ open: false, pausedIndex: index });
+}
+
+export function resumeM3GuidedTour(): void {
+  const { pausedIndex, index } = useM3GuidedTourStore.getState();
+  const target = pausedIndex ?? index;
+  useM3GuidedTourStore.setState({ open: true, index: target, pausedIndex: null });
 }
 
 export function closeM3GuidedTour(): void {
-  useM3GuidedTourStore.setState({ open: false, index: 0 });
+  useM3GuidedTourStore.setState({ open: false, index: 0, pausedIndex: null });
 }
 
 interface Rect {
@@ -247,12 +281,16 @@ function measureTarget(selector: string | undefined): Rect | null {
   ) {
     return null;
   }
-  const pad = 6;
+  const pad = 4;
+  const left = Math.max(4, Math.round(rect.left - pad));
+  const top = Math.max(4, Math.round(rect.top - pad));
+  const right = Math.min(window.innerWidth - 4, Math.round(rect.right + pad));
+  const bottom = Math.min(window.innerHeight - 4, Math.round(rect.bottom + pad));
   return {
-    top: Math.max(4, rect.top - pad),
-    left: Math.max(4, rect.left - pad),
-    width: Math.min(window.innerWidth - 8, rect.width + pad * 2),
-    height: Math.min(window.innerHeight - 8, rect.height + pad * 2),
+    top,
+    left,
+    width: Math.max(8, right - left),
+    height: Math.max(8, bottom - top),
   };
 }
 
@@ -265,8 +303,8 @@ function computeCardPosition(
   }
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const cardWidth = Math.min(392, vw - 24);
-  const estimatedHeight = 330;
+  const cardWidth = Math.min(404, vw - 24);
+  const estimatedHeight = 380;
   const margin = 12;
   const gap = 14;
 
@@ -335,9 +373,163 @@ function computeCardPosition(
   };
 }
 
+function StatusPillsPreview() {
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 px-2.5 py-2"
+      style={{ background: "color-mix(in oklab, var(--card) 75%, transparent)" }}
+    >
+      <span className="m3-status-pill m3-status-pill-working inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-foreground">
+        <span className="m3-status-pill-dot size-1.5 rounded-full" />
+        Working
+      </span>
+      <span className="m3-status-pill m3-status-pill-waiting inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-foreground">
+        <span className="m3-status-pill-dot size-1.5 rounded-full" />
+        Waiting
+      </span>
+      <span className="m3-status-pill m3-status-pill-done inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium text-foreground">
+        <span className="m3-status-pill-dot size-1.5 rounded-full" />
+        Done
+      </span>
+    </div>
+  );
+}
+
+function HoverRenamePractice() {
+  const [label, setLabel] = useState("Q4 Release Plan");
+  const [editing, setEditing] = useState(false);
+
+  return (
+    <div
+      className="space-y-1.5 rounded-xl border border-border/60 p-2.5"
+      style={{ background: "color-mix(in oklab, var(--card) 75%, transparent)" }}
+    >
+      <div className="text-[10.5px] font-medium text-muted-foreground">
+        Try it: hover the chat icon and click the pencil to rename
+      </div>
+      <div className="flex h-8 items-center gap-2 rounded-lg bg-foreground/5 px-2">
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label="Try hover rename"
+          className="m3-chat-icon-vessel group/demo relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary"
+        >
+          <MessageSquareIcon className="size-3 transition-all duration-150 group-hover/demo:scale-75 group-hover/demo:opacity-0" />
+          <PencilIcon className="absolute size-2.5 scale-75 opacity-0 transition-all duration-150 group-hover/demo:scale-100 group-hover/demo:opacity-100" />
+        </button>
+        {editing ? (
+          <input
+            autoFocus
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            onBlur={() => setEditing(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === "Escape") {
+                event.stopPropagation();
+                setEditing(false);
+              }
+            }}
+            className="h-6 min-w-0 flex-1 rounded bg-background px-1.5 text-xs text-foreground outline-none ring-1 ring-primary/60"
+          />
+        ) : (
+          <span className="truncate text-xs font-medium text-foreground">{label}</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const DEMO_CHATS = ["API Latency Notes", "Design Review", "Release Checklist"] as const;
+
+function PeekTabsPractice() {
+  const [pinnedTabs, setPinnedTabs] = useState<ReadonlyArray<string>>(["API Latency Notes"]);
+  const [peekTab, setPeekTab] = useState<string | null>(null);
+  const [active, setActive] = useState<string>("API Latency Notes");
+
+  const handleSingleClick = (name: string) => {
+    setActive(name);
+    if (!pinnedTabs.includes(name)) {
+      setPeekTab(name);
+    }
+  };
+
+  const handleDoubleClick = (name: string) => {
+    setActive(name);
+    if (!pinnedTabs.includes(name)) {
+      setPinnedTabs((prev) => [...prev, name]);
+    }
+    if (peekTab === name) {
+      setPeekTab(null);
+    }
+  };
+
+  return (
+    <div
+      className="space-y-2 rounded-xl border border-border/60 p-2.5"
+      style={{ background: "color-mix(in oklab, var(--card) 75%, transparent)" }}
+    >
+      <div className="text-[10.5px] font-medium text-muted-foreground">
+        Try it: single-click a chat to peek, double-click to keep its tab
+      </div>
+      {/* Mini tab strip */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-border/60 pb-1.5">
+        {pinnedTabs.map((name) => (
+          <span
+            key={name}
+            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[10.5px] font-medium ${
+              active === name
+                ? "border-primary/50 bg-primary/15 text-foreground"
+                : "border-border/60 bg-background/60 text-muted-foreground"
+            }`}
+          >
+            {name}
+          </span>
+        ))}
+        {peekTab ? (
+          <span
+            className={`inline-flex items-center rounded-md border border-dashed px-2 py-0.5 text-[10.5px] italic ${
+              active === peekTab
+                ? "border-primary/50 bg-primary/10 text-foreground"
+                : "border-border/60 text-muted-foreground"
+            }`}
+          >
+            {peekTab}
+          </span>
+        ) : null}
+      </div>
+      {/* Mini sidebar list */}
+      <div className="flex flex-col gap-1">
+        {DEMO_CHATS.map((name) => {
+          const isCurrent = active === name;
+          const isPinned = pinnedTabs.includes(name);
+          return (
+            <button
+              key={name}
+              type="button"
+              onClick={() => handleSingleClick(name)}
+              onDoubleClick={() => handleDoubleClick(name)}
+              className={`flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-left text-[11px] transition-colors ${
+                isCurrent
+                  ? "bg-primary/15 font-medium text-foreground"
+                  : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
+              }`}
+            >
+              <span className="truncate">{name}</span>
+              <span className="shrink-0 text-[10px] opacity-75">
+                {isPinned ? "Pinned" : peekTab === name ? "Peeking" : "Click / 2×"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function M3GuidedTourHost() {
   const open = useM3GuidedTourStore((s) => s.open);
   const index = useM3GuidedTourStore((s) => s.index);
+  const pausedIndex = useM3GuidedTourStore((s) => s.pausedIndex);
   const navigate = useNavigate();
   const closeAppModal = useCloseAppModal();
   const [targetRect, setTargetRect] = useState<Rect | null>(null);
@@ -357,10 +549,14 @@ export function M3GuidedTourHost() {
     const timer = window.setTimeout(refreshRect, 140);
     const onResize = () => refreshRect();
     const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+        return;
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         closeM3GuidedTour();
-      } else if (event.key === "ArrowRight" || event.key === "Enter") {
+      } else if (event.key === "ArrowRight") {
         event.preventDefault();
         if (index >= TOUR_STEPS.length - 1) closeM3GuidedTour();
         else useM3GuidedTourStore.setState({ index: index + 1 });
@@ -381,7 +577,49 @@ export function M3GuidedTourHost() {
     };
   }, [open, index, refreshRect]);
 
-  if (!open || typeof document === "undefined") return null;
+  if (typeof document === "undefined") return null;
+
+  // Compact floating Resume pill while user inspects a Settings page linked from the tour.
+  if (!open && pausedIndex !== null) {
+    const pausedStep = TOUR_STEPS[pausedIndex] ?? TOUR_STEPS[0]!;
+    return createPortal(
+      <div
+        data-testid="m3-guided-tour-resume"
+        className="fixed right-4 bottom-4 z-[10002] flex items-center gap-1.5 rounded-full border p-1 ps-3 shadow-xl"
+        style={{
+          background: "color-mix(in oklab, var(--popover) 94%, var(--background))",
+          borderColor: "color-mix(in oklab, var(--primary) 42%, var(--border))",
+          backdropFilter: "blur(20px) saturate(140%)",
+          WebkitBackdropFilter: "blur(20px) saturate(140%)",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            void closeAppModal();
+            window.setTimeout(() => resumeM3GuidedTour(), 80);
+          }}
+          className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-foreground transition-colors hover:text-primary"
+        >
+          <PlayIcon aria-hidden className="size-3 fill-primary text-primary" />
+          <span>
+            Resume tour ({pausedIndex + 1}/{TOUR_STEPS.length}: {pausedStep.title})
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-label="End tour"
+          onClick={closeM3GuidedTour}
+          className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+        >
+          <XIcon aria-hidden className="size-3" />
+        </button>
+      </div>,
+      document.body,
+    );
+  }
+
+  if (!open) return null;
 
   const cardStyle = computeCardPosition(targetRect, step.preferredSide);
   const StepIcon = step.icon;
@@ -408,7 +646,7 @@ export function M3GuidedTourHost() {
       {targetRect ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed rounded-xl transition-[top,left,width,height] duration-200 ease-out"
+          className="pointer-events-none fixed rounded-lg transition-[top,left,width,height] duration-200 ease-out"
           style={{
             top: targetRect.top,
             left: targetRect.left,
@@ -475,6 +713,9 @@ export function M3GuidedTourHost() {
               </li>
             ))}
           </ul>
+          {step.demo === "status-pills" ? <StatusPillsPreview /> : null}
+          {step.demo === "hover-rename" ? <HoverRenamePractice /> : null}
+          {step.demo === "peek-tabs" ? <PeekTabsPractice /> : null}
           {step.tip ? (
             <p
               className="rounded-xl border px-2.5 py-2 text-[11.5px] leading-snug text-foreground/85"
@@ -487,75 +728,83 @@ export function M3GuidedTourHost() {
             </p>
           ) : null}
           {step.settingsLink ? (
-            <div>
+            <div className="flex items-center gap-2">
               <Button
                 type="button"
                 size="xs"
                 variant="outline"
                 onClick={() => {
                   const dest = step.settingsLink!.to;
-                  closeM3GuidedTour();
-                  void closeAppModal();
+                  pauseM3GuidedTour();
                   void navigate({ to: dest as "/settings/general" });
                 }}
               >
                 {step.settingsLink.label}
               </Button>
+              <span className="text-[10.5px] text-muted-foreground/80">
+                Tour pauses here so you can resume
+              </span>
             </div>
           ) : null}
         </div>
 
         {/* Footer navigation */}
-        <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-border/60 pt-3">
-          <div className="flex items-center gap-1" aria-label="Tour progress">
-            {TOUR_STEPS.map((item, idx) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => useM3GuidedTourStore.setState({ index: idx })}
-                aria-label={`Jump to step ${idx + 1}: ${item.title}`}
-                className="h-1.5 cursor-pointer rounded-full transition-all duration-150"
-                style={{
-                  width: idx === index ? "16px" : "5px",
-                  background:
-                    idx === index
-                      ? "var(--primary)"
-                      : idx < index
-                        ? "color-mix(in oklab, var(--primary) 48%, transparent)"
-                        : "color-mix(in oklab, var(--foreground) 18%, transparent)",
-                }}
-              />
-            ))}
-          </div>
+        <div className="mt-3.5 space-y-2 border-t border-border/60 pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1" aria-label="Tour progress">
+              {TOUR_STEPS.map((item, idx) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => useM3GuidedTourStore.setState({ index: idx })}
+                  aria-label={`Jump to step ${idx + 1}: ${item.title}`}
+                  className="h-1.5 cursor-pointer rounded-full transition-all duration-150"
+                  style={{
+                    width: idx === index ? "14px" : "5px",
+                    background:
+                      idx === index
+                        ? "var(--primary)"
+                        : idx < index
+                          ? "color-mix(in oklab, var(--primary) 48%, transparent)"
+                          : "color-mix(in oklab, var(--foreground) 18%, transparent)",
+                  }}
+                />
+              ))}
+            </div>
 
-          <div className="flex items-center gap-1.5">
-            {!isFirst ? (
+            <div className="flex items-center gap-1.5">
+              {!isLast ? (
+                <Button type="button" size="xs" variant="ghost" onClick={closeM3GuidedTour}>
+                  Skip
+                </Button>
+              ) : null}
+              {!isFirst ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => useM3GuidedTourStore.setState({ index: index - 1 })}
+                >
+                  <ArrowLeftIcon aria-hidden className="size-3" />
+                  Back
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 size="xs"
-                variant="outline"
-                onClick={() => useM3GuidedTourStore.setState({ index: index - 1 })}
+                variant="default"
+                onClick={() => {
+                  if (isLast) closeM3GuidedTour();
+                  else useM3GuidedTourStore.setState({ index: index + 1 });
+                }}
               >
-                <ArrowLeftIcon aria-hidden className="size-3" />
-                Back
+                {isLast ? "Done" : "Next"}
+                {!isLast ? <ArrowRightIcon aria-hidden className="size-3" /> : null}
               </Button>
-            ) : (
-              <Button type="button" size="xs" variant="ghost" onClick={closeM3GuidedTour}>
-                Skip
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="xs"
-              variant="default"
-              onClick={() => {
-                if (isLast) closeM3GuidedTour();
-                else useM3GuidedTourStore.setState({ index: index + 1 });
-              }}
-            >
-              {isLast ? "Done" : "Next"}
-              {!isLast ? <ArrowRightIcon aria-hidden className="size-3" /> : null}
-            </Button>
+            </div>
+          </div>
+          <div className="text-[10.5px] text-muted-foreground/75">
+            Reopen this tour anytime in Settings → General.
           </div>
         </div>
       </div>

@@ -962,11 +962,8 @@ export function ComposerUsageRings({
         const dashOffset = RING_CIRCUMFERENCE * (1 - clamped / 100);
         const isWarning = item.tone === "warning";
         const triggerClassName = cn(
-          "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border/70 bg-secondary/60 px-2.5 text-foreground/85 outline-none transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           index > 0 && "hidden @min-[35rem]/composer-footer:inline-flex",
-          isWarning
-            ? "border-warning/35 bg-warning-surface text-warning-foreground hover:bg-warning/15"
-            : "border-border/70 bg-secondary/60 text-foreground/85 hover:bg-secondary",
         );
         const ariaLabel = showUsed
           ? gt`${{ label: item.fullLabel }}: ${{ used: item.fill }}% used`

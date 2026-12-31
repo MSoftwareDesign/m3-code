@@ -1260,7 +1260,7 @@ export function useThreadActions() {
       const toastId = toastManager.add({
         type: "info",
         title: m(msg("Moved to Recently deleted")),
-        description: m(msg`"${{ title: thread.title }}" will be kept for 30 days.`),
+        description: m(msg("Saved for 30 days in Settings → Recently deleted.")),
         actionProps: {
           children: m(msg("Undo")),
           onClick: () => {

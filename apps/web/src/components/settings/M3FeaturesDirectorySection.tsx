@@ -47,10 +47,10 @@ export function M3FeaturesDirectorySection() {
       to: "/settings/appearance",
     },
     {
-      title: gt`Archived & 30-day Recently deleted`,
-      description: gt`Archive keeps chats safe out of your sidebar forever; Delete moves them to 30-day Recently deleted with instant Undo, Restore, per-project Delete all, and Empty trash.`,
-      actionLabel: gt`Archived`,
-      to: "/settings/archived",
+      title: gt`Archive & 30-day Recently deleted`,
+      description: gt`Archive keeps finished chats safe out of your sidebar forever; Delete moves them to Settings → Recently deleted for 30 days with instant Undo, Restore, and Empty trash.`,
+      actionLabel: gt`Recently deleted`,
+      to: "/settings/recently-deleted",
     },
     {
       title: gt`Unified Local AI (LM Studio) & multi-account failover`,

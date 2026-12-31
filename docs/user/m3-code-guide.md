@@ -46,7 +46,7 @@ Use this guide to answer questions about how M3 Code's desktop features work.
 ## Archive vs. Recently Deleted
 
 - **Archive** keeps chats safely out of the sidebar indefinitely without deleting them.
-- **Delete** moves chats and side chats to **Recently deleted** for 30 days with instant Undo.
+- **Delete** moves chats and side chats to **Settings → Recently deleted** for 30 days with instant Undo.
 - Manage both under **Settings → Archived** (Restore, Unarchive, Empty trash, per-project Delete all, or global Delete all).
 
 ## Setup Tutorial, Interactive Tour & Asking Your Agent

@@ -115,7 +115,7 @@ import {
   restoreThreadFromTrash,
   useAllTrashedThreadKeys,
 } from "./chat/sideChatTrashStore";
-import { SidebarRecentlyDeletedShelf } from "./sidebar/SidebarRecentlyDeletedShelf";
+import { RecentlyDeletedAutoPurge } from "./settings/RecentlyDeletedPanel";
 import {
   memo,
   useEffect,
@@ -3941,10 +3941,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             toTrash.length === 1
               ? gt`Moved to Recently deleted`
               : gt`Moved ${{ count: toTrash.length }} threads to Recently deleted`,
-          description:
-            toTrash.length === 1
-              ? gt`"${{ title: toTrash[0]!.title }}" will be kept for 30 days.`
-              : gt`Kept for 30 days before permanent deletion.`,
+          description: gt`Saved for 30 days in Settings → Recently deleted.`,
           actionProps: {
             children: gt`Undo`,
             onClick: () => {
@@ -6097,7 +6094,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarRecentlyDeletedShelf />
+      <RecentlyDeletedAutoPurge />
       <SidebarChromeFooter />
       <ProjectIconPickerDialog
         open={instantIconPickerOpen}

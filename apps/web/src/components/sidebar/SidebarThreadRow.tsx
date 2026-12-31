@@ -1302,7 +1302,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         }}
         className={cn(
           "m3-chat-icon-vessel group/thread-rename relative inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground/75 transition-colors hover:bg-primary/15 hover:text-primary",
-          isVaultLockedThread && "border-primary/40 bg-primary/14 text-primary",
+          isVaultLockedThread
+            ? "m3-chat-icon-vessel-sealed"
+            : isPrivateThread
+              ? "m3-chat-icon-vessel-private"
+              : null,
+          (props.isActive || isSelected) && "m3-chat-icon-vessel-active",
           variant !== "card" && "-mr-0.5",
           variant === "card" && titleWraps && "mt-0.5",
         )}
@@ -1313,10 +1318,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             width={12}
             height={12}
             data-sidebar-private-lock="true"
-            className={cn(
-              "size-3 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0",
-              isVaultLockedThread ? "text-primary" : "text-sidebar-foreground/80",
-            )}
+            className="size-3 transition-all duration-150 group-hover/thread-rename:scale-75 group-hover/thread-rename:opacity-0"
           />
         ) : (
           <MessageSquareIcon

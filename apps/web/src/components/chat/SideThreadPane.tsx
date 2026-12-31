@@ -237,7 +237,7 @@ export default function SideThreadPane(props: {
       const toastId = toastManager.add({
         type: "info",
         title: gt`Moved to Recently deleted`,
-        description: gt`"${{ title: shell.title }}" will be kept for 30 days.`,
+        description: gt`Saved for 30 days in Settings → Recently deleted.`,
         actionProps: {
           children: gt`Undo`,
           onClick: () => {

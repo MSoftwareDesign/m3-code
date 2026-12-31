@@ -478,8 +478,8 @@ export function DriveAccess({
             const showDropdown = emailInputFocused && suggestions.length > 0;
             return (
               <div className="space-y-2">
-                <div className="relative flex items-center gap-2">
-                  <div className="relative min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
                     <Input
                       type="email"
                       aria-label={gt`Add people by email`}
@@ -499,50 +499,6 @@ export function DriveAccess({
                         }
                       }}
                     />
-                    {showDropdown ? (
-                      <div
-                        role="listbox"
-                        aria-label={gt`Suggested people`}
-                        data-testid="share-collaborator-suggestions"
-                        className="absolute inset-x-0 top-full z-40 mt-1 overflow-hidden rounded-lg border border-border bg-popover p-1 shadow-lg"
-                      >
-                        {suggestions.map((person) => (
-                          <button
-                            key={person.email}
-                            type="button"
-                            role="option"
-                            aria-selected={false}
-                            onMouseDown={(event) => {
-                              event.preventDefault();
-                              setShareEmailInput(person.email);
-                              setEmailInputFocused(false);
-                            }}
-                            className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
-                          >
-                            {person.photoLink ? (
-                              <img
-                                src={person.photoLink}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="size-6 shrink-0 rounded-full object-cover"
-                              />
-                            ) : (
-                              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-2xs font-semibold text-primary">
-                                {(person.name.charAt(0) || person.email.charAt(0)).toUpperCase()}
-                              </span>
-                            )}
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-medium text-popover-foreground">
-                                {person.name}
-                              </span>
-                              <span className="block truncate text-2xs text-muted-foreground">
-                                {person.email}
-                              </span>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
                   </div>
                   <Button
                     size="sm"
@@ -553,6 +509,50 @@ export function DriveAccess({
                     {driveBusy ? gt`Sharing…` : gt`Share`}
                   </Button>
                 </div>
+                {showDropdown ? (
+                  <div
+                    role="listbox"
+                    aria-label={gt`Suggested people`}
+                    data-testid="share-collaborator-suggestions"
+                    className="max-h-44 overflow-y-auto rounded-lg border border-border bg-popover/95 p-1 shadow-sm"
+                  >
+                    {suggestions.map((person) => (
+                      <button
+                        key={person.email}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          setShareEmailInput(person.email);
+                          setEmailInputFocused(false);
+                        }}
+                        className="flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent"
+                      >
+                        {person.photoLink ? (
+                          <img
+                            src={person.photoLink}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="size-6 shrink-0 rounded-full object-cover"
+                          />
+                        ) : (
+                          <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/15 text-2xs font-semibold text-primary">
+                            {(person.name.charAt(0) || person.email.charAt(0)).toUpperCase()}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium text-popover-foreground">
+                            {person.name}
+                          </span>
+                          <span className="block truncate text-2xs text-muted-foreground">
+                            {person.email}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
                 {!emailInputFocused && !query && availablePeople.length > 0 ? (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {availablePeople.slice(0, 4).map((person) => (
