@@ -139,7 +139,9 @@ import { useRenderedAppearance } from "../hooks/useTheme";
 import { useClientSettings } from "../hooks/useSettings";
 import { chatMarkdownClipboardPayload } from "../markdown-clipboard";
 import {
+  extractIntendedAppNameFromLinkLabel,
   isLocalEditorFileHref,
+  isNativeAppFilePath,
   normalizeMarkdownLinkHrefKey,
   resolveInlineCodeFileLinkMeta,
   resolveMarkdownFileLinkMeta,
@@ -1087,6 +1089,8 @@ function useChatMarkdownState(
     mediaSource?: string,
     // A link's own descriptive label, which then renders as the link instead of a chip.
     linkLabel?: ReactNode,
+    // Optional app explicitly named by the link label (e.g. "Open in Bambu Studio").
+    intendedAppName?: string | null,
   ) => {
     const resolveHostPath = () =>
       resolveMarkdownFileHostPath({
@@ -1101,17 +1105,23 @@ function useChatMarkdownState(
       isClientHost &&
       canOperateHost &&
       availableEditors.includes("file-manager");
-    const useMacDefault =
-      isMacOS &&
-      isClientHost &&
-      !!window.desktopBridge &&
-      canUseShellActions &&
-      environmentId !== null &&
-      availableEditors.includes("file-manager") &&
+    const isSafeDirectMacFile =
       !isAppBundle &&
       !/\.(?:command|workflow|scpt|pkg|mpkg|terminal|tool|action|inetloc|webloc|url|sh|bash|zsh|fish|exe|bat|cmd)$/i.test(
         fileLinkMeta.filePath,
       );
+    const hasDesktopNativeOpen = Boolean(window.desktopBridge?.openFileWith);
+    const isMacDesktop =
+      isMacOS ||
+      (hasDesktopNativeOpen && typeof navigator !== "undefined" && /mac/i.test(navigator.platform));
+    const useMacDefault =
+      isMacDesktop &&
+      isClientHost &&
+      canUseShellActions &&
+      environmentId !== null &&
+      (availableEditors.includes("file-manager") || hasDesktopNativeOpen) &&
+      isSafeDirectMacFile;
+    const preferDefaultApp = Boolean(intendedAppName) || isNativeAppFilePath(fileLinkMeta.filePath);
     const mediaPath = mediaSource ?? fileLinkMeta.filePath;
     const canPreviewMedia =
       mediaMimeTypeFromExtension(
@@ -1177,13 +1187,27 @@ function useChatMarkdownState(
         }
         onOpenDefault={
           useMacDefault
-            ? async () =>
-                openInEditor({
+            ? async () => {
+                const target = (await resolveHostPath()).absolutePath;
+                if (
+                  window.desktopBridge?.openFileWith &&
+                  (intendedAppName || !availableEditors.includes("file-manager"))
+                ) {
+                  const opened = await window.desktopBridge.openFileWith({
+                    path: target,
+                    ...(intendedAppName ? { appName: intendedAppName } : { defaultApp: true }),
+                  });
+                  if (opened) return AsyncResult.success(undefined);
+                }
+                return openInEditor({
                   environmentId,
-                  input: { cwd: (await resolveHostPath()).absolutePath, editor: "file-manager" },
-                })
+                  input: { cwd: target, editor: "file-manager" },
+                });
+              }
             : undefined
         }
+        defaultAppMenuLabel={intendedAppName ? gt`Open in ${{ app: intendedAppName }}` : undefined}
+        preferDefaultAppOnModifierClick={preferDefaultApp}
         onOpenWith={
           useMacDefault && window.desktopBridge?.openFileWith
             ? async () => {
@@ -1842,6 +1866,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
           `[${(label || fileLinkMeta.basename).replace(/[\\[\]]/g, (char) => `&#${char.charCodeAt(0)};`)}](${markdownDestination(normalizedHref)})`;
     // Path, blank, and image-only labels render as a chip; any other label is the link itself.
     const labelledWithFile = isMarkdownFileLinkLabel(label, normalizedHref);
+    const intendedAppName = labelledWithFile ? null : extractIntendedAppNameFromLinkLabel(label);
     // Media previews resolve the parsed host path; they do not understand the sandbox: scheme.
     return fileLinkChip(
       fileLinkMeta,
@@ -1849,6 +1874,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       labelledWithFile,
       parseMarkdownSandboxFileLink(normalizedHref) ? undefined : normalizedHref,
       labelledWithFile ? undefined : children,
+      intendedAppName,
     );
   },
   code: MarkdownCode,

@@ -31,6 +31,42 @@ export function shouldOpenMarkdownFileLinkInEditor(
   return isTerminalLinkActivation(event, platform);
 }
 
+const INTENDED_APP_LABEL_REGEX =
+  /^\s*(?:open|view|show|reveal|launch|edit|preview|slice|print)\s+(?:in|with)\s+([A-Za-z0-9][A-Za-z0-9 .+\-_&/]{1,42}?)\s*$/i;
+
+const GENERIC_LINK_APP_STOPWORDS = new Set([
+  "browser",
+  "tab",
+  "new tab",
+  "window",
+  "new window",
+  "editor",
+  "panel",
+  "sidebar",
+  "chat",
+  "app",
+  "default app",
+  "folder",
+  "directory",
+]);
+
+/** Extracts an explicitly named macOS app from labels like "Open in Bambu Studio". */
+export function extractIntendedAppNameFromLinkLabel(label: string): string | null {
+  const match = INTENDED_APP_LABEL_REGEX.exec(label);
+  const candidate = match?.[1]?.trim();
+  if (!candidate) return null;
+  if (GENERIC_LINK_APP_STOPWORDS.has(candidate.toLowerCase())) return null;
+  return candidate;
+}
+
+const NATIVE_APP_FILE_EXT_REGEX =
+  /\.(?:3mf|stl|step|stp|obj|fbx|glb|gltf|blend|shapr|f3d|iges|igs|kicad_pcb|kicad_sch|kicad_pro|schdoc|pcbdoc|zip|tar|gz|tgz|bz2|xz|7z|rar|dmg|iso|pdf|doc|docx|xls|xlsx|ppt|pptx|key|pages|numbers|psd|ai|sketch|fig|xd|png|jpe?g|webp|heic|heif|gif|bmp|tiff?|mp4|mov|m4v|mkv|webm|mp3|wav|m4a|flac|aac)$/i;
+
+/** Binary/native-app file types that should open in their OS app instead of a code editor. */
+export function isNativeAppFilePath(filePath: string): boolean {
+  return NATIVE_APP_FILE_EXT_REGEX.test(filePath);
+}
+
 export function rewriteMarkdownFileUriHref(href: string | undefined): string | null {
   if (!href) return null;
   const normalized = normalizeMarkdownLinkDestination(href);

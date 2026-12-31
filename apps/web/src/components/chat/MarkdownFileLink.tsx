@@ -50,6 +50,8 @@ interface MarkdownFileLinkProps {
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenDefault?: MarkdownFileLinkProps["onOpen"];
+  defaultAppMenuLabel?: string | undefined;
+  preferDefaultAppOnModifierClick?: boolean | undefined;
   onOpenWith?: MarkdownFileLinkProps["onOpen"];
   onOpenInPanel: (panelPath: string, line: number | undefined) => void;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
@@ -84,6 +86,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   threadRef,
   onOpen,
   onOpenDefault,
+  defaultAppMenuLabel,
+  preferDefaultAppOnModifierClick = false,
   onOpenWith,
   onOpenInPanel,
   resolveOpenInDiff,
@@ -268,7 +272,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       const openInDiff = resolveOpenInDiff?.() ?? null;
       const clicked = await api.contextMenu.show(
         [
-          ...(onOpenDefault ? [{ id: "default-app", label: gt`Open in default app` }] : []),
+          ...(onOpenDefault
+            ? [{ id: "default-app", label: defaultAppMenuLabel ?? gt`Open in default app` }]
+            : []),
           ...(onOpenWith ? [{ id: "open-with", label: gt`Open With…` }] : []),
           ...(onOpenDefault && threadRef && panelPath
             ? [{ id: "panel", label: gt`Open in panel` }]
@@ -371,6 +377,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const handlePrimaryClick = (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (onOpenDefault && preferDefaultAppOnModifierClick) {
+      handleOpenInEditor(onOpenDefault);
+      return;
+    }
     if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
       handleOpenInEditor();
       return;
@@ -497,6 +507,8 @@ function areMarkdownFileLinkPropsEqual(
     previous.threadRef === next.threadRef &&
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpenDefault === next.onOpenDefault &&
+    previous.defaultAppMenuLabel === next.defaultAppMenuLabel &&
+    previous.preferDefaultAppOnModifierClick === next.preferDefaultAppOnModifierClick &&
     previous.onOpenWith === next.onOpenWith &&
     previous.onOpen === next.onOpen &&
     previous.onOpenInPanel === next.onOpenInPanel &&
