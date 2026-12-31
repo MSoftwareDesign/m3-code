@@ -111,7 +111,9 @@ export const usePrivateThreadsStore = create<PrivateThreadsStoreState>((set, get
         window.desktopBridge?.privateVault?.({ action: "status" }).catch(() => null) ??
           Promise.resolve(null),
       ]);
-      const patch: Partial<PrivateThreadsStoreState> = {};
+      const patch: {
+        -readonly [K in keyof PrivateThreadsStoreState]?: PrivateThreadsStoreState[K];
+      } = {};
       if (privateRes?.ok) {
         const payload = (await privateRes.json()) as { readonly threadIds?: unknown };
         if (Array.isArray(payload.threadIds)) {

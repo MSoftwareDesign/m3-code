@@ -1,10 +1,11 @@
-import { execFile } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Electron from "electron";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import * as Channels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -65,7 +66,7 @@ function openApplePasswordsApp(): Promise<boolean> {
       resolve(false);
       return;
     }
-    execFile("/usr/bin/open", ["-a", "Passwords"], (err) => {
+    NodeChildProcess.execFile("/usr/bin/open", ["-a", "Passwords"], (err) => {
       if (!err) {
         resolve(true);
         return;
@@ -81,18 +82,26 @@ function openApplePasswordsApp(): Promise<boolean> {
 
 export const privateVault = DesktopIpc.makeIpcMethod({
   channel: Channels.PRIVATE_VAULT_CHANNEL,
-  mode: "invoke",
-  handler: Effect.fn("desktop.ipc.privateVault")(function* (input: {
-    readonly action:
-      | "status"
-      | "saveTouchId"
-      | "unlockTouchId"
-      | "removeTouchId"
-      | "openApplePasswords";
-    readonly threadId?: string | undefined;
-    readonly password?: string | undefined;
-    readonly reason?: string | undefined;
-  }) {
+  payload: Schema.Struct({
+    action: Schema.Literals([
+      "status",
+      "saveTouchId",
+      "unlockTouchId",
+      "removeTouchId",
+      "openApplePasswords",
+    ]),
+    threadId: Schema.optional(Schema.String),
+    password: Schema.optional(Schema.String),
+    reason: Schema.optional(Schema.String),
+  }),
+  result: Schema.Struct({
+    ok: Schema.Boolean,
+    touchIdSupported: Schema.Boolean,
+    savedThreadIds: Schema.optional(Schema.Array(Schema.String)),
+    password: Schema.optional(Schema.String),
+    error: Schema.optional(Schema.String),
+  }),
+  handler: Effect.fn("desktop.ipc.privateVault")(function* (input) {
     const touchIdSupported = isTouchIdSupported();
     if (input.action === "openApplePasswords") {
       const opened = yield* Effect.promise(() => openApplePasswordsApp());
