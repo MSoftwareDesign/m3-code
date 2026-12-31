@@ -184,6 +184,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type SetStateAction,
   use,
   useEffect,
@@ -4296,6 +4297,7 @@ export default function ChatView(props: ChatViewProps) {
                             onTogglePrivate={handleTogglePrivateModeStable}
                             onPermanentDelete={handlePermanentDeletePrivateThreadStable}
                             onVaultStateChanged={() => {
+                              if (!activeThreadRef) return;
                               void navigate({
                                 to: "/$environmentId/$threadId",
                                 params: buildThreadRouteParams(activeThreadRef),

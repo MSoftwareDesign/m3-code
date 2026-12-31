@@ -297,6 +297,7 @@ import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
 import { closeOpenPopups } from "../ui/open-popups";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { hasProviderSetup } from "./ProviderStatusBanner";
@@ -4963,7 +4964,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         }
                         label={
                           isHumanOnlyMode
-                            ? gt`People only mode — AI will not reply. Click to switch back to AI.`
+                            ? gt`People only mode. AI will not reply. Click to switch back to AI.`
                             : gt`Switch to People only mode (chat directly without AI)`
                         }
                       >

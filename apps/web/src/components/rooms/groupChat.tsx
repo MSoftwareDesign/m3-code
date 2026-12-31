@@ -51,6 +51,7 @@ export type GroupMessageMeta = {
   readonly author: string;
   readonly model: string;
   readonly colorHex: string;
+  readonly colorIndex: number;
   readonly isSelf: boolean;
   readonly isAssistant: boolean;
   readonly at?: number | undefined;
@@ -331,6 +332,7 @@ export function useGroupMessageMeta(
           isSelf && colors[group.room]?.[pKey] === undefined
             ? "var(--primary)"
             : resolveParticipantHex(colors, group.room, pKey, entry.color),
+        colorIndex: resolveParticipantColorIndex(colors, group.room, pKey, entry.color),
         isSelf,
         isAssistant: entry.kind === "reply" || role === "assistant",
         at: entry.at,
@@ -351,6 +353,7 @@ export function useGroupMessageMeta(
       colors[group.room]?.[selfId] === undefined
         ? "var(--primary)"
         : resolveParticipantHex(colors, group.room, selfId),
+    colorIndex: resolveParticipantColorIndex(colors, group.room, selfId),
     isSelf: true,
     isAssistant: role === "assistant",
   };
@@ -532,7 +535,7 @@ export function GroupMessageAttribution({
         ) : null}
         {!meta.isAssistant && meta.entry?.kind === "message"
           ? (() => {
-              const quoted = parseQuotedComment(meta.text);
+              const quoted = parseQuotedComment(meta.text ?? "");
               if (!quoted) {
                 return (
                   <span className="rounded-md border border-border/70 bg-muted/40 px-1.5 py-0.5 text-3xs leading-none text-muted-foreground">
