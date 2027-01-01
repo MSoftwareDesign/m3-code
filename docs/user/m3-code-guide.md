@@ -12,13 +12,13 @@ Use this guide to answer questions about how M3 Code's desktop features work.
 ## Tabs & Pop-Out Windows
 
 - **Single-click** any chat in the sidebar (or search results) to peek in a temporary _italic_ **Preview Tab** without cluttering your tab bar.
-- **Double-click** a chat or tab — or start typing in it — to keep it open as a permanent tab.
+- **⌘+Click** a chat or preview tab — or start typing in it — to keep it open as a permanent tab.
 - **Shortcuts:** `⌘1–9` jump to tabs, `⌘T` new tab, `⌘W` close active tab (closes the active side chat instead when focus is inside the side-chat pane), `⌘⇧T` reopen last closed tab.
 - **Pop-out windows:** Drag any main tab downward/outward to pop it into its own window, or right-click → **Open in new window**. Window layouts are preserved across app updates.
 
 ## Sidebar, Folders & Search
 
-- **Hover-to-rename:** Hover any project, chat, or side-chat icon to morph it into a rename pencil (double-click opens a permanent tab instead of renaming).
+- **Hover-to-rename:** Hover any project, chat, or side-chat icon to morph it into a rename pencil.
 - **Multi-open folders:** Open as many project folders simultaneously as you want; drag folders and chats to reorder, or use selection mode to bulk-move, archive, or delete across folders.
 - **Search auto-reveal:** Search results show each chat's folder name (`📁 Project`) right beneath the title. Clicking a result opens it, clears search, expands its folder (including nested archive folders), scrolls straight to it, and highlights it.
 - **Status pills:** **Working** = blue, **Waiting** = yellow, **Done** = green (matching tab dots).

@@ -367,27 +367,24 @@ export function SharedRows({
                           event,
                           rows.map((row) => row.key),
                         )
-                      )
-                        openChat(room, chat);
-                    }}
-                    onDoubleClick={(event) => {
-                      event.preventDefault();
-                      const localThreadId = memberships[room]?.groupThreads?.[chat];
-                      const primaryEnv = useRooms.getState().folder ? undefined : undefined;
-                      void primaryEnv;
-                      if (localThreadId) {
-                        const envId = Object.values(useChatTabsStore.getState().tabs)[0]
-                          ?.environmentId;
-                        if (envId) {
-                          useChatTabsStore
-                            .getState()
-                            .openTab(scopeThreadRef(envId, localThreadId), {
-                              title,
-                              preview: false,
-                            });
+                      ) {
+                        if (event.metaKey || event.ctrlKey) {
+                          const localThreadId = memberships[room]?.groupThreads?.[chat];
+                          if (localThreadId) {
+                            const envId = Object.values(useChatTabsStore.getState().tabs)[0]
+                              ?.environmentId;
+                            if (envId) {
+                              useChatTabsStore
+                                .getState()
+                                .openTab(scopeThreadRef(envId, localThreadId), {
+                                  title,
+                                  preview: false,
+                                });
+                            }
+                          }
                         }
+                        openChat(room, chat);
                       }
-                      openChat(room, chat);
                     }}
                   >
                     {isHighlighted ? (
@@ -478,7 +475,19 @@ export function SharedSearchResults({
               aria-current={
                 pathname === "/shared/" + hit.room + "/" + hit.chat ? "page" : undefined
               }
-              onClick={() => {
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey) {
+                  const localThreadId = memberships[hit.room]?.groupThreads?.[hit.chat];
+                  if (localThreadId) {
+                    const envId = Object.values(useChatTabsStore.getState().tabs)[0]?.environmentId;
+                    if (envId) {
+                      useChatTabsStore.getState().openTab(scopeThreadRef(envId, localThreadId), {
+                        title: hit.title,
+                        preview: false,
+                      });
+                    }
+                  }
+                }
                 openChat(hit.room, hit.chat);
                 onReveal?.(hit.room, hit.chat, memberships[hit.room]?.project);
               }}

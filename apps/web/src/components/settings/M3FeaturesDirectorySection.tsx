@@ -24,7 +24,7 @@ export function M3FeaturesDirectorySection() {
   }> = [
     {
       title: gt`Peek tabs, permanent tabs, pop-outs & side chats`,
-      description: gt`Single-click any chat to peek in a temporary italic tab without cluttering your tab bar; double-click (or start typing) to keep it open permanently. Drag tabs out to pop into windows (⌘1–9, ⌘T, ⌘W), and use /side for split or pop-out side chats that dock back to their parent conversation.`,
+      description: gt`Click any chat to peek in a reusable italic tab without overwriting tabs you are working in; ⌘+Click (or start typing) to open a permanent tab. Drag tabs out to pop into windows (⌘1–9, ⌘T, ⌘W), and use /side for split or pop-out side chats that dock back to their parent conversation.`,
       actionLabel: gt`Chat settings`,
       to: "/settings/chat",
     },

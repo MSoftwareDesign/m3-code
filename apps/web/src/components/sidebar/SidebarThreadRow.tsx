@@ -1100,19 +1100,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.preventDefault();
     onThreadActivate(threadRef);
   };
-  const handleDoubleClick = (event: ReactMouseEvent) => {
-    if (isRenaming || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
-      return;
-    }
-    if ((event.target as HTMLElement).closest("button, a, input")) return;
-    event.preventDefault();
-    useChatTabsStore.getState().openTab(threadRef, {
-      title: thread.title,
-      projectTitle: props.projectDisplayName ?? undefined,
-      preview: false,
-    });
-    onThreadActivate(threadRef);
-  };
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const fileDropHandlers = onFileDropThreads
     ? makeWorkspaceFileDropHandlers({
@@ -1963,7 +1950,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
               onPointerDown={intentPrefetch.onPointerDown}
-              onDoubleClick={handleDoubleClick}
               onKeyDown={handleKeyDown}
               onContextMenu={handleContextMenu}
             />
@@ -2257,7 +2243,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}
-            onDoubleClick={handleDoubleClick}
             onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
           />
@@ -2566,14 +2551,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               dragListeners?.onPointerDown?.(event);
               event.preventDefault();
             }}
-            onClick={props.onSelect}
-            onDoubleClick={(event) => {
-              event.preventDefault();
-              useChatTabsStore.getState().openTab(threadRef, {
-                title: thread.title,
-                projectTitle: props.projectDisplayName ?? undefined,
-                preview: false,
-              });
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey) {
+                event.preventDefault();
+                useChatTabsStore.getState().openTab(threadRef, {
+                  title: thread.title,
+                  projectTitle: props.projectDisplayName ?? undefined,
+                  preview: false,
+                });
+              }
               props.onSelect();
             }}
             onContextMenu={(event) => {

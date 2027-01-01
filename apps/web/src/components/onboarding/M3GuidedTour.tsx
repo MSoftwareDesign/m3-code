@@ -69,7 +69,7 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     bullets: [
       "Results display each chat's folder name directly below its title.",
       "Click any result to clear search, expand its folder (including ChatGPT, Claude, or Gemini Archives), scroll straight to it, and highlight it.",
-      "Double-click a search result to pin it as a permanent tab.",
+      "⌘+Click a search result to open it directly as a permanent tab.",
     ],
   },
   {
@@ -109,8 +109,8 @@ const TOUR_STEPS: ReadonlyArray<TourStep> = [
     preferredSide: "right",
     summary: "Browse chats in your sidebar rapidly without piling up dozens of open tabs.",
     bullets: [
-      "Single-click any chat in the sidebar to peek at it in a temporary italic tab that gets reused as you browse.",
-      "Double-click that chat in the sidebar (or start typing) to keep it open as a permanent tab.",
+      "Click any chat in the sidebar to peek at it in a single reusable italic tab without overwriting tabs you're already working in.",
+      "⌘+Click any chat in the sidebar (or start typing) to open it as a permanent tab.",
       "Drag any tab out to pop it into its own window; window positions persist across updates.",
     ],
     demo: "peek-tabs",
@@ -446,20 +446,19 @@ function PeekTabsPractice() {
   const [peekTab, setPeekTab] = useState<string | null>(null);
   const [active, setActive] = useState<string>("API Latency Notes");
 
-  const handleSingleClick = (name: string) => {
+  const handleClick = (name: string, pin: boolean) => {
     setActive(name);
+    if (pin) {
+      if (!pinnedTabs.includes(name)) {
+        setPinnedTabs((prev) => [...prev, name]);
+      }
+      if (peekTab === name) {
+        setPeekTab(null);
+      }
+      return;
+    }
     if (!pinnedTabs.includes(name)) {
       setPeekTab(name);
-    }
-  };
-
-  const handleDoubleClick = (name: string) => {
-    setActive(name);
-    if (!pinnedTabs.includes(name)) {
-      setPinnedTabs((prev) => [...prev, name]);
-    }
-    if (peekTab === name) {
-      setPeekTab(null);
     }
   };
 
@@ -469,7 +468,7 @@ function PeekTabsPractice() {
       style={{ background: "color-mix(in oklab, var(--card) 75%, transparent)" }}
     >
       <div className="text-[10.5px] font-medium text-muted-foreground">
-        Try it: single-click a chat to peek, double-click to keep its tab
+        Try it: click a chat to peek, ⌘+Click to open a permanent tab
       </div>
       {/* Mini tab strip */}
       <div className="flex flex-wrap items-center gap-1 border-b border-border/60 pb-1.5">
@@ -506,8 +505,7 @@ function PeekTabsPractice() {
             <button
               key={name}
               type="button"
-              onClick={() => handleSingleClick(name)}
-              onDoubleClick={() => handleDoubleClick(name)}
+              onClick={(event) => handleClick(name, event.metaKey || event.ctrlKey)}
               className={`flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-left text-[11px] transition-colors ${
                 isCurrent
                   ? "bg-primary/15 font-medium text-foreground"
@@ -516,7 +514,7 @@ function PeekTabsPractice() {
             >
               <span className="truncate">{name}</span>
               <span className="shrink-0 text-[10px] opacity-75">
-                {isPinned ? "Pinned" : peekTab === name ? "Peeking" : "Click / 2×"}
+                {isPinned ? "Open tab" : peekTab === name ? "Peeking" : "Click / ⌘+Click"}
               </span>
             </button>
           );

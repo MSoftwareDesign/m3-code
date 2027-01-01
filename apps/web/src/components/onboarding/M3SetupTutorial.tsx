@@ -424,10 +424,10 @@ export function M3SetupTutorialHost() {
               </p>
               <div className="grid gap-2.5 sm:grid-cols-2">
                 <GlassFeatureTile icon={AppWindowIcon} title="Peek tabs, permanent tabs & pop-outs">
-                  <strong className="font-semibold text-foreground">Single-click</strong> any chat
-                  to peek in a temporary italic tab;{" "}
-                  <strong className="font-semibold text-foreground">double-click</strong> (or start
-                  typing) to keep it open. Drag any tab out to pop it into its own window.
+                  <strong className="font-semibold text-foreground">Click</strong> any chat to peek
+                  in a reusable italic tab;{" "}
+                  <strong className="font-semibold text-foreground">⌘+Click</strong> (or start
+                  typing) to open a permanent tab. Drag any tab out to pop it into its own window.
                 </GlassFeatureTile>
                 <GlassFeatureTile icon={MessageSquarePlusIcon} title="Hover-to-rename & side chats">
                   Hover any folder, chat, or side-chat icon to turn it into a rename pencil. Open{" "}

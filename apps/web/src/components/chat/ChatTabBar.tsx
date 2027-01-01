@@ -757,16 +757,15 @@ export function ChatTabBar({
               data-tab-preview={tab.preview ? "true" : undefined}
               title={
                 tab.preview
-                  ? gt`${liveTitle} — Preview tab (double-click or start typing to keep open)`
+                  ? gt`${liveTitle} — Preview tab (${isMacUi ? "⌘" : "Ctrl"}+click or start typing to keep open)`
                   : liveTitle
               }
-              onDoubleClick={(event) => {
-                if ((event.target as HTMLElement).closest("button")) return;
-                if (tab.preview) pinTab(tab.key);
-              }}
               onClick={(event) => {
                 if (suppressClick.current && event.detail > 0) return;
                 if ((event.target as HTMLElement).closest("button")) return;
+                if ((isMacUi ? event.metaKey : event.ctrlKey) && tab.preview) {
+                  pinTab(tab.key);
+                }
                 if (!isActive) {
                   onOpenTab(scopeThreadRef(tab.environmentId, tab.threadId));
                 }

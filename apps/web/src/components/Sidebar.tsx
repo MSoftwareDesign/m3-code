@@ -2398,9 +2398,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       routeRowThreadKey !== null && orderedThreadKeysRef.current.includes(routeRowThreadKey)
         ? routeRowThreadKey
         : null;
-    if (isModClick || (selecting && !event.shiftKey)) {
+    if (!selecting && isModClick) {
       event.preventDefault();
-      toggleThreadSelection(threadKey, selecting ? null : openThreadKey);
+      setSelectedShared([]);
+      setSelectedFolders([]);
+      const shell = threadByKeyRef.current.get(threadKey);
+      useChatTabsStore.getState().openTab(threadRef, {
+        title: shell?.title,
+        preview: false,
+      });
+      navigateToThread(threadRef);
+      return;
+    }
+    if (selecting && !event.shiftKey) {
+      event.preventDefault();
+      toggleThreadSelection(threadKey, null);
       return;
     }
     if (event.shiftKey) {
@@ -5590,12 +5602,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   )
                                 }
                                 onSelect={(key, event, keys) => {
-                                  if (
-                                    !selecting &&
-                                    !event.metaKey &&
-                                    !event.ctrlKey &&
-                                    !event.shiftKey
-                                  ) {
+                                  if (!selecting && !event.shiftKey) {
                                     clearSelection();
                                     return false;
                                   }
