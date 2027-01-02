@@ -759,6 +759,7 @@ export function LiveWorkEntryTimelineRow({
         toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
         failed={failed}
         active={row.active}
+        mercury={row.active && (thoughtIsStatus || row.entry.itemType === "reasoning")}
       />
     </button>
   );
