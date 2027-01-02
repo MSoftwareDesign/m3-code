@@ -3304,105 +3304,69 @@ code {
     0 1px 2px rgb(0 0 0 / 16%);
 }
 
-/* Subtle frosted glass vessel for sidebar chat icons (4-state hierarchy). */
+/* Subtle vessel for sidebar chat icons (4-state hierarchy; flat rrect fast-path for 0% scroll GPU). */
 .m3-chat-icon-vessel {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--foreground) 7%, transparent),
-    color-mix(in srgb, var(--foreground) 3%, transparent)
-  );
+  background-color: color-mix(in srgb, var(--foreground) 5%, transparent);
   border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 14%, transparent);
 }
 
-/* Shared chat: luminous lighter frosted glass (open, collaborative). */
+/* Shared chat: luminous lighter frosted surface (open, collaborative). */
 .m3-chat-icon-vessel.m3-chat-icon-vessel-shared {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, white 22%, transparent),
-    color-mix(in srgb, white 11%, transparent)
-  );
+  background-color: color-mix(in srgb, white 17%, transparent);
   border: 1px solid color-mix(in srgb, white 34%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 30%, transparent);
   color: color-mix(in srgb, white 94%, var(--foreground));
 }
 
 :root:not(.dark) .m3-chat-icon-vessel.m3-chat-icon-vessel-shared {
-  background: linear-gradient(180deg, #ffffff, rgb(255 255 255 / 78%));
+  background-color: rgb(255 255 255 / 92%);
   border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent);
-  box-shadow:
-    inset 0 1px 0 #ffffff,
-    0 1px 2px rgb(0 0 0 / 6%);
   color: var(--foreground);
 }
 
-/* Private chat (local-only, unlocked): dark gray glass + dashed outline. */
+/* Private chat (local-only, unlocked): dark gray + dashed outline. */
 .m3-chat-icon-vessel.m3-chat-icon-vessel-private {
-  background: color-mix(in srgb, #14110e 68%, transparent);
+  background-color: color-mix(in srgb, #14110e 68%, transparent);
   border: 1px dashed color-mix(in srgb, var(--foreground) 32%, transparent);
-  box-shadow: none;
   color: color-mix(in srgb, var(--foreground) 80%, transparent);
 }
 
 :root:not(.dark) .m3-chat-icon-vessel.m3-chat-icon-vessel-private {
-  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  background-color: color-mix(in srgb, var(--foreground) 12%, transparent);
   border: 1px dashed color-mix(in srgb, var(--foreground) 42%, transparent);
-  box-shadow: none;
   color: var(--foreground);
 }
 
 /* Sealed Private Vault (AES-256 encrypted): deep matte black + solid outline. */
 .m3-chat-icon-vessel.m3-chat-icon-vessel-sealed {
-  background: #090807;
+  background-color: #090807;
   border: 1px solid color-mix(in srgb, var(--foreground) 38%, transparent);
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 12%, transparent),
-    0 1px 3px rgb(0 0 0 / 28%);
   color: #f5f0ea;
 }
 
 :root:not(.dark) .m3-chat-icon-vessel.m3-chat-icon-vessel-sealed {
-  background: #1b1510;
+  background-color: #1b1510;
   border: 1px solid #1b1510;
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
-    0 1px 3px rgb(0 0 0 / 18%);
   color: #faf7f2;
 }
 
 /* Active/selected row: ALL chat types highlight cleanly in the active theme accent. */
 .m3-active-chat-surface .m3-chat-icon-vessel,
 .m3-chat-icon-vessel.m3-chat-icon-vessel-active {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--primary) 26%, var(--card)),
-    color-mix(in srgb, var(--primary) 14%, var(--card))
-  );
+  background-color: color-mix(in srgb, var(--primary) 20%, var(--card));
   border: 1px solid color-mix(in srgb, var(--primary) 55%, transparent);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 22%, transparent);
   color: var(--primary);
 }
 
-/* Option A: Theme-tinted frosted user message bubble (0% idle GPU, crisp contrast in Dark & Light). */
+/* Option A: Theme-tinted user message bubble (flat background-color + border = Skia fast-path, ~0% scroll GPU). */
 .m3-user-message-bubble {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--primary) 24%, var(--message-surface)),
-    color-mix(in srgb, var(--primary) 16%, var(--message-surface))
-  );
-  border: 1px solid color-mix(in srgb, var(--primary) 44%, var(--border));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 16%, transparent);
+  background-color: color-mix(in srgb, var(--primary) 20%, var(--message-surface));
+  border: 1px solid color-mix(in srgb, var(--primary) 42%, var(--border));
   color: var(--message-foreground);
 }
 
 :root:not(.dark) .m3-user-message-bubble {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--primary) 17%, var(--message-surface)),
-    color-mix(in srgb, var(--primary) 10%, var(--message-surface))
-  );
+  background-color: color-mix(in srgb, var(--primary) 13%, var(--message-surface));
   border: 1px solid color-mix(in srgb, var(--primary) 34%, var(--border));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, white 60%, transparent);
 }
 
 /* Clear Frosted Liquid Glass — Theme-colored Send & Soft Ruby Stop composer buttons. */

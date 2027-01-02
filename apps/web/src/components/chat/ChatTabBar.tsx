@@ -95,11 +95,8 @@ export function ChatTabBar({
   const roomsArchived = useRooms((state) => state.archived);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
 
-  const [dragState, setDragState] = useState<{
-    readonly key: string;
-    readonly dx: number;
-    readonly dy: number;
-  } | null>(null);
+  // Track only which tab key is actively being dragged so pointermove never triggers React re-renders.
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [dropPreview, setDropPreview] = useState<{ x: number; y: number; title: string } | null>(
     null,
   );
@@ -119,14 +116,32 @@ export function ChatTabBar({
     readonly startY: number;
     lastClientX: number;
     lastClientY: number;
+    lastDx: number;
+    barLeft: number;
+    barScrollLeft: number;
+    slots: Array<{ readonly key: string; readonly left: number; readonly width: number }>;
+    popOutActive: boolean;
     active: boolean;
   } | null>(null);
 
-  // Returns a tab's exact untransformed layout `left` in viewport coordinates (immune to CSS transforms/scale).
-  const computeSlotLeft = (node: HTMLDivElement): number => {
+  // Measure each tab's untransformed layout slot ONCE on drag start and after a reorder (0 reflows per pointermove).
+  const measureDragSlots = () => {
     const bar = tabBarRef.current;
-    if (!bar) return node.getBoundingClientRect().left;
-    return bar.getBoundingClientRect().left + node.offsetLeft - bar.scrollLeft;
+    const barLeft = bar ? bar.getBoundingClientRect().left : 0;
+    const barScrollLeft = bar ? bar.scrollLeft : 0;
+    const currentTabs = useChatTabsStore.getState().tabs;
+    const slots: Array<{ readonly key: string; readonly left: number; readonly width: number }> =
+      [];
+    for (const tab of currentTabs) {
+      const node = tabNodesRef.current.get(tab.key);
+      if (!node) continue;
+      slots.push({
+        key: tab.key,
+        left: barLeft + node.offsetLeft - barScrollLeft,
+        width: node.offsetWidth,
+      });
+    }
+    return { barLeft, barScrollLeft, slots };
   };
 
   // Show ⌘1–⌘9 tab shortcut badges only while holding ⌘ (or Ctrl on non-macOS),
@@ -337,21 +352,18 @@ export function ChatTabBar({
       const prev = prevRects.get(key);
 
       if (origin && origin.active && origin.key === key) {
-        const slotLeft = computeSlotLeft(node);
-        nextRects.set(key, node.getBoundingClientRect());
+        const measured = measureDragSlots();
+        origin.barLeft = measured.barLeft;
+        origin.barScrollLeft = measured.barScrollLeft;
+        origin.slots = measured.slots;
+        const ownSlot = measured.slots.find((s) => s.key === key);
+        const slotLeft = ownSlot ? ownSlot.left : node.getBoundingClientRect().left;
         const dx = origin.lastClientX - origin.grabOffsetX - slotLeft;
-        const dyRaw = origin.lastClientY - origin.startY;
-        const shouldPopOut =
-          threadPopoutsSupported && Math.abs(dyRaw) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX;
-        const dy = shouldPopOut ? dyRaw : Math.abs(dyRaw) > 10 ? dyRaw * 0.35 : 0;
-        setDragState((prevDrag) =>
-          prevDrag &&
-          prevDrag.key === origin.key &&
-          Math.abs(prevDrag.dx - dx) < 0.5 &&
-          Math.abs(prevDrag.dy - dy) < 0.5
-            ? prevDrag
-            : { key: origin.key, dx, dy },
-        );
+        origin.lastDx = dx;
+        // Keep the dragged tab glued strictly on the horizontal rail (dy = 0) via direct DOM transform.
+        node.style.transition = "none";
+        node.style.transform = `translate3d(${dx}px, 0, 0)`;
+        nextRects.set(key, node.getBoundingClientRect());
         continue;
       }
 
@@ -534,7 +546,9 @@ export function ChatTabBar({
     if ((event.target as HTMLElement).closest("button")) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     suppressClick.current = false;
-    const slotLeft = computeSlotLeft(event.currentTarget);
+    const measured = measureDragSlots();
+    const ownSlot = measured.slots.find((s) => s.key === tab.key);
+    const slotLeft = ownSlot ? ownSlot.left : event.currentTarget.getBoundingClientRect().left;
     dragOriginRef.current = {
       key: tab.key,
       tab,
@@ -544,6 +558,11 @@ export function ChatTabBar({
       startY: event.clientY,
       lastClientX: event.clientX,
       lastClientY: event.clientY,
+      lastDx: 0,
+      barLeft: measured.barLeft,
+      barScrollLeft: measured.barScrollLeft,
+      slots: measured.slots,
+      popOutActive: false,
       active: false,
     };
   };
@@ -564,50 +583,67 @@ export function ChatTabBar({
 
     if (!origin.active && (Math.abs(rawDx) > 5 || Math.abs(dy) > 5)) {
       origin.active = true;
+      setDraggingKey(origin.key);
     }
     if (!origin.active) return;
 
     const draggedNode = tabNodesRef.current.get(origin.key);
     if (!draggedNode) return;
-    const slotLeft = computeSlotLeft(draggedNode);
-    const desiredLeft = event.clientX - origin.grabOffsetX;
-    const dx = desiredLeft - slotLeft;
 
     const shouldPopOut =
       threadPopoutsSupported && Math.abs(dy) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX;
-    setDropPreview(
-      shouldPopOut ? { x: event.clientX, y: event.clientY, title: origin.tab.title } : null,
-    );
-    setDragState({
-      key: origin.key,
-      dx,
-      // Dampen small vertical hand tremor while reordering horizontally so tabs glide smoothly on the rail like Brave.
-      dy: shouldPopOut ? dy : Math.abs(dy) > 10 ? dy * 0.35 : 0,
-    });
+    if (shouldPopOut) {
+      origin.popOutActive = true;
+      setDropPreview({ x: event.clientX, y: event.clientY, title: origin.tab.title });
+    } else if (origin.popOutActive) {
+      origin.popOutActive = false;
+      setDropPreview(null);
+    }
 
-    if (!shouldPopOut) {
-      const currentTabs = useChatTabsStore.getState().tabs;
-      const fromIndex = currentTabs.findIndex((t) => t.key === origin.key);
-      if (fromIndex < 0) return;
-      const draggedCenterX = desiredLeft + draggedNode.offsetWidth / 2;
+    const fromIndex = origin.slots.findIndex((s) => s.key === origin.key);
+    const ownSlot = fromIndex >= 0 ? origin.slots[fromIndex]! : null;
+    const slotLeft = ownSlot ? ownSlot.left : origin.barLeft + draggedNode.offsetLeft;
+    const ownWidth = ownSlot ? ownSlot.width : draggedNode.offsetWidth;
+    const desiredLeft = event.clientX - origin.grabOffsetX;
+    const dx = desiredLeft - slotLeft;
+    origin.lastDx = dx;
 
-      for (let i = 0; i < currentTabs.length; i += 1) {
-        if (i === fromIndex) continue;
-        const candidate = currentTabs[i]!;
-        const node = tabNodesRef.current.get(candidate.key);
-        if (!node) continue;
-        const candidateSlotLeft = computeSlotLeft(node);
-        const candidateWidth = node.offsetWidth;
-        const midX = candidateSlotLeft + candidateWidth / 2;
-        const hysteresis = candidateWidth * TAB_REORDER_HYSTERESIS_RATIO;
-        if (
-          (i < fromIndex && draggedCenterX < midX - hysteresis) ||
-          (i > fromIndex && draggedCenterX > midX + hysteresis)
-        ) {
-          snapshotTabRects();
-          reorderTab(origin.key, candidate.key);
-          break;
+    // Direct GPU-composited transform on the horizontal rail (dy = 0 so the tab never sinks under the bottom border,
+    // and zero React re-renders per mouse move).
+    draggedNode.style.transition = "none";
+    draggedNode.style.transform = `translate3d(${dx}px, 0, 0)`;
+
+    if (!shouldPopOut && fromIndex >= 0) {
+      const draggedCenterX = desiredLeft + ownWidth / 2;
+      let targetKey: string | null = null;
+
+      // Scan from the far left when moving left, and from the far right when moving right,
+      // so fast drags jump symmetrically across multiple tabs in either direction.
+      if (dx < 0) {
+        for (let i = 0; i < fromIndex; i += 1) {
+          const slot = origin.slots[i]!;
+          const midX = slot.left + slot.width / 2;
+          const hysteresis = slot.width * TAB_REORDER_HYSTERESIS_RATIO;
+          if (draggedCenterX < midX - hysteresis) {
+            targetKey = slot.key;
+            break;
+          }
         }
+      } else if (dx > 0) {
+        for (let i = origin.slots.length - 1; i > fromIndex; i -= 1) {
+          const slot = origin.slots[i]!;
+          const midX = slot.left + slot.width / 2;
+          const hysteresis = slot.width * TAB_REORDER_HYSTERESIS_RATIO;
+          if (draggedCenterX > midX + hysteresis) {
+            targetKey = slot.key;
+            break;
+          }
+        }
+      }
+
+      if (targetKey) {
+        snapshotTabRects();
+        reorderTab(origin.key, targetKey);
       }
     }
   };
@@ -630,10 +666,10 @@ export function ChatTabBar({
 
     const dy = event ? event.clientY - origin.startY : 0;
     const wasActive = origin.active;
+    const releasedDx = origin.lastDx;
     suppressClick.current = wasActive;
-    const releasedOffset = dragState;
-    setDragState(null);
-    setDropPreview(null);
+    setDraggingKey(null);
+    if (origin.popOutActive) setDropPreview(null);
 
     if (
       !cancelled &&
@@ -642,29 +678,32 @@ export function ChatTabBar({
       threadPopoutsSupported &&
       Math.abs(dy) >= POPOUT_DRAG_VERTICAL_THRESHOLD_PX
     ) {
+      if (node) {
+        node.style.transition = "";
+        node.style.transform = "";
+      }
       handlePopOutTab(origin.tab, { x: event.screenX, y: event.screenY });
       return;
     }
 
-    // Smoothly settle the released tab back into its final slot from its exact drop offset.
-    if (
-      wasActive &&
-      releasedOffset &&
-      (Math.abs(releasedOffset.dx) > 0.5 || Math.abs(releasedOffset.dy) > 0.5)
-    ) {
-      if (node) {
+    // Smoothly settle the released tab back into its final slot from its exact horizontal drop offset.
+    if (node) {
+      if (wasActive && Math.abs(releasedDx) > 0.5) {
         node.style.transition = "none";
-        node.style.transform = `translate3d(${releasedOffset.dx}px, ${releasedOffset.dy}px, 0)`;
+        node.style.transform = `translate3d(${releasedDx}px, 0, 0)`;
         void node.getBoundingClientRect();
         node.style.transition = TAB_SLIDE_TRANSITION;
         node.style.transform = "translate3d(0, 0, 0)";
+      } else {
+        node.style.transition = "";
+        node.style.transform = "";
       }
     }
   };
 
   // Safety net: cancel an active tab drag if macOS steals focus (e.g. screenshot tool, Mission Control, alt-tab) or Escape is pressed.
   useEffect(() => {
-    if (!dragState) return;
+    if (!draggingKey) return;
     const cancel = () => finishTabDrag(undefined, true);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") cancel();
@@ -681,7 +720,7 @@ export function ChatTabBar({
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("visibilitychange", cancel);
     };
-  }, [dragState]);
+  }, [draggingKey]);
 
   const handleTabContextMenu = (tab: OpenChatTab, event: React.MouseEvent<HTMLDivElement>) => {
     const api = readLocalApi();
@@ -786,7 +825,7 @@ export function ChatTabBar({
               : isActive && rawDot === "unread"
                 ? null
                 : rawDot;
-        const isDraggingThis = dragState?.key === tab.key;
+        const isDraggingThis = draggingKey === tab.key;
 
         return (
           <div key={tab.key} className="contents">
@@ -835,8 +874,6 @@ export function ChatTabBar({
               style={
                 isDraggingThis
                   ? {
-                      transform: `translate3d(${dragState.dx}px, ${dragState.dy}px, 0) scale(1.02)`,
-                      transition: "none",
                       willChange: "transform",
                       zIndex: 30,
                     }
