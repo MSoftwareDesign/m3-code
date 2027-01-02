@@ -3045,29 +3045,12 @@ code {
 }
 
 [data-chat-tab="true"][data-active="true"] {
-  background-color: color-mix(in oklab, var(--card) 78%, transparent);
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--tab-glass-highlight) 92%, transparent),
-    color-mix(in oklab, var(--foreground) 3%, transparent)
-  );
-  box-shadow:
-    inset 0 1px color-mix(in oklab, var(--tab-glass-highlight) 100%, transparent),
-    inset 0 -1px color-mix(in oklab, var(--foreground) 18%, transparent),
-    inset 1px 0 color-mix(in oklab, var(--tab-glass-highlight) 55%, transparent),
-    inset -1px 0 var(--tab-glass-rim),
-    0 1px 3px color-mix(in oklab, black 12%, transparent);
+  background-color: color-mix(in oklab, var(--card) 86%, var(--background));
+  border-color: var(--tab-glass-rim);
 }
 
 [data-chat-tab="true"][data-active="false"]:hover {
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in oklab, var(--tab-glass-highlight) 52%, transparent),
-    color-mix(in oklab, var(--foreground) 2%, transparent)
-  );
-  box-shadow:
-    inset 0 1px color-mix(in oklab, var(--tab-glass-highlight) 65%, transparent),
-    inset 0 -1px color-mix(in oklab, var(--foreground) 10%, transparent);
+  background-color: color-mix(in oklab, var(--foreground) 5%, transparent);
 }
 
 [data-slot="sidebar-inner"]
@@ -3696,26 +3679,14 @@ code {
     inset 0 0 0 1px color-mix(in srgb, var(--primary) 38%, transparent);
 }
 
-/* Multi-open Liquid Glass project folder headers with subtle stacked-card depth when collapsed. */
+/* Multi-open project folder headers (flat background-color + border for ~0% scroll GPU). */
 .m3-folder-header-glass {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--foreground) 7.5%, transparent),
-    color-mix(in srgb, var(--foreground) 3%, transparent)
-  );
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 13%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, var(--sidebar-border) 78%, transparent);
+  background-color: color-mix(in srgb, var(--foreground) 5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sidebar-border) 78%, transparent);
 }
 .m3-folder-header-open {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--foreground) 10%, transparent),
-    color-mix(in srgb, var(--foreground) 4.5%, transparent)
-  );
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, var(--sidebar-border) 95%, transparent);
+  background-color: color-mix(in srgb, var(--foreground) 7.5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sidebar-border) 95%, transparent);
 }
 .m3-folder-header-stacked::after {
   content: "";
@@ -3760,7 +3731,7 @@ code {
     transparent 80%
   );
   transform: translateX(-115%);
-  animation: m3-mercury-sweep 2.1s ease-in-out infinite;
+  animation: m3-mercury-sweep 2.1s steps(30) infinite;
   animation-play-state: var(--visible-animation-play-state, running);
 }
 

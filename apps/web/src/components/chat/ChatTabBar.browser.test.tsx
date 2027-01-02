@@ -236,6 +236,130 @@ describe("ChatTabBar browser interactions", () => {
     window.dispatchEvent(new KeyboardEvent("keyup", { key: holdKey, bubbles: true }));
     await page.viewport(1280, 800);
   });
+
+  it("reorders tabs smoothly across multiple slots left-to-right and right-to-left without sinking below the bar", async () => {
+    const refA = scopeThreadRef(ENV, ThreadId.make("drag-a"));
+    const refB = scopeThreadRef(ENV, ThreadId.make("drag-b"));
+    const refC = scopeThreadRef(ENV, ThreadId.make("drag-c"));
+    const refD = scopeThreadRef(ENV, ThreadId.make("drag-d"));
+    useChatTabsStore.getState().openTab(refA, { title: "Alpha" });
+    useChatTabsStore.getState().openTab(refB, { title: "Beta" });
+    useChatTabsStore.getState().openTab(refC, { title: "Gamma" });
+    useChatTabsStore.getState().openTab(refD, { title: "Delta" });
+
+    await page.viewport(1000, 600);
+    await using _screen = await render(
+      <ChatTabBar
+        activeThreadRef={refA}
+        activeThreadTitle="Alpha"
+        isServerThread
+        onOpenTab={() => {}}
+      />,
+    );
+
+    const bar = document.querySelector<HTMLElement>('[data-testid="chat-tab-bar"]')!;
+    const tabA = document.querySelector<HTMLElement>(`[data-chat-tab-key="${ENV}:drag-a"]`)!;
+    const tabC = document.querySelector<HTMLElement>(`[data-chat-tab-key="${ENV}:drag-c"]`)!;
+    const barRect = bar.getBoundingClientRect();
+    const rectA = tabA.getBoundingClientRect();
+    const rectC = tabC.getBoundingClientRect();
+
+    // Drag Alpha left-to-right across Beta AND Gamma in one continuous drag (even with downward drift).
+    const startX = rectA.left + rectA.width / 2;
+    const startY = rectA.top + rectA.height / 2;
+    tabA.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        buttons: 1,
+        clientX: startX,
+        clientY: startY,
+        pointerId: 1,
+      }),
+    );
+    // Step 1: drag past Beta
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        clientX: startX + rectA.width,
+        clientY: startY + 20,
+        pointerId: 1,
+      }),
+    );
+    // Step 2: keep dragging past Gamma (must NOT stop after 1 swap!)
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        clientX: rectC.left + rectC.width * 0.8,
+        clientY: startY + 25,
+        pointerId: 1,
+      }),
+    );
+
+    // Tab must stay strictly inside the horizontal rail (never sink below the bar's bottom border).
+    expect(tabA.getBoundingClientRect().bottom).toBeLessThanOrEqual(barRect.bottom + 1);
+
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        buttons: 0,
+        clientX: rectC.left + rectC.width * 0.8,
+        clientY: startY + 25,
+        pointerId: 1,
+      }),
+    );
+
+    expect(useChatTabsStore.getState().tabs.map((t) => t.threadId)).toEqual([
+      "drag-b",
+      "drag-c",
+      "drag-a",
+      "drag-d",
+    ]);
+
+    // Now drag Delta right-to-left all the way to index 0 in one continuous drag.
+    const tabD = document.querySelector<HTMLElement>(`[data-chat-tab-key="${ENV}:drag-d"]`)!;
+    const tabB = document.querySelector<HTMLElement>(`[data-chat-tab-key="${ENV}:drag-b"]`)!;
+    const rectD = tabD.getBoundingClientRect();
+    const rectB = tabB.getBoundingClientRect();
+    tabD.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        button: 0,
+        buttons: 1,
+        clientX: rectD.left + rectD.width / 2,
+        clientY: startY,
+        pointerId: 2,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointermove", {
+        bubbles: true,
+        buttons: 1,
+        clientX: rectB.left + 10,
+        clientY: startY,
+        pointerId: 2,
+      }),
+    );
+    window.dispatchEvent(
+      new PointerEvent("pointerup", {
+        bubbles: true,
+        buttons: 0,
+        clientX: rectB.left + 10,
+        clientY: startY,
+        pointerId: 2,
+      }),
+    );
+
+    expect(useChatTabsStore.getState().tabs.map((t) => t.threadId)).toEqual([
+      "drag-d",
+      "drag-b",
+      "drag-c",
+      "drag-a",
+    ]);
+    await page.viewport(1280, 800);
+  });
 });
 
 describe("ComputerUsePreview FaceTime corner PiP", () => {
