@@ -1,6 +1,6 @@
 cask "m3-code" do
-  version "0.1.103"
-  sha256 "bff4bc561cecfe767e5489c49000303688386bd4de59e258f55904318532380d"
+  version "0.1.104"
+  sha256 "88ea3b000cca33d2305462031815bd45d506e39bea391207dfa18b886643a560"
 
   url "https://github.com/MSoftwareDesign/m3-code/releases/download/v#{version}/M3-Code-#{version}-arm64.dmg"
   name "M3 Code"
